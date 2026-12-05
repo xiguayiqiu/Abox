@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="Abox-app/logo.svg" width="128" height="128" alt="abox 图标：盒子里的终端提示符">
+  <img src="Abox-app/logo.png" width="128" height="128" alt="abox 图标：盒子里的终端提示符">
 </p>
 
 # Abox

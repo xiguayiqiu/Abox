@@ -2,7 +2,7 @@
   <img src="Abox-app/logo.svg" width="128" height="128" alt="abox 图标：盒子里的终端提示符">
 </p>
 
-# abox
+# Abox
 
 在已经拿到 Root 的 Android 手机上跑**标准 Linux 发行版**：Alpine、Debian、Ubuntu、Arch 都行。
 单个静态二进制（约 6.6MB，无 cgo、无依赖），发行版 push 到设备就能启动；起来之后
@@ -21,7 +21,8 @@ abox 是 **GYcore 的派生项目**。GYcore 渗透智能体在 Android 上需�
 - 不引入 init 系统，不装内核模块，不要求你能编译内核
 
 结果是：**任何已 Root 的 Android 设备都能跑**，换机型不需要重新编译任何东西。
-
+**当然本作者也有一个类项目**
+- 那就是[LiteVM](https://github.com/xiguayiqiu/litevm) 详细信息请自行查看QWQ~~
 ## 你需要什么
 
 | 条件 | 说明 |
@@ -41,9 +42,15 @@ make module-install    # 想要系统级 PATH：刷成 Magisk 模块，之后 ab
 
 # 2) 准备发行版（两条路任选）
 # A. 做成 ext4 磁盘（PC 上就能做，不需要 root）
+# 下载系统rootfs
 curl -LO https://dl-cdn.alpinelinux.org/alpine/v3.20/releases/aarch64/alpine-minirootfs-3.20.3-aarch64.tar.gz
+# 创建ext4虚拟磁盘（稀疏文件）
 abox img create alpine 800M -o ~/
+# 格式化ext4虚拟磁盘
+abox mkfs alpine.ext4
+# 将Rootfs文件系统注入到虚拟磁盘
 abox img rootfs alpine-minirootfs-3.20.3-aarch64.tar.gz ~/alpine.ext4 -o .
+# 可选（将制作好的虚拟磁盘推送到Android设备上）
 adb push ~/alpine.ext4 /data/local/tmp/
 
 # B. 直接用一个解包好的目录（不占 loop 设备；原厂机型 loop 被 APEX 占满时也能跑）
@@ -51,7 +58,8 @@ tar -xpf alpine-minirootfs-3.20.3-aarch64.tar.gz -C /data/local/tmp/alpine-rootf
 
 # 3) 在设备上启动（su 之后执行）
 abox start /data/local/tmp/alpine.ext4 -n alpine -net
-#    或：abox start -r /data/local/tmp/alpine-rootfs -n alpine -net
+# 或：
+abox start -r /data/local/tmp/alpine-rootfs -n alpine -net
 
 # 4) 用起来
 abox -n alpine enter            # 直接进发行版的 shell 提示符

@@ -1,0 +1,73 @@
+#!/system/bin/sh
+# 最小 Magisk 模块安装器：只依赖 sh 与 unzip，行为对齐官方模块模板。
+#
+# Magisk 以 `sh update-binary <版本> <zip 路径> <临时目录>` 调用本脚本；
+# 模块内容解到 $TMPDIR/module，customize.sh 在那里被 source，
+# 最后由 Magisk 把 $MODPATH 搬到 /data/adb/modules/<id>。
+#
+# 如果你的 Magisk 版本坚持要官方模板，把本文件换成模板的 update-binary 即可，
+# 模块的其余部分（module.prop / customize.sh / system/bin/abox）不用动。
+
+VERSION="$1"
+ZIPFILE="$2"
+TMPDIR="$3"
+MODPATH="$TMPDIR/module"
+OUTFD="${OUTFD:-1}"
+UI="/proc/self/fd/$OUTFD"
+
+ui_print() {
+  printf 'ui_print %s\nui_print\n' "$1" >>"$UI" 2>/dev/null || printf '%s\n' "$1"
+}
+
+abort() {
+  ui_print "! 安装失败：$1"
+  ui_print "! 模块未写入，系统不受影响"
+  exit 1
+}
+
+# 解压能力：Magisk/APatch 调模块安装器时会导出 BB 指向内建 busybox；
+# 裸 recovery 里才需要退回系统 unzip。设备的 toybox 常常没有 unzip，
+# 所以顺序不能反。
+if [ -n "$BB" ]; then
+  UNZIP="$BB unzip"
+elif command -v unzip >/dev/null 2>&1; then
+  UNZIP=unzip
+elif command -v busybox >/dev/null 2>&1; then
+  UNZIP="busybox unzip"
+else
+  abort "找不到可用的 unzip（请从 Magisk/APatch/KernelSU 的模块安装入口刷，而不是裸 recovery）"
+fi
+
+[ -n "$ZIPFILE" ] || abort "缺少 zip 路径参数（正常由 Magisk 传入）"
+[ -f "$ZIPFILE" ] || abort "找不到 $ZIPFILE"
+mkdir -p "$MODPATH" || abort "无法创建 $MODPATH"
+
+ui_print "- 解压 abox 模块"
+$UNZIP -o -q "$ZIPFILE" -x 'META-INF/*' '__MACOSX/*' -d "$MODPATH" >/dev/null 2>&1 ||
+  abort "解压失败（检查 zip 是否完整）"
+
+[ -f "$MODPATH/module.prop" ] || abort "包里缺 module.prop"
+[ -d "$MODPATH/system/bin" ] || abort "包里缺 system/bin"
+
+if [ -f "$MODPATH/customize.sh" ]; then
+  ui_print "- 执行 customize.sh"
+  # shellcheck source=/dev/null
+  . "$MODPATH/customize.sh"
+fi
+
+[ -f "$MODPATH/system/bin/abox" ] || abort "没有匹配本机 ABI 的 abox 二进制"
+
+# 权限与 SELinux 上下文：/system/bin 下的东西要能被 shell 与 su 域执行。
+# 上下文设置失败不致命（多数 ROM 的 magic mount 会按目录继承）。
+for f in "$MODPATH"/system/bin/*; do
+  [ -f "$f" ] || continue
+  chmod 0755 "$f" || abort "chmod 失败：$f"
+  chcon u:object_r:system_file:s0 "$f" 2>/dev/null
+done
+chmod 0644 "$MODPATH/module.prop" 2>/dev/null
+[ -f "$MODPATH/sepolicy.rule" ] && chmod 0644 "$MODPATH/sepolicy.rule"
+[ -f "$MODPATH/README.md" ] && chmod 0644 "$MODPATH/README.md"
+
+ui_print "- abox 就绪：刷完后 /system/bin/abox 会出现在 PATH 里"
+ui_print "- 验证：adb shell su -c 'abox version'（su 之外还要 root）"
+exit 0

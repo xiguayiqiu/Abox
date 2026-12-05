@@ -1,0 +1,506 @@
+package daemon
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+
+	"abox/internal/inst"
+	"abox/internal/mnt"
+	"abox/internal/netcfg"
+	"abox/internal/wire"
+
+	"golang.org/x/sys/unix"
+)
+
+// holderOpts 是 __holder 子命令的入参。
+type holderOpts struct {
+	Name   string
+	Rootfs string
+	Sock   string
+	Shell  string
+	Net    string
+	Self   string
+	Shares []inst.Share
+}
+
+// specMsg 是守护进程通过 stdin 交给 holder 的网络结果。
+type specMsg struct {
+	Resolv string `json:"resolv"`
+}
+
+// RunHolder 是 abox 在容器命名空间里的常驻会话进程（容器 PID 1）。
+//
+// holder 自己刻意不 chroot：chroot 由每个会话的 __entry 完成，
+// 这样 holder 仍能访问宿主的 /dev/ptmx 与状态目录，
+// 而它一旦退出，容器 PID namespace 里的所有进程都会被内核收掉。
+func RunHolder(args []string) error {
+	opts, err := parseHolderArgs(args)
+	if err != nil {
+		return err
+	}
+	h := &holder{
+		name:     opts.Name,
+		rootfs:   opts.Rootfs,
+		sock:     opts.Sock,
+		shell:    opts.Shell,
+		net:      opts.Net,
+		shares:   opts.Shares,
+		self:     opts.Self,
+		sessions: make(map[string]*session),
+		reaper:   newReaper(),
+	}
+	if h.self == "" {
+		h.self = selfPath()
+	}
+	return h.serve()
+}
+
+type holder struct {
+	name   string
+	rootfs string
+	sock   string
+	shell  string
+	net    string
+	self   string
+	shares []inst.Share
+	resolv string
+
+	ln       net.Listener
+	mu       sync.Mutex
+	sessions map[string]*session
+	reaper   *reaper
+	closing  bool
+	execSeq  int
+}
+
+// serve 读网络编排 → 准备文件系统 → 监听 socket → 循环接受会话请求。
+func (h *holder) serve() error {
+	fmt.Fprintf(os.Stderr, "abox holder(%s): 启动，rootfs=%s net=%s\n", h.name, h.rootfs, h.net)
+	spec, err := readSpec(os.Stdin)
+	if err != nil {
+		return err
+	}
+	h.resolv = spec.Resolv
+	if h.net == inst.NetNone {
+		// 无网络模式：新 netns 里只有 lo，起起来让 127.0.0.1 可用。
+		if err := netcfg.BringUpLoop(); err != nil {
+			return err
+		}
+	}
+	if err := h.prepareFS(); err != nil {
+		return fmt.Errorf("准备容器文件系统失败: %w", err)
+	}
+	if err := os.Remove(h.sock); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("清理旧会话 socket %s: %w", h.sock, err)
+	}
+	fmt.Fprintf(os.Stderr, "abox holder(%s): 文件系统与网络就绪，开始监听\n", h.name)
+	ln, err := net.Listen("unix", h.sock)
+	if err != nil {
+		return fmt.Errorf("监听 %s 失败: %w", h.sock, err)
+	}
+	h.ln = ln
+	_ = os.Chmod(h.sock, 0o660)
+
+	go h.reaper.run()
+	h.watchSignals()
+	h.notifyReady()
+
+	for {
+		c, err := ln.Accept()
+		if err != nil {
+			h.mu.Lock()
+			closing := h.closing
+			h.mu.Unlock()
+			if closing {
+				return nil
+			}
+			return err
+		}
+		go h.handleConn(wire.NewConn(c))
+	}
+}
+
+func (h *holder) watchSignals() {
+	ch := make(chan os.Signal, 1)
+	signal.Notify(ch, unix.SIGTERM, unix.SIGINT, unix.SIGHUP)
+	go func() {
+		sig := <-ch
+		h.shutdown(fmt.Sprintf("收到 %s", sig))
+	}()
+}
+
+// readSpec 读守护进程写来的那一行 JSON。
+func readSpec(r io.Reader) (specMsg, error) {
+	line, err := bufio.NewReader(r).ReadString('\n')
+	if err != nil {
+		return specMsg{}, fmt.Errorf("读取网络编排失败: %w", err)
+	}
+	var spec specMsg
+	if err := json.Unmarshal([]byte(line), &spec); err != nil {
+		return specMsg{}, fmt.Errorf("解析网络编排失败: %w", err)
+	}
+	return spec, nil
+}
+
+// prepareFS 在新的 mount namespace 里准备 chroot 所需的最小挂载集合。
+func (h *holder) prepareFS() error {
+	// 先切断传播，容器内的挂载不会漏回 Android 侧。
+	if err := mnt.MakePrivate("/"); err != nil {
+		return fmt.Errorf("隔离挂载传播: %w", err)
+	}
+	for _, d := range []string{"dev", "proc", "sys", "tmp", "run", "dev/pts", "dev/shm", "etc", "var"} {
+		if err := mnt.EnsureDir(filepath.Join(h.rootfs, d), 0o755); err != nil {
+			return fmt.Errorf("创建容器目录 %s: %w", d, err)
+		}
+	}
+	// 设备节点直接借用宿主 /dev：发行版里没有 Android 的 loop/dm 设备。
+	if err := mnt.Bind("/dev", filepath.Join(h.rootfs, "dev"), true); err != nil {
+		return err
+	}
+	if err := mnt.Mount("devpts", filepath.Join(h.rootfs, "dev/pts"), "devpts", 0,
+		"mode=620,ptmxmode=0666,newinstance"); err != nil {
+		return err
+	}
+	// nosuid/nodev/noexec 属于 VFS 通用 flag，必须走 flags 参数而不是 data 字符串。
+	if err := mnt.Mount("tmpfs", filepath.Join(h.rootfs, "dev/shm"), "tmpfs",
+		uintptr(unix.MS_NOSUID|unix.MS_NODEV), ""); err != nil {
+		return err
+	}
+	if err := mnt.Mount("proc", filepath.Join(h.rootfs, "proc"), "proc", 0, ""); err != nil {
+		return err
+	}
+	if err := mnt.Mount("sysfs", filepath.Join(h.rootfs, "sys"), "sysfs",
+		uintptr(unix.MS_NOSUID|unix.MS_NODEV|unix.MS_NOEXEC), ""); err != nil {
+		return err
+	}
+	for _, d := range []string{"tmp", "run"} {
+		if err := mnt.Mount("tmpfs", filepath.Join(h.rootfs, d), "tmpfs", 0, "mode=1777"); err != nil {
+			return err
+		}
+	}
+	for _, s := range h.shares {
+		if err := h.bindShare(s); err != nil {
+			return err
+		}
+	}
+	return h.writeResolv()
+}
+
+// bindShare 把 Android 目录共享进容器，容器侧路径不存在时创建。
+func (h *holder) bindShare(s inst.Share) error {
+	if _, err := os.Stat(s.Host); err != nil {
+		return fmt.Errorf("共享目录 %s 不可用: %w", s.Host, err)
+	}
+	return mnt.Bind(s.Host, filepath.Join(h.rootfs, filepath.Clean("/"+s.Guest)), true)
+}
+
+// writeResolv 给容器写 DNS 配置。
+//
+// 只在共享 Android 网络时生效：容器里那份 resolv.conf 没有可用 nameserver 才补，
+// 用户自己配好的不动。写的是 bind 进来的实例目录文件，
+// 停止实例后发行版自己的配置原样回来。
+func (h *holder) writeResolv() error {
+	if h.resolv == "" {
+		return nil
+	}
+	target := filepath.Join(h.rootfs, "etc/resolv.conf")
+	if netcfg.HasNameserver(target) {
+		return nil
+	}
+	path := filepath.Join(filepath.Dir(h.sock), "resolv.conf")
+	if err := os.WriteFile(path, []byte(h.resolv), 0o644); err != nil {
+		return err
+	}
+	if err := mnt.BindFile(path, target); err != nil {
+		return os.WriteFile(target, []byte(h.resolv), 0o644)
+	}
+	return nil
+}
+
+// handleConn 处理一个客户端连接。
+func (h *holder) handleConn(c *wire.Conn) {
+	defer c.Close()
+	req, err := c.ReadRequest()
+	if err != nil {
+		_ = c.WriteEvent(wire.Event{Kind: wire.KindError, Message: err.Error()})
+		return
+	}
+	switch req.Op {
+	case wire.OpExec:
+		h.opExec(c, req)
+	case wire.OpShell:
+		h.opShell(c, req)
+	case wire.OpList:
+		h.opList(c)
+	case wire.OpKill:
+		h.opKill(c, req)
+	case wire.OpStatus:
+		h.opStatus(c)
+	case "shutdown":
+		_ = c.WriteEvent(wire.Event{Kind: wire.KindOK})
+		go func() { sleepMs(80); h.shutdown("收到 shutdown 请求") }()
+	default:
+		_ = c.WriteEvent(wire.Event{Kind: wire.KindError, Message: "未知操作 " + req.Op})
+	}
+}
+
+func (h *holder) opExec(c *wire.Conn, req wire.Request) {
+	if len(req.Argv) == 0 {
+		_ = c.WriteEvent(wire.Event{Kind: wire.KindError, Message: "exec 需要至少一条命令"})
+		return
+	}
+	id := req.Session
+	if id == "" {
+		h.mu.Lock()
+		h.execSeq++
+		id = "exec-" + strconv.Itoa(h.execSeq)
+		h.mu.Unlock()
+	}
+	s, err := h.newSession(sessionSpec{ID: id, Argv: req.Argv, Cwd: req.Cwd, Env: req.Env,
+		Tty: req.Tty, Cols: req.Cols, Rows: req.Rows, Term: req.Term})
+	if err != nil {
+		_ = c.WriteEvent(wire.Event{Kind: wire.KindError, Message: err.Error()})
+		return
+	}
+	_ = c.WriteEvent(wire.Event{Kind: wire.KindStarted, Session: s.id, Pid: s.pid})
+	s.addClient(c)
+	// 阻塞在这里，连接才不会被 handleConn 的 defer 提前关掉。
+	s.pumpClientInput(c)
+}
+
+// opShell 建立或复用一个交互式会话：会话号相同就接回去并回放历史。
+func (h *holder) opShell(c *wire.Conn, req wire.Request) {
+	id := req.Session
+	if id == "" {
+		id = "1"
+	}
+	s := h.session(id)
+	if s != nil && !s.finished() {
+		_ = c.WriteEvent(wire.Event{Kind: wire.KindAttached, Session: s.id, Pid: s.pid,
+			Replay: s.buffered()})
+		s.addClient(c)
+		s.pumpClientInput(c)
+		return
+	}
+	if s != nil {
+		h.dropSession(id)
+	}
+	created, err := h.newSession(sessionSpec{ID: id, Argv: h.shellArgv(req.Shell), Cwd: req.Cwd,
+		Env: req.Env, Tty: true, Cols: req.Cols, Rows: req.Rows, Term: req.Term, Persist: true})
+	if err != nil {
+		_ = c.WriteEvent(wire.Event{Kind: wire.KindError, Message: err.Error()})
+		return
+	}
+	_ = c.WriteEvent(wire.Event{Kind: wire.KindStarted, Session: created.id, Pid: created.pid})
+	created.addClient(c)
+	created.pumpClientInput(c)
+}
+
+func (h *holder) opList(c *wire.Conn) {
+	h.mu.Lock()
+	items := make([]wire.SessionInfo, 0, len(h.sessions))
+	for _, s := range h.sessions {
+		items = append(items, s.info())
+	}
+	h.mu.Unlock()
+	data, _ := json.Marshal(items)
+	_ = c.WriteEvent(wire.Event{Kind: wire.KindData, Message: "sessions", Data: data})
+}
+
+func (h *holder) opKill(c *wire.Conn, req wire.Request) {
+	s := h.session(req.Session)
+	if s == nil {
+		_ = c.WriteEvent(wire.Event{Kind: wire.KindError, Message: "会话 " + req.Session + " 不存在"})
+		return
+	}
+	s.kill(unix.SIGTERM)
+	_ = c.WriteEvent(wire.Event{Kind: wire.KindOK, Session: s.id})
+}
+
+func (h *holder) opStatus(c *wire.Conn) {
+	h.mu.Lock()
+	n := len(h.sessions)
+	h.mu.Unlock()
+	st := struct {
+		Name     string `json:"name"`
+		Pid      int    `json:"pid"`
+		Net      string `json:"net"`
+		Rootfs   string `json:"rootfs"`
+		Sessions int    `json:"sessions"`
+	}{Name: h.name, Pid: os.Getpid(), Net: h.net, Rootfs: h.rootfs, Sessions: n}
+	data, _ := json.Marshal(st)
+	_ = c.WriteEvent(wire.Event{Kind: wire.KindData, Message: "holder", Data: data})
+}
+
+// shellArgv 决定交互会话用哪个 shell：请求指定 > 实例元数据 > 容器内探测。
+func (h *holder) shellArgv(prefer string) []string {
+	for _, cand := range []string{prefer, h.shell} {
+		if cand == "" {
+			continue
+		}
+		if strings.HasPrefix(cand, "/") {
+			if existsInRootfs(h.rootfs, cand) {
+				return []string{cand, "-l"}
+			}
+			continue
+		}
+		// 只给了名字（bash/zsh），让容器自己的 PATH 去找。
+		return []string{"/bin/sh", "-lc", "exec " + shQuote(cand) + " -l"}
+	}
+	for _, cand := range []string{"/bin/bash", "/usr/bin/bash", "/bin/zsh", "/bin/sh"} {
+		if existsInRootfs(h.rootfs, cand) {
+			return []string{cand, "-l"}
+		}
+	}
+	return []string{"/bin/sh", "-l"}
+}
+
+func shQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+func (h *holder) session(id string) *session {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.sessions[id]
+}
+
+func (h *holder) dropSession(id string) {
+	h.mu.Lock()
+	delete(h.sessions, id)
+	h.mu.Unlock()
+}
+
+// shutdown 结束所有会话并退出；容器 PID namespace 会随之解体。
+func (h *holder) shutdown(reason string) {
+	h.mu.Lock()
+	if h.closing {
+		h.mu.Unlock()
+		return
+	}
+	h.closing = true
+	list := make([]*session, 0, len(h.sessions))
+	for _, s := range h.sessions {
+		list = append(list, s)
+	}
+	h.mu.Unlock()
+
+	fmt.Fprintf(os.Stderr, "abox holder(%s) 退出：%s\n", h.name, reason)
+	for _, s := range list {
+		s.kill(unix.SIGTERM)
+	}
+	_ = h.ln.Close()
+	sleepMs(200)
+	for _, s := range list {
+		s.kill(unix.SIGKILL)
+	}
+	sleepMs(100)
+	_ = mnt.UnmountTree(h.rootfs)
+	_ = os.Remove(h.sock)
+	unix.Exit(0)
+}
+
+// notifyReady 通过 fd 3 告诉守护进程容器已可用，并带上 mount namespace id。
+//
+// ns id 让守护进程在 holder 退出后仍能找出残留在容器挂载空间里的进程：
+// 没有 PID namespace 时，会话进程比 holder 活得久是常态。
+func (h *holder) notifyReady() {
+	f := os.NewFile(3, "abox-ready")
+	if f == nil {
+		return
+	}
+	ns, _ := os.Readlink("/proc/self/ns/mnt")
+	_, _ = io.WriteString(f, "READY "+ns+"\n")
+	_ = f.Close()
+}
+
+// selfPath 返回当前可执行文件路径，供 fork 出下一个角色的进程使用。
+//
+// 用 cp 原地覆盖二进制（adb push 之后常见）会让 /proc/self/exe 变成
+// 「/path/abox (deleted)」——那个字符串没法 exec，而同名文件其实已经在原位，
+// 所以要去掉后缀再确认存在，否则 holder 会以 ENOENT 起不来。
+func selfPath() string {
+	if p, err := os.Readlink("/proc/self/exe"); err == nil {
+		if trimmed, had := strings.CutSuffix(p, " (deleted)"); had {
+			if _, serr := os.Stat(trimmed); serr == nil {
+				return trimmed
+			}
+		} else if _, serr := os.Stat(p); serr == nil {
+			return p
+		}
+	}
+	if p, err := os.Executable(); err == nil {
+		return p
+	}
+	return "/data/local/tmp/abox/bin/abox"
+}
+
+func parseHolderArgs(args []string) (holderOpts, error) {
+	o := holderOpts{}
+	for i := 0; i < len(args); i++ {
+		a, val, ok := splitFlag(args, i)
+		if !ok {
+			continue
+		}
+		i++
+		switch a {
+		case "--name":
+			o.Name = val
+		case "--rootfs":
+			o.Rootfs = val
+		case "--sock":
+			o.Sock = val
+		case "--shell":
+			o.Shell = val
+		case "--net":
+			o.Net = val
+		case "--shares":
+			if err := json.Unmarshal([]byte(val), &o.Shares); err != nil {
+				return o, fmt.Errorf("解析共享目录失败: %w", err)
+			}
+		case "--self":
+			o.Self = val
+		}
+	}
+	if o.Rootfs == "" || o.Sock == "" {
+		return o, errors.New("__holder 需要 --rootfs 与 --sock")
+	}
+	return o, nil
+}
+
+// splitFlag 取出 --name value 形式的参数值。
+func splitFlag(args []string, i int) (name, val string, ok bool) {
+	if !strings.HasPrefix(args[i], "--") {
+		return "", "", false
+	}
+	if n, v, has := strings.Cut(args[i], "="); has {
+		return n, v, true
+	}
+	if i+1 >= len(args) {
+		return "", "", false
+	}
+	return args[i], args[i+1], true
+}
+
+// existsInRootfs 判断容器内某个绝对路径是否存在。
+//
+// 指向容器内绝对路径的符号链接（Alpine 的 /bin/sh -> /bin/busybox）在宿主上 stat
+// 会解析到宿主根目录，所以悬空链接也要算存在。
+func existsInRootfs(rootfs, p string) bool {
+	full := filepath.Join(rootfs, filepath.Clean("/"+p))
+	if _, err := os.Stat(full); err == nil {
+		return true
+	}
+	_, err := os.Lstat(full)
+	return err == nil
+}

@@ -1,0 +1,8 @@
+# Magisk 模块元信息。version / versionCode 由 `make module` 从
+# internal/cli/root.go 的 Version 常量生成，不要手改这两行。
+id=abox
+name=abox
+version=v0.0.0
+versionCode=0
+author=GYcore
+description=在已 Root 的 Android 上跑标准 Linux 发行版（类 chroot）；把 abox 装进 /system/bin，任何 root shell 与应用都能直接调用

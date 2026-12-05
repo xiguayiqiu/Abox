@@ -1,0 +1,42 @@
+# 编译产物与大文件一律不入库，走 make 生成
+/bin/
+/dist/
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.tar.xz
+*.tar.zst
+*.ext4
+*.img
+*.raw
+prd.md
+# Magisk 模块：源码入库，打包时塞进去的二进制不入库
+Abox-module/build/
+Abox-module/system/bin/*
+!Abox-module/system/bin/.gitkeep
+
+# 图标预览（自查用，rsvg-convert 生成）
+Abox-app/preview/
+Abox-app/*.png
+
+# 测试与验证产物
+*.log
+*.test
+*.out
+coverage*
+.abox/
+state/
+/tmp/
+scripts/device-check*.log
+
+# 本地覆盖与临时脚本
+*.local
+*.tmp
+.*.swp
+
+# 编辑器与系统
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

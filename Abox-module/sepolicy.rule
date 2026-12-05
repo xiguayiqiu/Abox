@@ -1,0 +1,15 @@
+# 默认不放任何规则：abox 需要的是 root 域里的 mount/unshare，
+# Magisk/APatch/KernelSU 的 su 域本来就允许，额外规则反而容易把设备策略搞乱。
+#
+# 只有在「刷完模块后 su -c 'abox start ...' 仍然报 operation not permitted」时，
+# 才按你设备的实际策略打开下面对应的行（改完重新打包并重启）：
+#
+# shell 域直接执行 abox（多数 ROM 已允许，因为它是 system_file）
+#allow shell system_file process { execute execute_no_trans }
+#
+# 允许 u:r:su:s0 之外的自定义域做挂载与命名空间操作
+#allow su tmpfs filesystem { mount unmount }
+#allow su labeledfs filesystem { mount unmount }
+#
+# 允许 abox 通过 socket 与外部程序通信（exec/shell 会话用的 unix socket）
+#allow su sdcardfs dir { search read write }

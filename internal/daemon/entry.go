@@ -1,0 +1,150 @@
+package daemon
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"syscall"
+
+	"golang.org/x/sys/unix"
+)
+
+// tiocsctty 是 Linux 的 TIOCSCTTY ioctl（把 fd 0 的终端设为控制终端）。
+// x/sys/unix 没有导出它，值在 linux 各版本稳定。
+const tiocsctty = 0x540E
+
+// RunEntry 实现隐藏的 __entry 子命令。
+//
+// 必须由它做 setsid/TIOCSCTTY/chroot：这些调用要发生在 fork 之后、exec 之前，
+// 而 holder 自己是容器 PID 1，不能替所有会话改命名空间根。
+func RunEntry(args []string) error {
+	rootfs, cwd, tty, argv, err := parseEntryArgs(args)
+	if err != nil {
+		return err
+	}
+	if len(argv) == 0 {
+		return errors.New("__entry 缺少要执行的命令")
+	}
+	// 锁线程，保证 chroot/setsid 只影响这个即将被 exec 替换的进程。
+	runtime.LockOSThread()
+
+	// 每个会话都是独立进程组组长：holder 或守护进程清理时能整组回收。
+	if _, err := unix.Setsid(); err != nil && !errors.Is(err, unix.EPERM) {
+		return fmt.Errorf("setsid 失败: %w", err)
+	}
+	if tty {
+		if err := unix.IoctlSetInt(0, tiocsctty, 0); err != nil && !errors.Is(err, unix.EINVAL) {
+			// 没有控制终端时 shell 仍能用，只是没有作业控制。
+			fmt.Fprintf(os.Stderr, "abox entry: 设置控制终端失败（忽略）: %v\n", err)
+		}
+	}
+	if rootfs != "" {
+		if err := unix.Chroot(rootfs); err != nil {
+			return fmt.Errorf("chroot %s: %w", rootfs, err)
+		}
+	}
+	if cwd == "" {
+		cwd = "/"
+	}
+	if err := unix.Chdir(cwd); err != nil {
+		// 指定目录不存在时退回根目录，别让会话直接起不来。
+		if err2 := unix.Chdir("/"); err2 != nil {
+			return fmt.Errorf("进入 %s 失败: %w", cwd, err)
+		}
+		fmt.Fprintf(os.Stderr, "abox entry: 工作目录 %s 不存在，已用 /\n", cwd)
+	}
+	env := environ()
+	// syscall.Exec 走的是裸 execve，不做 PATH 查找；chroot 之后按容器内 PATH 自己解析。
+	target := resolveInPath(argv[0], env)
+	if err := syscall.Exec(target, argv, env); err != nil {
+		return fmt.Errorf("执行 %s 失败: %w（容器内 PATH 找不到可执行文件？）", strings.Join(argv, " "), err)
+	}
+	return nil
+}
+
+// resolveInPath 在已 chroot 的视角下把命令名解析成绝对路径。
+func resolveInPath(name string, env []string) string {
+	if name == "" || strings.ContainsRune(name, '/') {
+		return name
+	}
+	path := envValue(env, "PATH")
+	if path == "" {
+		path = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+	}
+	for _, dir := range filepath.SplitList(path) {
+		if dir == "" {
+			dir = "."
+		}
+		cand := filepath.Join(dir, name)
+		if unix.Faccessat(unix.AT_FDCWD, cand, unix.X_OK, unix.AT_EACCESS) == nil {
+			return cand
+		}
+	}
+	return name
+}
+
+func envValue(env []string, key string) string {
+	for _, kv := range env {
+		if k, v, ok := strings.Cut(kv, "="); ok && k == key {
+			return v
+		}
+	}
+	return ""
+}
+
+func environ() []string {
+	env := os.Environ()
+	if os.Getenv("HOME") == "" {
+		env = append(env, "HOME=/root")
+	}
+	if os.Getenv("PATH") == "" {
+		env = append(env, "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+	}
+	return env
+}
+
+// parseEntryArgs 解析 __entry 的参数，命令用 -- 分隔。
+func parseEntryArgs(args []string) (rootfs, cwd string, tty bool, argv []string, err error) {
+	i := 0
+	for ; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			i++
+			break
+		}
+		name, inline, hasInline := strings.Cut(a, "=")
+		val := ""
+		if hasInline {
+			val = inline
+		} else if i+1 < len(args) {
+			val = args[i+1]
+		}
+		switch name {
+		case "--rootfs", "--cwd":
+			if !hasInline && i+1 >= len(args) {
+				return "", "", false, nil, fmt.Errorf("%s 缺少取值", a)
+			}
+			if !hasInline {
+				i++
+			}
+			if name == "--rootfs" {
+				rootfs = val
+			} else {
+				cwd = val
+			}
+		case "--tty":
+			tty = true
+		case "--env":
+			// env 通过 cmd.Env 已经带进来了，这里只吃掉参数保持兼容。
+			if !hasInline && i+1 < len(args) && !strings.HasPrefix(args[i+1], "--") {
+				i++
+			}
+		default:
+			return "", "", false, nil, fmt.Errorf("__entry 不认识参数 %q", a)
+		}
+	}
+	return rootfs, cwd, tty, args[i:], nil
+}

@@ -1,0 +1,425 @@
+package daemon
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"abox/internal/ptyx"
+	"abox/internal/wire"
+
+	"golang.org/x/sys/unix"
+)
+
+// maxReplay 是持久会话保留的最近输出字节数，供重新接入时回放。
+const maxReplay = 256 << 10
+
+// sessionSpec 描述一次会话的创建参数。
+type sessionSpec struct {
+	ID      string
+	Argv    []string
+	Cwd     string
+	Env     []string
+	Tty     bool
+	Cols    int
+	Rows    int
+	Term    string
+	Persist bool
+}
+
+// session 是容器内一个运行中的进程，stdio 由 holder 转发给若干客户端。
+type session struct {
+	id      string
+	argv    []string
+	tty     bool
+	pid     int
+	persist bool
+	started time.Time
+
+	h *holder
+
+	pty  *ptyx.Pty
+	inW  *os.File // 非 tty 时写子进程 stdin
+	outR *os.File // 非 tty 时读 stdout
+	errR *os.File
+
+	mu      sync.Mutex
+	pumps   sync.WaitGroup
+	buf     []byte
+	errBuf  []byte
+	final   *wire.Event
+	clients []*wire.Conn
+	closed  bool
+	code    int
+	signal_ int
+	done    chan struct{}
+}
+
+// newSession 在容器命名空间里拉起一个进程并接管它的 stdio。
+func (h *holder) newSession(spec sessionSpec) (*session, error) {
+	if len(spec.Argv) == 0 {
+		return nil, errors.New("会话缺少命令")
+	}
+	s := &session{
+		id: spec.ID, argv: spec.Argv, tty: spec.Tty, persist: spec.Persist,
+		started: time.Now(), h: h, done: make(chan struct{}),
+	}
+	if s.id == "" {
+		s.id = "s-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	}
+	if err := s.start(spec); err != nil {
+		return nil, err
+	}
+	h.mu.Lock()
+	h.sessions[s.id] = s
+	h.mu.Unlock()
+	go s.watchExit()
+	return s, nil
+}
+
+// entryArgs 组装 __entry 的参数：chroot 与终端设置都在子进程里完成。
+func (h *holder) entryArgs(spec sessionSpec) []string {
+	args := []string{h.self, "__entry", "--rootfs", h.rootfs}
+	if spec.Cwd != "" {
+		args = append(args, "--cwd", spec.Cwd)
+	}
+	if spec.Tty {
+		args = append(args, "--tty")
+	}
+	if spec.Env != nil {
+		for _, kv := range spec.Env {
+			args = append(args, "--env", kv)
+		}
+	}
+	args = append(args, "--")
+	return append(args, spec.Argv...)
+}
+
+func (h *holder) baseEnv(spec sessionSpec) []string {
+	term := spec.Term
+	if term == "" {
+		term = "xterm-256color"
+	}
+	env := []string{
+		"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+		"HOME=/root",
+		"USER=root",
+		"LOGNAME=root",
+		"SHELL=/bin/sh",
+	}
+	if spec.Tty {
+		env = append(env, "TERM="+term)
+	}
+	if lang := os.Getenv("LANG"); lang != "" {
+		env = append(env, "LANG="+lang)
+	}
+	env = append(env, spec.Env...)
+	return env
+}
+
+func (s *session) start(spec sessionSpec) error {
+	args := s.h.entryArgs(spec)
+	cmd := exec.Command(args[0], args[1:]...)
+	cmd.Env = s.h.baseEnv(spec)
+	// 关键：子进程由 holder 克隆出来，天然继承容器的一整套 namespace。
+
+	if spec.Tty {
+		p, err := ptyx.Open(spec.Cols, spec.Rows)
+		if err != nil {
+			return err
+		}
+		s.pty = p
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = p.Slave, p.Slave, p.Slave
+		if err := cmd.Start(); err != nil {
+			p.Close()
+			return err
+		}
+		s.pid = cmd.Process.Pid
+		cmd.Process.Release()
+		_ = p.CloseSlave()
+		s.pumps.Add(1) // holder 不再持有从端，子进程退出后 master 才会 EOF
+		go s.pumpPty()
+		return nil
+	}
+
+	inR, inW, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	outR, outW, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	errR, errW, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = inR, outW, errW
+	if err := cmd.Start(); err != nil {
+		inR.Close()
+		inW.Close()
+		outR.Close()
+		outW.Close()
+		errR.Close()
+		errW.Close()
+		return err
+	}
+	s.pid = cmd.Process.Pid
+	s.inW, s.outR, s.errR = inW, outR, errR
+	cmd.Process.Release()
+	for _, f := range []*os.File{inR, outW, errW} {
+		_ = f.Close()
+	}
+	s.pumps.Add(2)
+	go s.pumpPipe(s.outR, wire.FrameStdout)
+	go s.pumpPipe(s.errR, wire.FrameStderr)
+	return nil
+}
+
+// pumpPty 读取伪终端输出，缓冲并广播；子进程全部退出后 master 读返回 EIO。
+func (s *session) pumpPty() {
+	defer s.pumps.Done()
+	buf := make([]byte, 32<<10)
+	for {
+		n, err := s.pty.Master.Read(buf)
+		if n > 0 {
+			s.emit(wire.FrameStdout, buf[:n])
+		}
+		if err != nil {
+			if !isTerminalGone(err) {
+				s.noteError(err)
+			}
+			return
+		}
+	}
+}
+
+func (s *session) pumpPipe(r *os.File, t wire.FrameType) {
+	defer s.pumps.Done()
+	buf := make([]byte, 32<<10)
+	for {
+		n, err := r.Read(buf)
+		if n > 0 {
+			s.emit(t, buf[:n])
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+// emit 先落缓冲再广播：客户端可能在进程启动后才接上，回放保证不丢输出。
+func (s *session) emit(t wire.FrameType, p []byte) {
+	s.mu.Lock()
+	dst := &s.buf
+	if t == wire.FrameStderr {
+		dst = &s.errBuf
+	}
+	*dst = append(*dst, p...)
+	if len(*dst) > maxReplay {
+		*dst = append((*dst)[:0], (*dst)[len(*dst)-maxReplay:]...)
+	}
+	clients := append([]*wire.Conn(nil), s.clients...)
+	s.mu.Unlock()
+	for _, c := range clients {
+		_ = c.WriteFrame(t, p)
+	}
+}
+
+func (s *session) noteError(err error) {
+	fmt.Fprintf(os.Stderr, "abox holder: 会话 %s 读取出错: %v\n", s.id, err)
+}
+
+// isTerminalGone 判断 pty 是否已无占用者（子进程退出）。
+func isTerminalGone(err error) bool {
+	return errors.Is(err, io.EOF) || errors.Is(err, unix.EIO) ||
+		errors.Is(err, os.ErrClosed) || errors.Is(err, unix.ENXIO)
+}
+
+// addClient 接管一个连接：回放历史输出，若进程已结束还要补发退出事件，
+// 否则客户端只能等到连接被关而拿不到退出码。
+func (s *session) addClient(c *wire.Conn) int {
+	s.mu.Lock()
+	s.clients = append(s.clients, c)
+	replay := append([]byte(nil), s.buf...)
+	errReplay := append([]byte(nil), s.errBuf...)
+	final := s.final
+	s.mu.Unlock()
+	if len(replay) > 0 {
+		_ = c.WriteFrame(wire.FrameStdout, replay)
+	}
+	if len(errReplay) > 0 {
+		_ = c.WriteFrame(wire.FrameStderr, errReplay)
+	}
+	if final != nil {
+		_ = c.WriteEvent(*final)
+	}
+	return len(replay)
+}
+
+func (s *session) removeClient(c *wire.Conn) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, x := range s.clients {
+		if x == c {
+			s.clients = append(s.clients[:i], s.clients[i+1:]...)
+			return
+		}
+	}
+}
+
+func (s *session) buffered() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.buf)
+}
+
+// pumpClientInput 转发客户端输入；连接结束只代表分离，不代表会话结束。
+func (s *session) pumpClientInput(c *wire.Conn) {
+	for {
+		if s.finished() {
+			// 会话已结束（退出事件已发），不用再读输入。
+			return
+		}
+		t, payload, err := c.ReadFrame()
+		if err != nil {
+			s.removeClient(c)
+			if !s.persist {
+				// 非持久会话（exec）没人看输出就没意义了，直接终止。
+				s.kill(unix.SIGHUP)
+			}
+			return
+		}
+		switch t {
+		case wire.FrameStdin:
+			s.writeInput(payload)
+		case wire.FrameWinch:
+			var w wire.Winch
+			if json.Unmarshal(payload, &w) == nil {
+				_ = s.resize(w.Cols, w.Rows)
+			}
+		case wire.FrameReq:
+			var req wire.Request
+			if json.Unmarshal(payload, &req) == nil && req.Op == wire.OpKill {
+				s.kill(unix.SIGTERM)
+			}
+		}
+	}
+}
+
+// writeInput 转发输入；空帧表示客户端输入结束，给子进程真正的 EOF。
+func (s *session) writeInput(p []byte) {
+	s.mu.Lock()
+	w := s.inW
+	s.mu.Unlock()
+	if s.tty && s.pty != nil {
+		if len(p) > 0 {
+			_, _ = s.pty.Master.Write(p)
+		}
+		return
+	}
+	if w == nil {
+		return
+	}
+	if len(p) == 0 {
+		_ = w.Close()
+		s.mu.Lock()
+		s.inW = nil
+		s.mu.Unlock()
+		return
+	}
+	_, _ = w.Write(p)
+}
+
+func (s *session) resize(cols, rows int) error {
+	if s.pty != nil {
+		return s.pty.Resize(cols, rows)
+	}
+	return nil
+}
+
+func (s *session) kill(sig unix.Signal) {
+	if s.pid <= 0 {
+		return
+	}
+	_ = unix.Kill(-s.pid, sig) // entry 里 setsid 过，整组一起收
+	if err := unix.Kill(s.pid, sig); err != nil && !errors.Is(err, unix.ESRCH) {
+		_ = unix.Kill(s.pid, sig)
+	}
+}
+
+// pumpWait 有界等待输出泵收尾。
+//
+// 子进程一退出就发 exit 事件会把管道里还没读完的输出截掉（客户端收到事件就走）。
+// 上限是为了兜住“后台进程继承了同一个管道”这种永远读不完的情况。
+const pumpWait = 400 * time.Millisecond
+
+func (s *session) waitPumps() {
+	done := make(chan struct{})
+	go func() {
+		s.pumps.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(pumpWait):
+	}
+}
+
+// watchExit 等 reaper 报告子进程状态，然后收尾。
+func (s *session) watchExit() {
+	st := <-s.h.reaper.watch(s.pid)
+	s.waitPumps()
+	ev := wire.Event{Kind: wire.KindExit, Session: s.id, Code: exitCode(st), Message: exitMessage(st)}
+	s.mu.Lock()
+	s.code = st.Code
+	s.signal_ = int(st.Signal)
+	s.closed = true
+	s.final = &ev
+	clients := append([]*wire.Conn(nil), s.clients...)
+	s.mu.Unlock()
+
+	for _, c := range clients {
+		_ = c.WriteEvent(ev)
+	}
+	s.closeFDs()
+	s.h.dropSession(s.id)
+}
+
+func (s *session) closeFDs() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.pty != nil {
+		_ = s.pty.Close()
+		s.pty = nil
+	}
+	for _, f := range []*os.File{s.inW, s.outR, s.errR} {
+		if f != nil {
+			_ = f.Close()
+		}
+	}
+	s.inW, s.outR, s.errR = nil, nil, nil
+}
+
+func (s *session) info() wire.SessionInfo {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return wire.SessionInfo{
+		ID: s.id, Pid: s.pid, Tty: s.tty, Persist: s.persist,
+		Command: strings.Join(s.argv, " "), Clients: len(s.clients),
+		CreatedAt: s.started, Finished: s.closed, Code: s.code, Buffered: len(s.buf),
+	}
+}
+
+func (s *session) finished() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.closed
+}

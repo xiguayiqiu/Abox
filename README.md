@@ -4,6 +4,29 @@
 
 # Abox
 
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/%E5%8D%8F%E8%AE%AE-GPL--3.0-blue" alt="开源协议 GPL-3.0"></a>
+  <img src="https://img.shields.io/badge/%E7%89%88%E6%9C%AC-v0.2--beta-2ea44f" alt="版本 v0.2-beta">
+  <a href="https://go.dev"><img src="https://img.shields.io/badge/%E8%AF%AD%E8%A8%80-Go%201.27-00ADD8?logo=go&logoColor=white" alt="Go 1.27"></a>
+  <img src="https://img.shields.io/badge/%E5%BD%A2%E6%80%81-%E5%8D%95%E4%B8%AA%E9%9D%99%E6%80%81%E4%BA%8C%E8%BF%9B%E5%88%B6%20%C2%B7%20%E6%97%A0%20cgo-6b7280" alt="单个静态二进制，CGO_ENABLED=0">
+  <img src="https://img.shields.io/badge/%E8%BF%90%E8%A1%8C%E4%BA%8E-Android%20(%E5%B7%B2%20Root)%20%C2%B7%20Linux-8bc34a" alt="运行于已 Root 的 Android 与 Linux 桌面">
+</p>
+<p align="center">
+  <a href="https://github.com/spf13/cobra"><img src="https://img.shields.io/badge/CLI-Cobra-ddeeff" alt="spf13/cobra"></a>
+  <a href="https://pkg.go.dev/golang.org/x/sys"><img src="https://img.shields.io/badge/%E7%B3%BB%E7%BB%9F%E8%B0%83%E7%94%A8-x%2Fsys-00ADD8" alt="golang.org/x/sys、x/term"></a>
+  <a href="https://github.com/tytso/e2fsprogs"><img src="https://img.shields.io/badge/ext4-e2fsprogs%201.47.4%20(%E5%86%85%E7%BD%AE%E9%9D%99%E6%80%81)-f57c00" alt="内置静态编译的 e2fsprogs 1.47.4"></a>
+  <a href="https://github.com/topjohnwu/Magisk"><img src="https://img.shields.io/badge/root%20%E6%96%B9%E6%A1%88-Magisk%20%C2%B7%20APatch%20%C2%B7%20KernelSU-00b4d8" alt="三种 root 方案与 Magisk 模块"></a>
+  <a href="https://github.com/wailsapp/wails"><img src="https://img.shields.io/badge/Abox%20App-Wails%20v3-06b6d4" alt="Abox App 基于 Wails v3"></a>
+  <a href="https://vuejs.org"><img src="https://img.shields.io/badge/%E5%89%8D%E7%AB%AF-Vue%203%20%C2%B7%20TypeScript-42b883" alt="Vue 3 + TypeScript"></a>
+</p>
+
+**徽章说明**：语言/运行时 = Go 1.27（`CGO_ENABLED=0` 编出的单个静态二进制，push 到设备即可用）；
+内核侧只用现成能力 —— `loop` + `mount` + `unshare` + `chroot` + bind mount，不改内核、不装内核模块；
+磁盘工具链是把 e2fsprogs 用 NDK 交叉编译成静态二进制后 `go:embed` 打进本体；
+伴侣 App（`Abox-app/`）是 Wails v3 + Vue 3 + TypeScript 的 Android 应用。
+没有放 CI / 覆盖率徽章：仓库暂未配置 CI，验证靠 `make test`、`sudo make e2e`（210 项端到端）
+与 `scripts/device-check.sh`（设备端逐项自检）。
+
 在已经拿到 Root 的 Android 手机上跑**标准 Linux 发行版**：Alpine、Debian、Ubuntu、Arch 都行。
 单个静态二进制（约 13MB，无 cgo；e2fsprogs 已内置，不依赖设备上的任何工具），
 发行版 push 到设备就能启动；起来之后任何外部程序都能 `exec` 进去拿输出——不用重刷 ROM，不用自编译内核，**不需要内核源码**。

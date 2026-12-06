@@ -61,6 +61,11 @@
 
 ### 变更
 
+- **README 顶部加技术徽章**：开源协议（GPL-3.0，链到 `LICENSE`）、版本、语言与形态
+  （Go 1.27 / `CGO_ENABLED=0` 单个静态二进制 / 运行在已 Root 的 Android 与 Linux）、
+  技术栈（Cobra、`golang.org/x/sys`、内置静态 e2fsprogs 1.47.4、Magisk/APatch/KernelSU、
+  App 侧 Wails v3 + Vue 3 + TypeScript）。都是 shields.io 静态徽章，不依赖仓库是否有
+  release 或 CI —— 同时说明「没有 CI/覆盖率徽章」的原因与实际验证手段。
 - **日志分工**：`LOG.md` 只记 abox 本体（CLI / 守护进程 / Magisk 模块 / 构建），
   Abox App 的新增、变更与修复移到 [Abox-app/README.md](Abox-app/README.md) 的「更新记录」。
 - **版本升到 `v0.2-beta`**（唯一来源 `cmd/abox/main.go` 的 `VERSION`）：Magisk 模块

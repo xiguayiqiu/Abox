@@ -36,9 +36,14 @@ esac
 
 rm -f "$MODPATH/system/bin/abox.armv7"
 
-# abox 的状态目录默认 /data/local/tmp/abox；模块装好后 su 域直接可见。
-# 这里只提示，不创建目录：创建会改变设备状态，交给第一次 abox start 去做。
-ui_print "- 状态目录默认 /data/local/tmp/abox（可用 ABOX_HOME 覆盖）"
+# 状态目录放 /data/adb：Magisk/APatch/KernelSU 都认这个目录，重启保留。
+# 旧版默认 /data/local/tmp/abox，而 Android 11+ 会在开机后清理那里（实例状态和
+# ext4 磁盘一起没）。这里只提示，不创建目录：创建会改变设备状态，交给第一次 abox start 去做。
+ui_print "- 状态目录默认 /data/adb/abox（可用 ABOX_HOME 覆盖）"
+if [ -d /data/local/tmp/abox ]; then
+  ui_print "! 检测到旧状态目录 /data/local/tmp/abox：重启会被系统清理"
+  ui_print "! 需要保留的话搬过来：mv /data/local/tmp/abox/* /data/adb/abox/"
+fi
 ui_print "- 需要 root：abox start / stop 会挂载 ext4、建命名空间"
 
 # 自检：二进制必须真的能执行，否则当场失败比刷完再报错好。

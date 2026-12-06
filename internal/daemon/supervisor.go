@@ -159,6 +159,12 @@ func (d *supervisor) attachImage() error {
 	if err := mnt.Mount(dev, m.Mount, "ext4", 0, "discard"); err != nil {
 		_ = loopdev.Detach(dev)
 		m.LoopDev = ""
+		if errors.Is(err, syscall.EIO) {
+			return fmt.Errorf("挂载 ext4 时内核返回 I/O error：%s 读不出数据。"+
+				"这台机器的内核可能不允许把 loop 叠在该位置的文件上（/data 用 fscrypt/inlinecrypt 加密时就是这样），"+
+				"也可能只是这块镜像坏了。前者改用目录模式：abox start -r <rootfs 目录> -n <别名>；"+
+				"后者用 abox img mkfs 重新格式化。底层错误: %w", dev, err)
+		}
 		return fmt.Errorf("挂载 ext4 失败（内核可能没有 ext4 或 loop 模块）: %w", err)
 	}
 	return nil

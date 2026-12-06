@@ -3,20 +3,22 @@
 #
 # 前置（PC 上做一次即可）：
 #   make android
-#   adb shell mkdir -p /data/local/tmp/abox/bin
-#   adb push dist/abox-android-arm64 /data/local/tmp/abox/bin/abox
-#   adb push android.ext4 /data/local/tmp/
-#   adb push scripts/device-check.sh /data/local/tmp/abox/
-#   adb shell su -c /data/local/tmp/abox/device-check.sh
+#   adb shell su -c 'mkdir -p /data/adb/abox/bin'
+#   adb push dist/abox-android-arm64 /data/local/tmp/abox.new && adb shell su -c 'mv /data/local/tmp/abox.new /data/adb/abox/bin/abox && chmod 755 /data/adb/abox/bin/abox'
+#   adb push android.ext4 /data/local/tmp/ && adb shell su -c 'mv /data/local/tmp/android.ext4 /data/adb/abox/'
+#   adb push scripts/device-check.sh /data/local/tmp/
+#   adb shell su -c sh /data/local/tmp/device-check.sh
+#
+#   装到 /data/local/tmp 只是中转：Android 11+ 会在开机后清理那里，别把二进制和磁盘留在那儿。
 #
 # 可覆盖：ABOX_BIN ABOX_IMG ABOX_NAME ABOX_SHARE
 # 全部输出同时写到 $ABOX_HOME/check-<时间>.log，失败时把那一段贴回来即可。
 
-BIN=${ABOX_BIN:-/data/local/tmp/abox/bin/abox}
-IMG=${ABOX_IMG:-/data/local/tmp/alpine.ext4}
+BIN=${ABOX_BIN:-/data/adb/abox/bin/abox}
+IMG=${ABOX_IMG:-/data/adb/abox/alpine.ext4}
 NAME=${ABOX_NAME:-check}
 SHARE=${ABOX_SHARE:-/sdcard/Download}
-HOME_DIR=${ABOX_HOME:-/data/local/tmp/abox}
+HOME_DIR=${ABOX_HOME:-/data/adb/abox}
 LOG="$HOME_DIR/check-$(date +%Y%m%d-%H%M%S).log"
 
 pass=0
@@ -191,8 +193,8 @@ check "停止后登记目录被删除" "! test -d \"$HOME_DIR/instances/$NAME\""
 rm -f "$IMG.2"
 
 say "6. rootfs 目录模式（-r，不占 loop 设备）"
-DIR=${ABOX_ROOTFS_DIR:-/data/local/tmp/abox-rootfs}
-TGZ=${ABOX_ROOTFS_TGZ:-/data/local/tmp/alpine-rootfs.tar.gz}
+DIR=${ABOX_ROOTFS_DIR:-/data/adb/abox/abox-rootfs}
+TGZ=${ABOX_ROOTFS_TGZ:-/data/adb/abox/alpine-rootfs.tar.gz}
 if [ ! -d "$DIR/bin" ] && [ -f "$TGZ" ]; then
 	mkdir -p "$DIR"
 	tar -xzf "$TGZ" -C "$DIR" >>"$LOG" 2>&1

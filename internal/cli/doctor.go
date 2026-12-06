@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,6 +12,7 @@ import (
 	"syscall"
 
 	"abox/internal/daemon"
+	"abox/internal/e2fs"
 	"abox/internal/img"
 	"abox/internal/inst"
 	"abox/internal/loopdev"
@@ -34,9 +36,12 @@ func newDoctorCmd() *cobra.Command {
 
 启动失败、或者换一台设备不确定能不能用时先跑这个：
   abox doctor                       # 只看通用条件
-  abox doctor -i /data/local/tmp/alpine.ext4   # 连这块磁盘一起检查
-  abox doctor -i /data/local/tmp/alpine-rootfs # 连这个 rootfs 目录一起检查
-  abox doctor -j                    # JSON，给外部程序用`,
+  abox doctor -i /data/adb/abox/alpine.ext4    # 连这块磁盘一起检查
+  abox doctor -i /data/adb/abox/alpine-rootfs # 连这个 rootfs 目录一起检查
+  abox doctor -j                    # JSON，给外部程序用
+
+输出在终端下按级别着色（通过绿 / 警告黄 / 不通过红 / 建议暗色）；
+管道、重定向与 -j 始终是纯文本。ABOX_COLOR=0 强制关闭，=1 强制开启。`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			r := runDoctor(image)
@@ -82,7 +87,7 @@ func (r *doctorReport) add(level, name, info, fix string) {
 
 func runDoctor(image string) *doctorReport {
 	r := &doctorReport{Version: Version}
-	r.add("ok", "abox", fmt.Sprintf("v%s，状态目录 %s", Version, inst.Home()), "")
+	r.add("ok", "abox", fmt.Sprintf("%s，状态目录 %s", Version, inst.Home()), "")
 	r.addKernelInfo()
 	r.addNamespaces()
 	r.addRoot()
@@ -230,22 +235,56 @@ func (r *doctorReport) addLoop() {
 				"磁盘用不了时可以改用 rootfs 文件夹：abox start -r <目录> -n <别名>")
 		return
 	}
-	info := fmt.Sprintf("%d 空闲 / %d 存在；%s", st.Free, st.Total, nodeKind)
+	pool := ""
+	switch {
+	case st.Limit > 0 && !st.Dynamic:
+		pool = fmt.Sprintf("；池子上限 %d（固定）", st.Limit)
+	case st.Dynamic:
+		pool = "；内核允许动态新建"
+	}
+	if st.Zombies > 0 {
+		pool += fmt.Sprintf("；%d 个绑着已消失的文件（启动时会自动解绑回收）", st.Zombies)
+	}
+	info := fmt.Sprintf("%d 空闲 / %d 存在%s；%s", st.Free, st.Total, pool, nodeKind)
 	switch {
 	case st.Total == 0:
 		r.add("fail", "loop 设备", "系统里一个 loop 设备都没有",
 			"modprobe loop（部分内核参数 max_loop=0 且未动态创建时会出现）；"+
 				"或者改用 rootfs 文件夹：abox start -r <目录> -n <别名>")
 	case st.Free == 0 && st.Dynamic:
-		r.add("warn", "loop 设备", info+"（现有设备全部被占用，内核允许动态新建）",
-			"启动时 abox 会用 LOOP_CTL_ADD 申请新设备；申请失败就改用 rootfs 文件夹："+
-				"abox start -r <目录> -n <别名>")
+		r.add("warn", "loop 设备", info+"（现有设备全部被占用，启动时按 loop-control 扩容）",
+			"启动顺序是 LOOP_CTL_GET_FREE → LOOP_CTL_ADD 新建 → 解绑回收僵尸绑定；"+
+				"都不行就改用 rootfs 文件夹：abox start -r <目录> -n <别名>")
+	case st.Free == 0 && st.Zombies > 0:
+		r.add("warn", "loop 设备", info+"（没有空闲，但有僵尸绑定可回收）",
+			"启动时 abox 会先 LOOP_CTL_REMOVE 拆掉绑着已消失文件的设备再复用；"+
+				"手工做：su -c 'losetup -a' 找出 (deleted) 的条目后 losetup -d /dev/loopN")
 	case st.Free == 0:
-		r.add("fail", "loop 设备", fmt.Sprintf("%d 个 loop 设备全部被占用，内核不允许动态新建；%s", st.Total, nodeKind),
+		r.add("fail", "loop 设备", fmt.Sprintf("%d 个 loop 设备全部被占用，内核不允许新建，也没有可回收的僵尸绑定；%s", st.Total, nodeKind),
 			"原厂系统常见：APEX/系统镜像把 loop 占满了。先 abox ps 停掉自己的实例，或 losetup -d 释放；"+
 				"系统占用无法释放时改用 rootfs 文件夹方式：abox start -r <目录> -n <别名>，它不需要 loop")
 	default:
 		r.add("ok", "loop 设备", info, "")
+	}
+	r.addLoopIO()
+}
+
+// addLoopIO 真做一次「绑定 → 读」：有设备号不代表这台机器的内核肯让 loop 读加密文件。
+func (r *doctorReport) addLoopIO() {
+	if os.Geteuid() != 0 {
+		r.add("info", "loop 读写", "未自检（需要 root）", "su 之后再跑一次 abox doctor")
+		return
+	}
+	err := loopdev.SelfTest(inst.StagingDir())
+	switch {
+	case err == nil:
+		r.add("ok", "loop 读写", "绑定后能正常读出数据，磁盘方式可用", "")
+	case errors.Is(err, loopdev.ErrIOBlocked):
+		r.add("fail", "loop 读写", "能绑定但内核读写返回 I/O error（/data 用 fscrypt/inlinecrypt 加密的原机型就是这样）",
+			"这台机器的磁盘方式不可用，改用 rootfs 目录：abox start -r <目录> -n <别名>（不需要 loop）")
+	default:
+		r.add("warn", "loop 读写", "自检失败: "+strings.ReplaceAll(err.Error(), "\n", " "),
+			"abox check 看整体结论；仍想用磁盘可以先 abox img mkfs 重建这块盘")
 	}
 }
 
@@ -258,12 +297,14 @@ func (r *doctorReport) addTools() {
 	}
 	switch {
 	case len(missing) == 0:
-		r.add("ok", "e2fsprogs", "mke2fs / resize2fs / debugfs 都有", "")
+		r.add("ok", "e2fsprogs", "mke2fs / resize2fs / debugfs 都有 —— "+e2fs.Describe(), "")
 	case len(missing) == 3:
 		r.add("warn", "e2fsprogs", "缺少 "+strings.Join(missing, ", ")+
-			"：无法在本机制作磁盘（可以只在 PC 上做好再 push）", "PC 上执行 abox img 系列命令")
+			"：无法在本机制作磁盘（可以只在 PC 上做好再 push）\n  当前来源："+e2fs.Describe(),
+			"Android 设备上 make e2fsprogs 后重新 make module / make app，把工具打进 abox；"+
+				"PC 上装 e2fsprogs 包即可")
 	default:
-		r.add("warn", "e2fsprogs", "缺少 "+strings.Join(missing, ", "), "")
+		r.add("warn", "e2fsprogs", "缺少 "+strings.Join(missing, ", ")+"（"+e2fs.Describe()+"）", "")
 	}
 }
 
@@ -287,14 +328,38 @@ func (r *doctorReport) addHome() {
 	switch fs {
 	case "tmpfs", "ramfs":
 		r.add("fail", "状态目录", info+"：tmpfs 上挂不了 loop 设备",
-			"把 ABOX_HOME 指到真实存储，例如 export ABOX_HOME=/data/local/tmp/abox")
+			"把 ABOX_HOME 指到真实存储，Android 上用默认的 "+inst.HomeAndroid)
 	default:
-		r.add("ok", "状态目录", info, "")
+		if inst.HomeIsVolatile() {
+			r.add("warn", "状态目录", info+"：这个位置会被系统在开机或闲置后清理",
+				"实例状态与磁盘会凭空消失；改用 "+inst.HomeAndroid+
+					"（su -c 'mkdir -p "+inst.HomeAndroid+"'），或 export ABOX_HOME 指过去")
+		} else {
+			r.add("ok", "状态目录", info, "")
+		}
+	}
+	if legacy := inst.LegacyHome(); legacy != "" && dirHasData(legacy) {
+		r.add("warn", "旧状态目录", legacy+" 里还有内容，而现在用的是 "+home,
+			"重启后 /data/local/tmp 会被清空。搬迁：su -c 'mkdir -p "+home+" && mv "+legacy+
+				"/* "+home+"/' && abox ps 确认实例还在")
 	}
 	if avail, total := fsSpace(home); total > 0 && avail < 1<<30 {
 		r.add("warn", "剩余空间", fmt.Sprintf("%s 只剩 %s", home, img.FormatSize(int64(avail))),
 			"发行版磁盘动辄几 GB，建议留 2G 以上")
 	}
+}
+
+// dirHasData 判断旧状态目录里是否还留着 abox 的东西（实例注册表、磁盘、解包的工具）。
+func dirHasData(dir string) bool {
+	for _, sub := range []string{"instances", "e2fs", "bin"} {
+		if st, err := os.Stat(filepath.Join(dir, sub)); err == nil && st.IsDir() {
+			return true
+		}
+	}
+	if ms, err := filepath.Glob(filepath.Join(dir, "*.ext4")); err == nil {
+		return len(ms) > 0
+	}
+	return false
 }
 
 func (r *doctorReport) addNet() {
@@ -424,20 +489,20 @@ func (r *doctorReport) addImageDir(dir string) {
 	}
 }
 
-// printDoctor 按级别渲染结果。
+// printDoctor 按级别渲染结果（终端下带颜色，管道与 -j 输出保持纯文本）。
 func printDoctor(r *doctorReport) {
-	mark := map[string]string{"ok": " OK ", "warn": "WARN", "fail": "FAIL"}
-	fmt.Printf("abox 环境自检 v%s\n\n", r.Version)
+	mark := map[string]string{"ok": " OK ", "warn": "WARN", "fail": "FAIL", "info": "INFO"}
+	fmt.Printf("%s %s\n\n", paint("bold", "abox 环境自检"), paint("dim", r.Version))
 	for _, c := range r.Checks {
-		fmt.Printf("  [%s] %-12s %s\n", mark[c.Level], c.Name, c.Info)
+		fmt.Printf("  %s %s %s\n", paintMark(c.Level, mark[c.Level]), paint("bold", padTo(c.Name, 12)), c.Info)
 		if c.Fix != "" {
-			fmt.Printf("         -> %s\n", c.Fix)
+			fmt.Printf("         %s\n", paint("dim", "-> "+c.Fix))
 		}
 	}
-	fmt.Printf("\n结论：%d 项通过，%d 项警告，%d 项不通过\n",
-		len(r.Checks)-r.Fail-r.Warn, r.Warn, r.Fail)
+	fmt.Printf("\n结论：%s 项通过，%s 项警告，%s 项不通过\n",
+		paintCount("ok", len(r.Checks)-r.Fail-r.Warn), paintCount("warn", r.Warn), paintCount("fail", r.Fail))
 	if r.Fail > 0 {
-		fmt.Println("有不通过项时 abox start 大概率会失败；按上面的 -> 建议处理后再试。")
+		fmt.Println(paint("fail", "有不通过项时 abox start 大概率会失败") + "；按上面的 -> 建议处理后再试。")
 	}
 }
 

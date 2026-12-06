@@ -2,6 +2,9 @@
 //
 // 制作 rootfs 走 mke2fs -d 路线：先在临时目录解包，再一次性写出 ext4，
 // 因此不需要 loop 设备、也不需要 root，能在 PC 上做好镜像再推给设备。
+//
+// 工具本身由 internal/e2fs 定位：Android 构建把静态 e2fsprogs 打进 abox 自带，
+// 不再依赖设备上的 Android/busybox 工具。
 package img
 
 import (
@@ -14,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+
+	"abox/internal/e2fs"
 )
 
 // MinSize 是 PRD 规定的最小磁盘大小。
@@ -125,7 +130,7 @@ func Mkfs(path string, label string, quiet bool) error {
 	if _, err := os.Stat(path); err != nil {
 		return err
 	}
-	args := []string{"-F", "-t", DefaultFSType, "-E", "lazy_itable_init=0,lazy_journal_init=0"}
+	args := []string{"-F", "-t", DefaultFSType, "-E", "lazy_itable_init=1,lazy_journal_init=1"}
 	if label != "" {
 		args = append(args, "-L", label)
 	}
@@ -240,7 +245,11 @@ func DirSummary(dir string) string {
 //
 // debugfs 即使 “File not found” 也返回 0，所以必须看输出内容而不是退出码。
 func debugfsHas(path, ino string) bool {
-	out, err := exec.Command("debugfs", "-R", "stat "+ino, path).CombinedOutput()
+	cmd, err := e2fs.Cmd("debugfs", "-R", "stat "+ino, path)
+	if err != nil {
+		return false
+	}
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return false
 	}
@@ -262,6 +271,18 @@ func HasFS(path string) bool {
 	return buf[0] == 0x53 && buf[1] == 0xEF
 }
 
+// Allocated 返回文件真实占用的物理字节数。
+//
+// 稀疏文件（img create 的结果）会远小于逻辑大小；这也是设备上最容易看错的地方：
+// `df /data` 少掉的是实占，而 ext4 自己报的「已用」把 inode 表和日志都算进去了。
+func Allocated(path string) (int64, bool) {
+	var st syscall.Stat_t
+	if err := syscall.Stat(path, &st); err != nil {
+		return 0, false
+	}
+	return int64(st.Blocks) * 512, true
+}
+
 // Usage 返回 ext4 镜像的容量使用情况。
 type Usage struct {
 	Total int64
@@ -271,7 +292,11 @@ type Usage struct {
 
 // DiskUsage 用 dumpe2fs 读取镜像的块统计；失败时返回 nil。
 func DiskUsage(path string) *Usage {
-	out, err := exec.Command("dumpe2fs", "-h", path).CombinedOutput()
+	cmd, err := e2fs.Cmd("dumpe2fs", "-h", path)
+	if err != nil {
+		return nil
+	}
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return nil
 	}
@@ -329,7 +354,7 @@ func BuildRootfs(src, image, out string, opt BuildOptions) (string, error) {
 		return "", err
 	}
 	logf("写入 ext4：%s\n", target)
-	args := []string{"-F", "-t", DefaultFSType, "-d", stage, "-E", "lazy_itable_init=0,lazy_journal_init=0"}
+	args := []string{"-F", "-t", DefaultFSType, "-d", stage, "-E", "lazy_itable_init=1,lazy_journal_init=1"}
 	if opt.Label != "" {
 		args = append(args, "-L", opt.Label)
 	}
@@ -451,10 +476,24 @@ func Show(path string) string {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s  大小 %s", path, FormatSize(size))
+	alloc, hasAlloc := Allocated(path)
+	if hasAlloc {
+		if alloc < size/2 {
+			fmt.Fprintf(&b, "（实占 %s，稀疏文件）", FormatSize(alloc))
+		} else if alloc >= size {
+			b.WriteString("（实占已写满，没有空洞）")
+		}
+	}
 	if HasFS(path) {
 		b.WriteString("  ext4")
 		if u := DiskUsage(path); u != nil {
 			fmt.Fprintf(&b, "  已用 %s / 剩余 %s", FormatSize(u.Used), FormatSize(u.Free))
+			// ext4 的「已用」含 inode 表与日志的记账，空盘也能占上几十 MB；
+			// 与实占差得远时说明一句，否则很容易被当成磁盘被写满了。
+			if hasAlloc && u.Used > alloc*4 && u.Used > 16<<20 {
+				fmt.Fprintf(&b, "\n  注：ext4 报的已用是元数据记账（inode 表 + 日志），"+
+					"文件真实占用是 %s", FormatSize(alloc))
+			}
 		}
 	} else {
 		b.WriteString("  未格式化")
@@ -462,31 +501,36 @@ func Show(path string) string {
 	return b.String()
 }
 
-// HasTool 检查外部命令是否可用。
-func HasTool(name string) bool {
-	_, err := exec.LookPath(name)
-	return err == nil
-}
+// HasTool 检查 ext4 工具是否可用（abox 自带的内置副本优先，其次 PATH）。
+func HasTool(name string) bool { return e2fs.Available(name) }
+
+// ToolSource 返回工具来源，供 doctor 说明用的是哪一份：
+// builtin（abox 自带）/ dir（ABOX_E2FSDIR）/ path（PATH）/ ""（没有）。
+func ToolSource(name string) string { _, src := e2fs.Lookup(name); return src }
 
 // RequireTools 在缺少 e2fsprogs 时给出可执行的提示。
 func RequireTools(names ...string) error {
-	var missing []string
-	for _, n := range names {
-		if !HasTool(n) {
-			missing = append(missing, n)
-		}
+	missing := e2fs.Missing(names...)
+	if len(missing) == 0 {
+		return nil
 	}
-	if len(missing) > 0 {
-		return fmt.Errorf("缺少外部工具 %s；PC 上安装 e2fsprogs（Arch: e2fsprogs / Debian: e2fsprogs），"+
-			"Android 上可在发行版里 apt install e2fsprogs 后通过 abox exec 运行，或直接在 PC 制作镜像再 push",
-			strings.Join(missing, ", "))
+	if !e2fs.Embedded() {
+		// PC / 其它架构的 abox 不带内置工具，用系统装的那份。
+		return fmt.Errorf("缺少外部工具 %s；%s\n"+
+			"Android 设备上请改用带内置 e2fsprogs 的构建（仓库根执行 make e2fsprogs 后 make android-arm64）",
+			strings.Join(missing, ", "), e2fs.Problem())
 	}
-	return nil
+	// 带了内置却仍报缺，一般是解包目录不可写/挂载为 noexec。
+	return fmt.Errorf("内置的 %s 用不了：%s（状态目录 %s 是否可写、是否挂载为 noexec？可用 "+
+		"ABOX_E2FSDIR 指定别的解包目录）", strings.Join(missing, ", "), e2fs.Problem(), e2fs.CacheDir())
 }
 
-// run 执行命令并把输出透传到 stderr。
+// run 执行 ext4 工具命令并把输出透传到 stderr。
 func run(name string, args ...string) error {
-	cmd := exec.Command(name, args...)
+	cmd, err := e2fs.Cmd(name, args...)
+	if err != nil {
+		return err
+	}
 	cmd.Stdout = os.Stderr
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
@@ -502,10 +546,13 @@ func run(name string, args ...string) error {
 
 // runAllow1 容忍退出码 1（e2fsck 修正了问题）。
 func runAllow1(name string, args ...string) error {
-	cmd := exec.Command(name, args...)
+	cmd, err := e2fs.Cmd(name, args...)
+	if err != nil {
+		return err
+	}
 	cmd.Stdout = os.Stderr
 	cmd.Stderr = os.Stderr
-	err := cmd.Run()
+	err = cmd.Run()
 	if err == nil {
 		return nil
 	}

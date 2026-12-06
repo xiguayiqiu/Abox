@@ -442,7 +442,8 @@ func selfPath() string {
 	if p, err := os.Executable(); err == nil {
 		return p
 	}
-	return "/data/local/tmp/abox/bin/abox"
+	// /proc 与 os.Executable 都读不到时的兜底：按状态目录猜一个（App 快速安装的位置）。
+	return filepath.Join(inst.Home(), "bin", "abox")
 }
 
 func parseHolderArgs(args []string) (holderOpts, error) {

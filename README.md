@@ -5,8 +5,8 @@
 # Abox
 
 在已经拿到 Root 的 Android 手机上跑**标准 Linux 发行版**：Alpine、Debian、Ubuntu、Arch 都行。
-单个静态二进制（约 6.6MB，无 cgo、无依赖），发行版 push 到设备就能启动；起来之后
-任何外部程序都能 `exec` 进去拿输出——不用重刷 ROM，不用自编译内核，**不需要内核源码**。
+单个静态二进制（约 13MB，无 cgo；e2fsprogs 已内置，不依赖设备上的任何工具），
+发行版 push 到设备就能启动；起来之后任何外部程序都能 `exec` 进去拿输出——不用重刷 ROM，不用自编译内核，**不需要内核源码**。
 
 ## 为什么会有 abox
 
@@ -16,8 +16,9 @@ abox 是 **GYcore 的派生项目**。GYcore 渗透智能体在 Android 上需�
 
 所以 abox 换了个思路：**只做类 chroot，不改内核**。
 
-- 发行版放在 ext4 磁盘里，或者直接放一个解包好的 rootfs 目录
+- 发行版放一个解包好的 rootfs 目录（推荐），或者放在 ext4 磁盘里（依赖 `loop`，见[img 磁盘模式可能在正式版取消](#img-磁盘模式可能在正式版取消)）
 - 只用 Android 已有的能力：`loop` + `mount` + `unshare` + `chroot`
+  loop 被系统占满时走 `/dev/loop-control` 扩容 + 失效绑定回收，不要求机器留有空余 loop
 - 不引入 init 系统，不装内核模块，不要求你能编译内核
 
 结果是：**任何已 Root 的 Android 设备都能跑**，换机型不需要重新编译任何东西。
@@ -30,15 +31,17 @@ abox 是 **GYcore 的派生项目**。GYcore 渗透智能体在 Android 上需�
 | 已 Root 的 Android | Magisk / APatch / KernelSU 都行，能 `su` 就够 |
 | arm64 或 armv7 | 老 32 位机器也支持；x86_64 需要自行交叉编译 |
 | 内核支持 ext4 + loop | 原厂内核基本都带，`abox check` 会当场告诉你 |
+| 一点持久存储 | 状态目录与磁盘默认放 `/data/adb/abox`；`/data/local/tmp` 会被开机清理，不适合放东西 |
 | **不需要**内核源码 | 这是 abox 与 DroidSpaces 最大的区别 |
 
 ## 5 分钟跑起来
 
 ```bash
-# 1) 装上 abox（三选一）
-make push              # 开发机上：按设备 ABI 推二进制，rename 覆盖 + md5 校验
+# 1) 装上 abox（三选一，都落在重启保留的位置）
+make push              # 开发机上：按设备 ABI 推到 /data/adb/abox/bin/abox（rename 覆盖 + md5 校验）
 make module-install    # 想要系统级 PATH：刷成 Magisk 模块，之后 abox 就是 /system/bin/abox
 #    或者把 dist/abox-android-arm64 推到你喜欢的位置，chmod 755
+#    注意：/data/local/tmp 在 Android 11+ 会被开机清理，别把二进制或磁盘只留在那儿
 
 # 2) 准备发行版（两条路任选）
 # A. 做成 ext4 磁盘（PC 上就能做，不需要 root）
@@ -50,16 +53,17 @@ abox img create alpine 800M -o ~/
 abox mkfs alpine.ext4
 # 将Rootfs文件系统注入到虚拟磁盘
 abox img rootfs alpine-minirootfs-3.20.3-aarch64.tar.gz ~/alpine.ext4 -o .
-# 可选（将制作好的虚拟磁盘推送到Android设备上）
+# 可选（将制作好的虚拟磁盘推送到 Android 设备：先中转，再挪到持久目录）
 adb push ~/alpine.ext4 /data/local/tmp/
+adb shell su -c 'mkdir -p /data/adb/abox && mv /data/local/tmp/alpine.ext4 /data/adb/abox/'
 
 # B. 直接用一个解包好的目录（不占 loop 设备；原厂机型 loop 被 APEX 占满时也能跑）
-tar -xpf alpine-minirootfs-3.20.3-aarch64.tar.gz -C /data/local/tmp/alpine-rootfs
+adb shell su -c 'mkdir -p /data/adb/abox/alpine-rootfs && tar -xpf /data/local/tmp/alpine-minirootfs-3.20.3-aarch64.tar.gz -C /data/adb/abox/alpine-rootfs'
 
 # 3) 在设备上启动（su 之后执行）
-abox start /data/local/tmp/alpine.ext4 -n alpine -net
+abox start /data/adb/abox/alpine.ext4 -n alpine -net
 # 或：
-abox start -r /data/local/tmp/alpine-rootfs -n alpine -net
+abox start -r /data/adb/abox/alpine-rootfs -n alpine -net
 
 # 4) 用起来
 abox -n alpine enter            # 直接进发行版的 shell 提示符
@@ -68,13 +72,13 @@ abox -n alpine shell 1          # 开第 1 个会话，断开后随时接回并�
 abox stop -n alpine             # 停止并回收（挂载、loop、登记一起清）
 ```
 
-不确定这台机器能不能跑，先问一句：
+不确定这台机器能不能跑，先问一句（终端下 `check`/`doctor` 按级别着色，管道与 `-j` 输出始终是纯文本，`ABOX_COLOR=0` 可强制关闭）：
 
 ```bash
 abox check          # 只看结论：能不能跑、以什么方式跑、下一步做什么（退出码就是答案）
 abox doctor         # 要看细节：root/SELinux、命名空间、loop、DNS 上游、实例残留
 ```
-
+**注意：磁盘挂载需要检查loop设备是否可用，为了通用性建议使用目录模式**
 ## 日常怎么用
 
 ### 启动与来源
@@ -104,7 +108,7 @@ abox -n alpine exec='ps aux' -j      # 单行 JSON，给网站/App 当接口用
 `-j` 的输出形如：
 
 ```json
-{"abox_version":"0.2.0","code":7,"duration_ms":8,"message":"退出码 7","ok":false,
+{"abox_version":"v0.2-beta","code":7,"duration_ms":8,"message":"退出码 7","ok":false,
  "session":"exec-2","stderr":"err\n","stdout":"out\n"}
 ```
 
@@ -132,6 +136,21 @@ abox img info <磁盘> [...]
 
 支持 `.tar` / `.tar.gz` / `.tgz` / `.tar.xz` / `.tar.zst` 和裸目录。
 磁盘里已经有内容时会拒绝并提示加 `--reformat`，避免误覆盖装好软件的发行版。
+
+磁盘是**稀疏文件**：`img create alpine 4G` 建完实占 0，`img mkfs` 也不会把它写满
+（ext4 的 inode 表与日志走 lazy init），只有真正装进去的东西才占 `/data` 的空间。
+`img info` 会把「逻辑大小 / 文件实占 / ext4 记账的已用」三个数字分开写清楚——
+第三个数字空盘也能显示 100M+，那是元数据记账，不是磁盘被占了。
+注意 `/sdcard` 这类 fuse 文件系统不支持空洞，放那儿会立刻占满标称大小（`img create` 会当场提醒）。
+
+> 磁盘（`img`）是兼容路径，可能在正式版取消，理由见
+> [img 磁盘模式可能在正式版取消](#img-磁盘模式可能在正式版取消)。
+
+这套命令需要的 e2fsprogs（`mke2fs -d` / `e2fsck` / `resize2fs` / `debugfs` / `dumpe2fs`）
+**随 abox 自带**：Android 构建把静态编译好的工具打进二进制，第一次用到时解包到
+`$ABOX_HOME/e2fs`。设备上不用 `apt install`、不用 toolbox 里那个不支持 `-d` 的 busybox
+`mke2fs`，刷完模块或 push 完二进制就能做盘。PC 上构建的 abox 用发行版装的 e2fsprogs。
+`abox doctor` 会告诉你现在用的是哪一份。
 
 ## 网络：现在只有两种
 
@@ -162,13 +181,66 @@ abox: 独立网络空间（--net mode=nwic）已移除：veth + NAT + DNS 中继
 | 现象 | 原因 | 怎么办 |
 | --- | --- | --- |
 | `ping: bad address <域名>` | 容器里没有可用的 `nameserver`（旧进程生成的 resolv.conf） | `abox stop -n <别名>` 后用当前版本重启实例；`abox doctor` 会点名哪个别名 |
-| 磁盘模式起不来，提示没有空闲 loop | 原厂系统用 loop 挂 APEX，`loop0-loopN` 被占满 | 改用目录模式：`abox start -r <rootfs 目录> -n <别名> --net`，它不需要 loop |
+| 磁盘模式起不来，提示没有空闲 loop | 原厂系统用 loop 挂 APEX，`loop0-loopN` 被占满 | abox 会自己按 loop-control 扩容并回收失效绑定；真的腾不出来时改用目录模式：`abox start -r <rootfs 目录> -n <别名> --net`，它不需要 loop |
 | `启动容器会话进程失败: … invalid argument` | 内核没编某个命名空间，最常见是 `CONFIG_IPC_NS` | 新版本会自动探测并退让（只少掉对应隔离）；`abox doctor` 的「命名空间」四行会直接说明 |
 | `启动容器会话进程失败: … operation not permitted` | 没进 root 域（SELinux Enforcing 下 `shell` 域不允许 unshare） | 用 `su` 之后再执行；必要时在 Magisk/APatch/KernelSU 里放行 |
 | `cp`/`adb push` 覆盖二进制报 `Text file busy` | 有实例正在执行它 | 先 `abox stop all`；`make push` 走「临时文件 + rename + md5 校验」，不会碰到这个 |
 | 升级了二进制但行为没变 | 常驻的 `__daemon` / `__holder` 还是旧进程 | `abox stop -n <别名>` 后重新启动实例 |
+| `mount -t ext4 /dev/block/loopN …: input/output error` | 这台 ROM 的内核不给 **userspace 新建的 loop** 出数据（开机时系统自己绑的 loop 读得动；绑哪个文件、放哪个文件系统都一样）。`abox check` 会直接判成「loop 能用但读写 I/O error」 | 磁盘方式在这类机器上无解，改用目录模式：`abox start -r <rootfs 目录> -n <别名> --net`；原因与实测见[磁盘模式的实测与取舍](#磁盘模式的实测与取舍) |
 | 崩溃 / 断电后 `ps` 里出现「残留」条目 | 挂载或 loop 还占着系统资源 | `abox stop all` 或 `abox umount`（`umount` 只摘存储侧，不结束会话） |
 | 换一台设备不确定能不能用 | 内核配置差异很大 | 先 `abox check`（结论），再 `abox doctor`（细节） |
+
+## 磁盘模式的实测与取舍
+
+`abox img` + ext4 磁盘依赖 `loop` 块设备。为了在原厂机型上把它跑稳，代码里已经做了：
+
+| 手段 | 解决什么 |
+| --- | --- |
+| `LOOP_CTL_GET_FREE` 要空闲号 | 不扫 128 个节点，也不会选中 devtmpfs 残留的假设备 |
+| `LOOP_CTL_ADD` + `LOOP_CTL_GET_MAX` 扩容 | APEX 把 loop 占满时（`max_loop=0` 的动态内核）自己加序号 |
+| 失效绑定回收（先 `LOOP_CLR_FD` 再复用序号） | 崩溃/断电/镜像改名留下的僵尸绑定 —— 在固定 `max_loop` 的内核上等于永久废掉的槽位 |
+| 设备号从 `/sys/class/block/loopN/dev` 读，并与 devtmpfs 抢建节点时兜底 | mknod 用错次设备号导致的 `ENXIO`、`file exists` |
+| **绑定成功后立刻读一次** | 内核不出数据时不再甩「可能没有 ext4 或 loop 模块」，而是给准确结论和出路 |
+| 不用 `LO_FLAGS_AUTOCLEAR`，改显式解绑 + 重试 | 正在释放的设备被 `GET_FREE` 立刻发回，下一次 `LOOP_CONFIGURE` 就 `EBUSY` |
+| 静态 e2fsprogs 用 go:embed 打进二进制 | stock Android 没有 `mke2fs`，busybox 版不支持 `-d` 目录播种 |
+
+### 试过但没有实现的两条路
+
+- **`FS_IOC_ADD_ENCRYPTION_KEY` 注入 fscrypt 密钥**。设想是「loop 读不出数据 = 内核线程拿不到密钥」，
+  于是手动把密钥加进文件系统的 keyring 再挂。真机实测否掉了这个前提：出问题那台机器上，镜像文件
+  **根本没有按文件加密策略**（`FS_IOC_GET_ENCRYPTION_POLICY(_EX)` 回 `ENOTTY`），
+  `ro.crypto.metadata.enabled=true` 说明用的是 dm-default-key 元数据加密，
+  `/proc/keys` 里 `.fscrypt` 密钥本来就在 keyring 里；而把镜像放到**与加密无关的 tmpfs** 上，
+  loop 依然全部 `EIO`。也就是没有「缺失的密钥」可以补。再加上这条路要 abox 去取 `/data/misc/vold`
+  下的密钥材料（实际被 keystore/weaver 包住，取不出来），把一个提取设备密钥的步骤固化进工具也不合适 ——
+  **所以没做**。
+- **overlayfs 叠加挂载**。overlay 不需要块设备，本可以做成「只读 base + 可写 diff」。实测
+  `mount -t overlay` 从 userspace 一律 `EOPNOTSUPP`（同一台机器上 `tmpfs`、`ramfs`、`--bind` 都正常；
+  系统自己在用的 18 个 overlay 全是 `init` 开机挂的只读叠加）。退一步说，即使能挂，`/data` 的 f2fs
+  没开 `nfs_export`，交不出 overlay 需要的 file handle，会直接被判 `filesystem not supported`；
+  而 overlay 叠加的本来就是目录，它挂不了 ext4 镜像文件 —— **所以没做**。
+- 剩下的**可行性方向**只有 `CONFIG_DM_USER` 用户态块设备（这类内核里是开着的）：把 dm-user 协议
+  （建表 + 处理 bio）实现一遍就能彻底绕开 loop，代价是几百行代码加一轮真机联调，且要先验证
+  它没被同一套限制拦住（`/dev/mapper/control` 在这台机器上连节点都不存在）。目前没做。
+
+完整实验数据在 [docs/DEVELOP.md](docs/DEVELOP.md) 的「loop 分配：loop-control 优先」一节。
+
+## img 磁盘模式可能在正式版取消
+
+**推荐的主路径是 rootfs 目录**：`abox start -r <目录>`。`img` 这一组子命令会保留一段时间，
+但很可能在正式版前后废弃并移除，原因：
+
+- 它依赖 `loop`，而原厂 ROM 正在收紧 userspace loop（见上一节）。这类机器上磁盘方式无解，
+  目录模式只用 `bind` + `chroot`，实测都能跑。
+- 为了能在设备上做盘，abox 必须自带约 6.9MB 静态 e2fsprogs，二进制从 6.6MB 涨到 13MB；
+  目录模式不需要。
+- 镜像不支持缩容（`resize2fs` 缩 ext4 要 loop 挂载 + `e2fsck -f`），容量规划比目录麻烦，写满时排查也更绕。
+- 磁盘里的内容对宿主工具链不可见，出问题时不能像目录那样直接 `ls`/`cp`。
+
+要迁移：在能用 loop 的机器上（PC 或正常机型）把磁盘挂起来 `cp -a` 到一个目录，之后
+`abox start -r <那个目录> -n <别名>`；发行版官方 tar 包直接解出来也一样能用。
+如果你有「必须用磁盘」的场景（需要 ext4 的元数据行为、要按盘隔离写入、或者要快照），
+请开 issue 说明 —— 这类反馈会直接决定是否保留 `img`。
 
 ## 能力边界（诚实版）
 
@@ -179,7 +251,10 @@ abox: 独立网络空间（--net mode=nwic）已移除：veth + NAT + DNS 中继
   别把不受信任的东西跑在里面。
 - **网络隔离已移除**：见上面「网络」一节的原因。要上网就用 `--net`。
 - **不支持缩容**：`resize2fs` 缩 ext4 需要 loop 挂载 + `e2fsck -f`，请手工做。
-- **状态目录要落在真实存储**：放 `tmpfs` 时 loop 会报 `ENOTBLK`；放 `/sdcard`（fuse）时
+- **磁盘模式取决于机型对 loop 的宽容度**：部分原厂 ROM 会让 userspace 新建的 loop 全部 I/O 失败，
+  这种机器只能用 rootfs 目录模式（`abox check` 会当场判定）。见[磁盘模式的实测与取舍](#磁盘模式的实测与取舍)。
+- **状态目录要落在真实存储**：放 `tmpfs` 时 loop 会报 `ENOTBLK`；放 `/data/local/tmp` 时
+  Android 11+ 会在开机后清理掉（默认值已经改成 `/data/adb/abox`）；放 `/sdcard`（fuse）时
   chroot 需要的权限与设备节点不支持，abox 会直接拒绝并提示改用 `-s` 共享进去。
 
 ## 命令速查

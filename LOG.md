@@ -1,187 +1,156 @@
 # 更新日志
 
 本文件记录 abox 每个版本的变化。只列用户可感知的变化与影响使用/构建的决策，
-实现细节请看代码与提交历史。版本号见 `internal/cli/root.go` 的 `const Version`。
+实现细节请看代码与提交历史。版本号唯一来源是 `cmd/abox/main.go` 的 `const VERSION`。
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 ---
 
-## [未发布]
+## [0.2-beta] - 2026-12-06
+
+> Abox App（伴侣应用，`Abox-app/`）自身的变更不记在这里，
+> 见 [Abox-app/README.md](Abox-app/README.md) 的「更新记录」。
 
 ### 新增
 
-- 无。
-
-## [0.2.0] - 2026-12-05
-
-### 移除
-
-- **网络隔离（`--net mode=nwic`：独立 netns + veth + iptables/nft MASQUERADE + 宿主侧 DNS 中继）
-  整条链路移除**。原因是一实测就撞墙：一加 NE2210（`5.10.236-android12`）上 iptables 规则、
-  veth 地址、中继监听全都正常，但**宿主连自己那个 `10.99.0.2` 都 ping 不通**；一加 9 Pro 上
-  转发只放过 ICMP，TCP/UDP（含 53）全被丢。ROM 的 eBPF（`prog_oplus-netd_*`）只承认应用
-  socket 的流量，这不是 abox 能改的事情，留着一个「配置正确但一定不通」的模式只会误导。
-  具体删掉的东西：
-  - `internal/netcfg` 的 veth 编排、NAT 后端（iptables 与 nft）、DNS 中继、`ip_forward` 开关
-  - `inst.Meta` 的 `GuestIP` / `Gateway` / `HostVeth` / `GuestVeth` / `Subnet` / `NetIndex` 字段
-  - `inst.NetIsolated` 这一档网络模式，以及 `--probe` / `--no-probe` 网络实测开关（没有可测的东西）
-  - `abox doctor` 的 NAT 工具与 `ip_forward` 两项检查、隔离实例网络实测
-  - `abox umount` 的「未处理：veth / NAT 规则」提示（abox 不再产生这类残留）
-- 保留的网络能力只有两种：**省略 `--net` = 独立 netns 里只有 lo（出不去）**，
-  **`--net` = 共享 Android 网络栈**。DNS 仍由 abox 负责：共享模式下容器里没有可用
-  `nameserver` 时补一份（`--dns` / `ABOX_DNS` 可指定），发行版自己配好的不动。
-- 老写法不会静默改变行为：`-net mode=nwic` / `--net nwic` / `--net isolated` 会被明确拒绝，
-  并说明功能已移除、给出 `-net`（共享）与省略（只有 lo）两种替代。
-- 从此 abox **完全不碰转发**：不创建 veth、不下发 iptables/nft 规则、不改 `ip_forward`，
-  停止实例后系统里不留任何 abox 相关的网络痕迹（e2e 有断言）。
-
-### 新增
-
-- **Magisk 模块打包**：新增 `Abox-module/`（`module.prop`、按 ABI 选二进制并自检的
-  `customize.sh`、只依赖 sh+unzip 的最小 `update-binary`、默认全注释的 `sepolicy.rule`）
-  与 `make module` / `make module-install`。刷完后 `abox` 就是 `/system/bin/abox`，
-  root shell 与用 root 调命令的 App 都能直接执行，不用再记推送路径。
-  不注册服务、不开机自启：常驻角色仍由 `abox start` 自己拉起。
-- **README 接入图标**：头部使用 `Abox-app/logo.svg`；另加扁平变体
-  `Abox-app/logo-flat.svg`（24 网格 / 28 安全边距 / 14 描边，16–24px 仍可辨认），
-  小尺寸自查命令写在 README 的「图标」小节。
-- **`.gitignore` 覆盖全部产物与测试文件**：`bin/`、`dist/`、模块 zip 与打包时塞进
-  `Abox-module/system/bin/` 的二进制（保留 `.gitkeep`）、镜像与 rootfs 压缩包、
-  各类 `*.log`/`*.test`/coverage、图标预览、编辑器与系统临时文件。
-  `git add -An` 只会列出 67 个源码文件。
-- **rootfs 目录模式 `abox start -r <目录>`**：跳过 ext4 与 loop，直接 chroot 一个解包好的
-  rootfs 目录。第 1 个位置参数是目录时等价于 `-r`，是 `.ext4` 时等价于 `-i`，
-  所以 `abox start <磁盘或目录> -n 别名` 一种写法就够。这条路线不需要 loop 设备，
-  也不需要 `mke2fs`/`debugfs`，因此原厂系统把 loop 占满的机器照样能跑发行版；
-  容器里的改动直接落在目录里，`/etc/resolv.conf` 之类仍是 bind 进来、停止后恢复原状。
-  目录放在 `/sdcard`（fuse）上会直接拒绝并提示改用 `-s` 共享。
-- **启动磁盘前先分析 loop 设备**：`abox start <磁盘>` 会先判断这台机器能不能拿到空闲
-  loop：有空闲就挑一个挂载；现有设备全被占用但内核允许动态新建（`max_loop=0`）时打印提示
-  并申请新设备；一个都拿不到时**当场优雅退出**——不写元数据、不拉守护进程，并给出可直接
-  照抄的 `abox start -r <rootfs 目录> -n <别名>` 出路。守护进程侧遇到「僵尸空闲」
-  （`LOOP_CONFIGURE` 报 EBUSY）时用的是同一段提示。
-- **`abox check [-i <磁盘或目录>] [-j]`**：运行条件的结论层，回答「这台机器现在能不能跑 abox、
-  以什么方式跑」。退出码 0=可以启动、1=起不来；结论行给出可用的来源方式（ext4 / rootfs 目录）、
-  可用的网络模式、一条现在真能跑通的照抄命令。判定分底线（root + 挂载命名空间 + 状态目录）与
-  能力集（loop/ext4 只影响磁盘方式，NET_NS 与 iptables/ip_forward 只影响网络方式），
-  非 root 时不会把 `unshare` 被拒误报成「内核没编命名空间」。逐项细节仍然是 `abox doctor`。
-- **`abox doctor -i <目录>`**：按目录模式自检（有没有发行版、所在文件系统能不能 chroot）。
-  loop 相关结论也分三档报：有空闲 / 全占但可动态新建（警告）/ 全占且固定池（不通过）。
-- **`abox umount [-n <别名>] [--force] [-j]`**：只卸载 abox 用的挂载点并释放它占用的 loop 设备，
-  用于守护进程被 kill -9、断电或状态卡住后「磁盘还挂在系统上」的残留。不带 `-n` 时检查所有已登记
-  别名，并额外报告两类残留：`instances/` 下没有归属的挂载（`--force` 会卸掉）与不属于任何别名的
-  loop 绑定（只报告，让用户自己 `losetup -d`）。默认不碰运行中的实例；网络（veth/NAT）不在本命令
-  职责内，发现残留会提示改用 `abox stop`。
-- **`abox stop all`（等价 `abox stop --all`）**：一次停掉所有 running / starting / 状态残留 /
-  仍有资源的别名，输出「已停止 N 个，失败 M 个；现在还有 K 个在运行」，有失败时退出码非 0。
-- **`abox doctor` 新增「容器 DNS」检查**：运行中的实例如果 `instances/<别名>/resolv.conf`
-  里没有拼写正确的 `nameserver` 行就判不通过——这类实例里 `ping <域名>` 只会报
-  `bad address`，而错误信息在容器里看不出来。
-
-- **命名空间预检与启动阶梯**：`abox doctor` 现在逐项探测 mount/net/ipc/uts 能不能建
-  （隐藏角色 `__nsprobe`：unshare 由 Go 在 fork 之后、exec 之前调用，所以必须放在子进程里测）。
-  holder 起不来时按 `mount+uts+ipc(+net)` → `mount+ipc(+net)` → `mount+uts(+net)` → `mount(+net)`
-  退让重试，并且第一档失败后先做一次探测，直接把带被拒空间的档位去掉（NE2210 这类
-  `CONFIG_IPC_NS` 缺失的内核因此一次就落到 `mount+uts(+net)`，不会白跑两次 fork）。
-  只放弃 uts/ipc 这种不影响 chroot 安全性的隔离；**网络空间不参与退让**，
-  因为「独立网络空间」和「共享 Android 网络」是两种承诺，只能让用户自己选。
-  退让结果写进 `meta.json` 的 `degrade_note`，`abox start` 输出与 `abox status` 里都有「退让」一行。
-- **失败一定要给出路**：「没有可用 loop」→ 指向 `-r` 目录模式；
-  「启动容器会话进程失败（unshare 被拒）」→ 列出试过的组合、逐项探测结论，
-  并按被拒的空间给出可照抄的替代命令（`-net` 共享网络 / 先 su 提权）。
+- **e2fsprogs 内置进 abox 本体**：新增 `scripts/build-e2fsprogs.sh`（NDK 交叉编译 1.47.4 的静态 arm64/armv7）与 `internal/e2fs`，把这些工具用 `go:embed`
+  按 GOARCH 打进 abox（`internal/e2fs/data/{arm64,arm}`），第一次用到时解包到
+  `$ABOX_HOME/e2fs`（`ABOX_E2FSDIR` 可覆盖），查找顺序 `ABOX_E2FSDIR` > 内置 > PATH。
+  效果：`make module` 刷完、或者 `adb push` 单个二进制，`abox img create/mkfs/rootfs/resize`
+  就能用——不再依赖 Android toolbox/busybox 的任何 mkfs，也不需要先让 App 装工具集。
+  `make e2fsprogs` 现在同时产 arm64 与 armv7 两份；`make module`、`make dist` 依赖它，
+  `scripts/build-module.sh` 会校验二进制里真的 embed 进了工具（确需打包空版本时
+  `ABOX_ALLOW_NO_E2FS=1` 跳过）。走内置 mke2fs 时用 `MKE2FS_CONFIG` 指向随包的
+  `mke2fs.conf`，避免不同设备的默认特性漂移；PC（amd64 等）构建不内置，继续用
+  发行版的 e2fsprogs。`abox doctor` 会说明当前用的是哪一份（内置版本/目录，还是 PATH）。
+- **Magisk 模块开机脚本 `service.sh`**：magic mount 之外的 PATH 兜底。只在 root shell 里
+  `command -v abox` 拿不到、而 `/data/adb/abox/bin/abox` 存在时，才把它软链接进
+  `/sbin` 或 `/debug_ramdisk`（两者都是 tmpfs，所以每次开机重跑一次）。模块正常工作时
+  这个脚本什么都不做，避免和 `/system/bin/abox` 互相覆盖。`update-binary` 会给它补
+  `chmod 0755`。
+- **模块产物名带 `magisk` 段**：`make module` → `dist/abox-magisk-v<版本>.zip`
+  （原来是 `abox-module-v<版本>.zip`），`make module-install` 推的临时文件名同步改成
+  `dl-abox-magisk.zip`。
+- **`abox check` / `abox doctor` 彩色输出**（`internal/cli/color.go`）：通过绿、警告黄、
+  不通过红，项名加粗，建议与「← 只影响磁盘方式」这类注释暗色；结论行的计数按级别上色，
+  零计数走暗色避免抢注意力。开关顺序是 `ABOX_COLOR=1/0` 显式覆盖 > `NO_COLOR` 或
+  `TERM=dumb`/空 > 标准输出是不是终端——最后这条保证 App 抓 `-j`、`abox check | tee`
+  拿到的永远是干净文本（`-j` 分支根本不走着色）。同时修了两个渲染问题：`info` 级别的项
+  之前打成空标记 `[]`；项名改按可见宽度补齐，「命名空间」这类中文名不再把表格推歪。
+- **loop 绑定后校验真实读写**：`bind()` 成功后立刻从 loop 节点读 4KB，读不出来（EIO）
+  就换下一个设备；全部失败时返回专门的 `ErrIOBlocked`。新增 `loopdev.SelfTest(dir)` 做
+  「1M 探针文件 → 绑定 → 读 → 释放」的端到端自检，`abox check` 与 `abox doctor` 都会跑
+  （非 root 时标成未自检）。原因：一加 NE2210（`5.10.236-android12`，`/data` 是 f2fs +
+  `inlinecrypt` + dm-default-key 全盘加密）上 loop **能绑但每个 bio 都 EIO**，设备数量、
+  sysfs、`losetup -a` 看着全正常。现在 `check` 直接报「能绑定但内核读写返回 I/O error」，
+  结论里的来源方式只剩 `rootfs 目录`，照抄命令换成 `abox start -r`；`start` 也不再甩那句
+  误导的「内核可能没有 ext4 或 loop 模块」，而是说清要么内核不让 loop 叠在加密文件上（走
+  目录模式），要么镜像坏了（`img mkfs` 重建），并保留底层错误。
+- **loop 分配改走 loop-control 四级链路**：`abox start` 需要设备时按
+  `LOOP_CTL_GET_FREE` → `LOOP_CTL_ADD` 扩容 → 回收失效绑定（`LOOP_CLR_FD`）→ 扫描已有节点
+  的顺序拿槽位，不再把 128 个节点试完才回一句 `device or resource busy`。
+  「原厂机型 loop 被 APEX 占满」在 `max_loop=0` 的动态内核上由第 2 步直接解决；
+  固定池子的内核靠第 3 步把崩溃/断电/镜像改名留下的僵尸绑定腾回来。
+  `LOOP_CTL_GET_MAX`（0x4C83）x/sys 没定义，本地补上；`Status` 增加 `Ctl/Limit/Zombies`
+  三个字段，`abox doctor`/`abox check` 会说明池子上限、动态与否、有多少槽位可以回收。
+  需要 root 的链路补了用例（`internal/loopdev/loop_root_test.go`：僵尸回收往返、
+  Attach/Detach 往返、池上限），非 root 自动跳过；已在真机（arm64，46 个 loop / 42 个被占用）
+  跑通。详见 `docs/DEVELOP.md` 的「loop 分配：loop-control 优先」。
 
 ### 变更
 
-- **README 重写为使用者文档**：开头讲清楚 abox 是 GYcore 的派生项目——GYcore 渗透智能体
-  在 Android 上的 Linux 运行时只有 DroidSpaces 可选，而它依赖内核改造，对拿不到内核源码的
-  设备不友好，于是有了这个「只做类 chroot、不改内核」的方案。README 现在只有：定位、
-  前置条件、5 分钟上手、日常用法、网络两种模式、排障表、能力边界、命令速查。
-  构建目标、测试体系、实现结构与内部约束、模块打包细节、实测记录、图标规范全部移到
-  **`docs/DEVELOP.md`**。
-- **`abox stop` 成功后默认清除该别名的登记**（删除 `instances/<别名>/` 整个目录：meta.json、
-  两个 socket、日志、resolv.conf），`abox ps` 立刻干净。以前停止后条目会一直留在列表里，
-  换过 `ABOX_HOME` 或反复测试时攒出一堆幽灵别名。
-  新增 `abox stop --keep`（`-k`）保留登记与日志用于排查，`abox ps -a` 显示这些保留条目
-  （`ps -j` 用同一口径过滤）；对已停止的别名再执行一次 `abox stop` 就是清除登记。
-  还有挂载没卸载、或实例锁被活着的进程持有时故意不删并说明原因——删了就没人知道那块盘挂在哪儿。
-- `abox start -n 别名 enter` / `abox -n 别名 entert` / `abox alpine enter` 这三类误写现在会被识别并给出
-  正确写法（以前分别报「磁盘不可用: stat .../enter」、「unknown shorthand flag: 'n'」、
-  「unknown command "alpine"」，用户完全看不出自己只是想进实例）。别名写在前面
-  （`abox alpine enter`）现在等价于 `abox -n alpine enter`。
-- `abox status` 多一行「退让」（仅在命名空间被降级时出现）；`meta.json` 新增 `degrade_note` 字段。
-- `selfPath()` 去掉 `/proc/self/exe` 末尾的 ` (deleted)`：`cp` 原地覆盖正在使用的二进制很常见，
-  留着后缀会让 holder 以 ENOENT 起不来。
-- **共享网络（`--net`）也会给容器补 `/etc/resolv.conf`**：Alpine/Debian 的 rootfs 里那份
-  往往是空的，Android 又没有系统级 resolv.conf 可继承，之前共享模式下解析必定失败。
-  现在按 `--dns` > `ABOX_DNS` > 默认路由网关 > 公共 DNS 的顺序写入最多 3 个上游
-  （带 `options timeout:2 attempts:1 rotate`）；发行版自己已经配好 nameserver 时不动它。
-- `abox ps` 的「磁盘」列改叫「来源」，rootfs 目录带尾斜杠；`abox status` 对目录实例显示
-  `rootfs` 而不显示 `块设备`。
-- loop 设备全部被占用时，`abox doctor` 的建议从「这台机器不适合 abox」改成
-  「改用目录模式 `abox start -r`」。
+- **日志分工**：`LOG.md` 只记 abox 本体（CLI / 守护进程 / Magisk 模块 / 构建），
+  Abox App 的新增、变更与修复移到 [Abox-app/README.md](Abox-app/README.md) 的「更新记录」。
+- **版本升到 `v0.2-beta`**（唯一来源 `cmd/abox/main.go` 的 `VERSION`）：Magisk 模块
+  `versionCode` 从 00100 变成 00200，模块包名随之变成
+  `dist/abox-magisk-v0.2-beta.zip`，`make module-install` 与 App 内嵌的 zip 都用这个名字。
+- **README 明确两件事**：① 新增「磁盘模式的实测与取舍」，列出 loop 挂载试过的全部手段
+  （`GET_FREE`/`ADD`/`GET_MAX` 扩容、失效绑定回收、设备号与 devtmpfs 竞态兜底、绑定后读校验、
+  避开 `AUTOCLEAR`、内置 e2fsprogs），以及**没有实现**的两条路——`FS_IOC_ADD_ENCRYPTION_KEY`
+  注入密钥（实测这台机器上镜像文件没有按文件加密策略、`.fscrypt` 密钥本来就在 keyring、
+  换成 tmpfs 依旧 EIO，故无着力点；且不该由工具去取 vold 保管的密钥）与 overlayfs 叠加
+  （userspace 挂载一律 `EOPNOTSUPP`，f2fs 没开 `nfs_export` 也过不了检查，且 overlay 本来就
+  挂不了镜像文件）；可行但没做的只剩 `CONFIG_DM_USER`。② 声明 **`abox img` 磁盘模式可能在
+  正式版废弃/移除**，主推 rootfs 目录（依赖 loop、要多带 6.9MB 工具、不能缩容、盘内内容对
+  宿主不可见），并给出迁移做法。
+- **状态目录默认值迁到 `/data/adb/abox`**：`inst.Home()` 优先级变成 `ABOX_HOME` >
+  `/data/adb/abox`（有 `/data/adb` 就当是 Android）> `/data/local/tmp/abox`（是 Android
+  但没有 `/data/adb`，doctor 会警告）> `~/.abox`。实例状态、磁盘的推荐存放位置、内置
+  e2fsprogs 的解包目录（`$ABOX_HOME/e2fs`）都跟着挪。
+- **`make push` 默认推到 `/data/adb/abox/bin/abox`**（原来推 `/data/local/tmp/abox/bin`），
+  `--dir` 仍可覆盖。
+- **`abox doctor` 新增两条判断**：状态目录落在会被清理的位置时警告；旧 `/data/local/tmp/abox`
+  里还留着 instances / `*.ext4` / e2fs 时给出可照抄的 `mv` 搬迁命令。
+- 帮助与示例里的设备路径统一改成 `/data/adb/abox`（`--help`、`img`/`start`/`doctor` 示例、报错提示）。
+- **`make module` / `make dist` 现在依赖 `make e2fsprogs`**（需要 NDK）：模块里的 abox 必须
+  自带工具，否则刷到 stock 设备上照样做不了盘。模块 zip 从 5.1MB 涨到 11MB（两个架构各自
+  带一份 e2fsprogs）。确实要打包不带工具的版本：`ABOX_ALLOW_NO_E2FS=1 make module`。
+- **`scripts/build-e2fsprogs.sh` 的产物多落一处**：除 `dist/e2fsprogs-android-<arch>/` 外，
+  同时写入 `internal/e2fs/data/<goarch>/`（go:embed 的输入，已 gitignore，`make clean` 不清）。
+  armv7 也补上了：NDK 的 32 位 wrapper 叫 `armv7a-linux-androideabi<api>-clang`，
+  没有 `arm-linux-androideabi<api>-clang`。
 
 ### 修复
 
-- **旧版本隔离网络的残留有人清理了**：`Meta` 里的 `host_veth` / `subnet` / `net_index`
-  随功能一起删掉后，升级前启动的实例留下的 `abx-h*` 网卡与 `abox<i>` 链就没人认领了。
-  现在 `legacyNetOf` 直接从 `meta.json` 读这些旧字段，`Residue` 据此判定「还有残留」，
-  `Cleanup` 删除 veth 与 iptables/nft 链并说明清理了什么；守护进程还活着时仍由旧代码自己收尾。
-  设备与 e2e 都做了迁移回归（伪造一个 `net: isolated` 的 meta + veth + NAT 链，
-  `abox stop` 之后两者都不存在）。
-- 判断「二进制自身不可用」时不再用 `os.ErrPermission` 比较：`syscall.Errno.Is` 把 EPERM 也算成
-  权限错误，而 `unshare` 被拒恰好返回 EPERM，会被误报成「abox 自己的文件坏了」。
-  现在只按 ENOENT / EACCES / ENOEXEC 判路径与可执行问题，其余错误回到命名空间诊断。
-- **按镜像解绑 loop 之前先确认归属**：多个别名的 meta 可以指向同一个文件（复制过、崩溃留下的
-  残留）。以前 `Cleanup`/`umount` 会按路径把 loop 解开，等于把**另一个正在运行的实例**的文件系统
-  从底下抽走。现在 `Residue`/`Cleanup`/`Umount` 都先问一句「这块来源有没有别的运行中别名在用」，
-  有就保持不动并说明。
-- **清场不再按 namespace id 乱杀进程**：`killNamespace` 以前只要 `/proc/<pid>/ns/mnt` 等于
-  meta 里记的 id 就杀。namespace id 是 nsfs 的 inode 号，空间销毁后会被内核复用，于是
-  「一个已停止别名的残留 meta」能把「另一个正在运行的实例」整个打死（批量 `umount` 时实测踩过）。
-  现在每个候选都要再有一条归属证据：命令行里带着本别名的 `__daemon/__holder`，
-  或者 `/proc/<pid>/root` 正好是该实例的 rootfs；证明属于别人就跳过并说明。
-- **容器里没有任何有效 `nameserver` 时不再默默失败**：见过 `nameaerver` 这类拼错的键名
-  （旧版本二进制生成或手工改过的 `instances/<别名>/resolv.conf`），容器里表现为
-  `ping: bad address` 而看不出错。现在 abox 按「行首必须是 `nameserver` + 合法 IP」判断，
-  共享模式不会把这种文件当成已配置好，`abox doctor` 会直接点名是哪个别名。
-  注意：已经启动的实例要 `abox stop` 后用新版本重启才会重新生成。
-- 判断 rootfs 目录/容器内的 `/bin/sh` 是否存在时改用 `Lstat` 兜底：Alpine 里
-  `/bin/sh` 是指向 `/bin/busybox` 的**绝对**符号链接，从宿主 `stat` 会解析到宿主根目录而失败，
-  导致目录模式被误判成「没装发行版」或探测不到可用 shell。
+- **`img mkfs` 把整盘写实，不像 PC 上按需占用**：`mke2fs` 之前带的是
+  `-E lazy_itable_init=0,lazy_journal_init=0`，格式化时就把全部 inode 表和日志零写进去。
+  真机（arm64，f2fs）实测 2G 盘：`lazy=0` 实占 67344 KB，`lazy=1` 只占 1748 KB，
+  而且挂载 25 秒后仍是 1748 KB（内核的 ext4lazyinit 没有立刻把它补满）。
+  现在 `Mkfs` 与 `BuildRootfs` 统一用 `lazy_itable_init=1,lazy_journal_init=1`。
+  旧版 abox 做出来的盘不会自动变稀疏（`/data/local/tmp/alpine.ext4` 就是 1G 实占 33MB）。
+- **`img info` 的「已用」被当成磁盘被写满**：那个数字是 ext4 的元数据记账（inode 表 + 日志），
+  空盘也能报 100M+，和文件真实占用完全是两回事。现在 `Show`/`img info` 同时给出
+  逻辑大小与实占（`st_blocks`），稀疏/写满都会标明，差距大时补一行解释；
+  `img create` 在目标文件系统不吃空洞时（fuse、`/sdcard`）当场说明会立刻占满标称大小。
+- **NE2210 上 loop 挂不上的根因定位（并否掉了两个候选方案）**：真机测下来是
+  「userspace 新建的 loop 不出数据」——开机时 apexd 绑的 loop 读得好好的，我们绑的
+  每个 bio 都 EIO；镜像放 tmpfs 也一样，所以与 fscrypt 密钥无关（`FS_IOC_GET_ENCRYPTION_POLICY`
+  回 ENOTTY、`/proc/keys` 里 `.fscrypt` 密钥本来就在，`ro.crypto.metadata.enabled=true`
+  说明是元数据加密而非 per-file FBE），注入密钥那条路没有着力点。
+  overlayfs 叠加同样试过：`mount -t overlay` 从 userspace 一律 `EOPNOTSUPP`
+  （tmpfs/ramfs/bind 都正常），且 `/data` 的 f2fs 没开 `nfs_export` 也过不了 overlay 的
+  文件系统检查。完整实验表见 `docs/DEVELOP.md`。
+- **`loopdev.SelfTest` 每次都漏一个绑定**：读写校验失败时只返回错误、没解绑，设备上连跑
+  25 次 `abox check` 就积了 25 个「绑着但没人用」的 loop 设备（`losetup -a` 里全是
+  `loop-probe.img`），反而把池子占满。现在 `verifyIO` 失败会顺手 `LOOP_CLR_FD`。
+  真机复验：跑 3 次 `check` 绑定数 48 → 48，探针文件无残留。
+- **新建 loop 设备后 mknod 报 `file exists`**：devtmpfs 会在设备注册后异步补建
+  `/dev/block/loopN`，和 abox 的 `mknod` 抢同一个路径，抢输就直接失败、这个设备等于白建。
+  现在遇到 `EEXIST` 会回头确认节点的设备号：对得上就用内核建的那个，对不上（早期版本
+  留下的错号节点）才删掉重建，最多试 3 次。真机用例（`TestReclaimZombieBinding`）能稳定复现。
+- **`LOOP_CTL_REMOVE` 拆不掉僵尸绑定**：内核在 `lo_state == Lo_bound` 时对该 ioctl 直接回
+  `EBUSY`，哪怕后端文件早就没了，所以「回收」不能只靠 REMOVE，必须先 `LOOP_CLR_FD` 解绑
+  再把序号当空闲设备复用。另外 `LOOP_CONFIGURE` 不填 `Info.File_name` 时，`losetup -a`
+  与回收判据只能看到「绑着但说不出文件」的设备——现在绑定会把镜像路径写进内核
+  （走 `LOOP_SET_FD` 兜底时补一次 `LOOP_SET_STATUS64`，且先读回原信息避免清掉 offset/flags）。
+  回收前先查 `/proc/mounts`：OTA 后常见「文件已删除但文件系统仍挂着」，这种看着像僵尸的设备不能拆，
+  内核 EBUSY 只是最后一道保险。`lo_file_name` 只有 64 字节，真机验证时长路径会被截断，因此判据以 sysfs
+  `backing_file`（会标 ` (deleted)`）为准，名字疑似被截时一律不回收。
+- **重启之后 abox 就消失了**：Android 11+ 会在开机（以及文件闲置一段时间后）清理
+  `/data/local/tmp`，而旧版的二进制（App 快速安装）和默认状态目录都在那里——刷完模块只装了
+  `/system/bin/abox` 的设备不受影响，但用快速安装 + `/data/local/tmp/abox` 存状态/磁盘的，
+  重启后 `abox` 命令和实例一起没。现在二进制与状态目录都迁到 `/data/adb/abox`（见上面「变更」），
+  模块的 `service.sh` 负责开机补 PATH，`doctor` 负责把旧目录里的东西指出来。设备实测：
+  `/data/adb/abox/bin/abox` 在 su 域可执行，`abox doctor` 报「旧状态目录 /data/local/tmp/abox
+  里还有内容」并给出 mv 命令。
+- **自带 / 内置的 e2fsprogs 在 Android 12+ 上根本执行不了**：NDK r26 静态链出来的
+  `mke2fs` 只有 `PT_TLS p_align=8`，bionic 加载器直接 abort
+  （`executable's TLS segment is underaligned: alignment is 8, needs to be at least 64
+  for ARM64 Bionic`），设备上表现为 `abox img mkfs` 收到 SIGABRT。之前 App 写入
+  `/data/local/tmp/abox/bin` 的那批工具是同一个链接结果，也就是说这条路一直没真跑通。
+  NDK 默认走 emulated TLS（`__thread` 变量变成 `__emutls_v.*` 数据符号，根本不产生
+  `.tbss`），链接期塞对齐用的变量抬不动，于是新增 `scripts/fix-e2fs-phdr.py` 直接把
+  program header 的 `PT_TLS.p_align` 抬到 64（只改对齐、不动布局，成员相对偏移不变）。
+  顺带补 `-Wl,-z,max-page-size=16384` 让 `PT_LOAD` 对齐到 16KB，兼容 Android 15+ 的
+  16KB 页内核。三个坑一起记着：`e2fsck.static` 用的是 `LDFLAGS_STATIC` 而不是
+  `LDFLAGS`，两处都要覆盖；换 `LDFLAGS` 不会让 make 觉得目标过期，必须先删旧产物；
+  这些 flag 只给最终 6 个工具，塞进全局 `LDFLAGS` 会连带炸掉源码树里 check/test 程序的链接。
+  构建脚本现在逐个数校验 `静态 / TLS / LOAD 对齐`，不达标直接失败。
+  设备实测（arm64，一加）：`abox img create --mkfs` / `rootfs` / `resize` / `info` 全通过，
+  `abox doctor` 显示 `abox 内置 e2fsprogs 1.47.4（arm64），解包在 /data/local/tmp/abox/e2fs`。
 
-### 验证
-
-- 单元测试：新增 `abox check` 的结论层用例（`TestDecideAllGreen`、`TestDecideNoLoopKeepsDirMode`、
-  `TestDecideNoNetNS`、`TestDecideNoNatTool`、`TestDecideNotRoot`、`TestDecideSourceChecks`），
-  覆盖共享 DNS 内容、`HasNameserver` 拼写、来源解析（`-r`/`-i`/位置参数）、
-  目录来源持久化、loop 预检结论表与提示文案（`TestStatusUsable`、`TestUnavailableMessage`、
-  `TestPreflightLoop`）等用例。
-- PC 端到端 `scripts/e2e.sh`：通过 210 项，失败 0 项（新增目录模式、共享网络 DNS、loop 预检、
-  命名空间探测与启动失败诊断（用 `capsh --drop=cap_sys_admin` 保持 uid 0 但拒掉 unshare，
-  真实复现这条失败路径）、`umount` 与 `stop all`，以及两条回归：namespace id 复用不得误杀
-  别的实例、NAT 链残留不得挡住下一个隔离实例）。
-- 一加 10 Pro（NE2210，`Linux 5.10.236-android12`，原厂内核）实测：`CONFIG_IPC_NS` 没编，
-  `unshare(CLONE_NEWIPC)` 返回 EINVAL，所以旧版本在这里必然「启动容器会话进程失败」。
-  新版本 `abox start -r alpine/ -n alpine -net` 与 `-i alpine.ext4` 都起来了，退让一行是
-  `unshare(mount+uts)：IPC 隔离没有生效`；容器内 `ping baidu.com` 实测通（共享模式）。
-  `abox doctor` 准确报出 `[WARN] 命名空间 ipc … 内核没编译这个命名空间`，`abox stop all` 一次收干净。
-  这台机器的隔离模式（`mode=nwic`）能建 netns、能拿到 10.99.0.2 与 resolv.conf，但 ping 宿主网关不通
-  （同样是 ROM 转发限制），要上网请用共享模式。
-- 一加 9 Pro（LE2121）`scripts/device-check.sh`：移除网络隔离**之前**是 118 项通过 / 0 失败；
-  移除后尚未重跑（无线 adb 掉线），脚本已同步改掉隔离用例并新增「只有 lo」「共享模式不新增
-  veth/NAT 链」「`mode=nwic` 被明确拒绝」等断言。
-- 一加 10 Pro（NE2210）用移除后的构建定点验证：`-net mode=nwic` 被明确拒绝并给出两种替代；
-  省略 `--net` 时容器里只有 `lo`（+内核隧道设备）且回环可用；`-r alpine/ -net` 下
-  `ping baidu.com` 正常（39ms）；`abox ps` 把仍在运行的旧隔离实例标成「旧隔离」；
-  `abox umount` 跳过运行中的实例；`abox doctor` 不再出现 NAT 工具与 `ip_forward` 两行。
-  （隔离模式下 ROM 的 eBPF 只放行 ICMP，属已知限制）。这台机器实测
-  `max_loop=0`、69 个 loop 设备里 46 个已绑定、20 个空闲，预检走的是「有空闲直接挂」分支；
-  同一次 `abox doctor` 还准确点出了那个用旧二进制启动、resolv.conf 无效的实例。
-- `make push` 改为「推到 /sdcard → su 复制到同目录临时文件 → rename 覆盖 → md5 校验」，
-  并修掉两类静默失败：adbd 在 root:root 0771 的 `/data/local/tmp` 里建不了文件却仍打印
-  “1 file pushed”；以及实例正在执行旧二进制时 `cp` 报 Text file busy。
 
 ## [0.1.0] - 2026-12-05
 

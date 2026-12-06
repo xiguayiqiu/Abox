@@ -2,9 +2,9 @@
 # abox 设备端状态清零：停掉所有实例、杀掉残留进程、卸载泄漏的挂载、释放 loop 绑定。
 #
 # 用法（PC）：adb push scripts/device-reset.sh /data/local/tmp/
-#            adb shell su -c /data/local/tmp/device-reset.sh
+#            adb shell su -c sh /data/local/tmp/device-reset.sh
 # 正常停止实例请用 abox stop -n <别名>；这个脚本只用于崩溃/断电后的兜底。
-BIN_DIR=${ABOX_BIN_DIR:-/data/local/tmp/abox/bin}
+BIN_DIR=${ABOX_BIN_DIR:-/data/adb/abox/bin}
 PATH="$BIN_DIR:$PATH"
 
 echo "== 现有实例 =="

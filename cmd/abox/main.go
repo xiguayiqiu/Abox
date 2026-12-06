@@ -10,6 +10,15 @@ import (
 	"abox/internal/cli"
 )
 
+// VERSION 是整个 abox 项目的版本号，唯一来源。
+//
+// 放在这里而不是 internal/cli 里，是因为 package main 不能被 import：
+// main 在启动时把它注入 cli.Version，Makefile 与 scripts/build-module.sh
+// 也都从这里取版本（Magisk 模块的 versionCode 由它派生）。
+// 改版本只改这一行，LOG.md 同步记一条。
+const VERSION = "v0.2-beta"
+
 func main() {
+	cli.Version = VERSION
 	os.Exit(cli.Run(os.Args[1:]))
 }

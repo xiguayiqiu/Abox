@@ -3,8 +3,28 @@ package img
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+// 稀疏文件必须能被看出来：Create 之后实占接近 0，Show 要写清「实占」。
+func TestAllocatedSparse(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "s.ext4")
+	if err := Create(p, 1<<30, true); err != nil {
+		t.Fatal(err)
+	}
+	alloc, ok := Allocated(p)
+	if !ok {
+		t.Skip("这个内核/文件系统不报 st_blocks")
+	}
+	if alloc > 1<<20 {
+		t.Errorf("新建的 1G 稀疏文件实占 %s，应该接近 0", FormatSize(alloc))
+	}
+	if out := Show(p); !strings.Contains(out, "稀疏文件") {
+		t.Errorf("Show 该标明稀疏: %s", out)
+	}
+}
 
 func TestParseSize(t *testing.T) {
 	cases := []struct {

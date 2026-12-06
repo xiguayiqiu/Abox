@@ -74,15 +74,30 @@ type Meta struct {
 	Home        string    `json:"home"`
 }
 
+// 状态根目录的位置。
+const (
+	// HomeAndroid 落在 /data/adb：Magisk/APatch/KernelSU 都用这个目录，
+	// 重启保留、root 域可读写可执行。
+	HomeAndroid = "/data/adb/abox"
+	// LegacyHomeAndroid 是旧默认值。Android 11+ 会在开机（以及文件闲置一段时间后）
+	// 清理 /data/local/tmp，实例状态和 ext4 磁盘放那里会凭空消失——
+	// 现在只用来让 doctor 认出「老东西还在原地」并给出搬家命令。
+	LegacyHomeAndroid = "/data/local/tmp/abox"
+)
+
 // Home 返回 abox 的状态根目录。
 //
-// 优先级：ABOX_HOME > Android 上的 /data/local/tmp/abox > ~/.abox。
+// 优先级：ABOX_HOME > /data/adb/abox > /data/local/tmp/abox（Android 上没有 /data/adb 时）
+// > ~/.abox。
 func Home() string {
 	if h := os.Getenv("ABOX_HOME"); h != "" {
 		return h
 	}
-	if isAndroid() {
-		return "/data/local/tmp/abox"
+	if dirExists("/data/adb") {
+		return HomeAndroid
+	}
+	if dirExists("/data/local/tmp") {
+		return LegacyHomeAndroid
 	}
 	if h, err := os.UserHomeDir(); err == nil && h != "" {
 		return filepath.Join(h, ".abox")
@@ -90,9 +105,27 @@ func Home() string {
 	return "/tmp/abox"
 }
 
-func isAndroid() bool {
-	// /data/local/tmp 只出现在 Android，且 abox 需要在那里落盘。
-	st, err := os.Stat("/data/local/tmp")
+// LegacyHome 返回「还留着旧数据」的目录：新默认已指向 /data/adb，而老目录还在。
+// 不需要搬迁（PC、被 ABOX_HOME 覆盖、或老目录本来就没有）时返回空。
+func LegacyHome() string {
+	home := Home()
+	if home != HomeAndroid {
+		return ""
+	}
+	if dirExists(LegacyHomeAndroid) {
+		return LegacyHomeAndroid
+	}
+	return ""
+}
+
+// HomeIsVolatile 报告状态目录是不是落在会被系统开机清理的位置。
+func HomeIsVolatile() bool {
+	h := Home()
+	return h == LegacyHomeAndroid || h == "/tmp/abox"
+}
+
+func dirExists(p string) bool {
+	st, err := os.Stat(p)
 	return err == nil && st.IsDir()
 }
 

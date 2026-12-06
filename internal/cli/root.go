@@ -13,8 +13,10 @@ import (
 	"golang.org/x/term"
 )
 
-// Version 是 abox 的版本号，与 LOG.md 保持同步。
-const Version = "0.2.0"
+// Version 是 abox 的版本号，由 cmd/abox/main.go 的 VERSION 常量在启动时注入
+// （package main 不能被 import，所以这里只能是 var）。
+// 未注入时说明有人绕过 main 直接用了这个包，明确报 unknown 而不是假装一个版本号。
+var Version = "0.0.0-unknown"
 
 // BuildTime 由 make 通过 -ldflags 注入。
 var BuildTime = ""
@@ -63,13 +65,16 @@ func newRoot() *cobra.Command {
   abox img create ubuntu 4G -o ~/
   abox img rootfs ubuntu-rootfs.tar.gz ~/ubuntu.ext4 -o .
 
-  # 2. 推到设备并启动
-  adb push dist/abox-android-arm64 /data/local/tmp/abox/bin/abox
+  # 2. 推到设备并启动（/data/local/tmp 只当中转：Android 11+ 开机就清）
+  adb push dist/abox-android-arm64 /data/local/tmp/abox.new
+  adb shell su -c 'mkdir -p /data/adb/abox/bin && mv /data/local/tmp/abox.new /data/adb/abox/bin/abox && chmod 755 /data/adb/abox/bin/abox'
   adb push ~/ubuntu.ext4 /data/local/tmp/
-  abox start /data/local/tmp/ubuntu.ext4 -n ubuntu -net
+  adb shell su -c 'mv /data/local/tmp/ubuntu.ext4 /data/adb/abox/'
+  abox start /data/adb/abox/ubuntu.ext4 -n ubuntu -net
 
-  #    不想做磁盘就直接用解包好的目录（不占 loop 设备，也不需要 e2fsprogs）
-  abox start -r /data/local/tmp/ubuntu-rootfs -n ubuntu -net
+  #    装成 Magisk 模块更省事：/system/bin/abox 直接进 PATH（make module）
+  #    不想做磁盘就直接用解包好的目录（不占 loop 设备）
+  abox start -r /data/adb/abox/ubuntu-rootfs -n ubuntu -net
 
   # 3. 用起来
   abox -n ubuntu enter              # 直接进发行版的 shell 提示符
@@ -82,7 +87,8 @@ func newRoot() *cobra.Command {
 网络隔离（PRD 的 --net mode=nwic：veth + NAT + DNS 中继）已移除——实测的
 ColorOS/OxygenOS 设备在 eBPF 层丢掉容器 netns 的流量，做出来也用不了。
 
-状态目录：$ABOX_HOME，Android 默认 /data/local/tmp/abox，PC 默认 ~/.abox。`,
+状态目录：$ABOX_HOME，Android 默认 /data/adb/abox（/data/local/tmp 会被开机清理，
+别把状态与磁盘放那儿），PC 默认 ~/.abox。`,
 		Version:       Version,
 		SilenceUsage:  true,
 		SilenceErrors: true,

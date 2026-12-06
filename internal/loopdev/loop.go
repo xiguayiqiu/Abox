@@ -4,6 +4,7 @@ package loopdev
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,11 +19,19 @@ import (
 
 type syscallStat = syscall.Stat_t
 
+// ErrIOBlocked 表示 loop 设备能绑定、但内核读写直接失败。
+//
+// 加密的 /data（fscrypt + inlinecrypt，原厂机型常见）上会出现这种情况：
+// losetup 成功、sysfs 里也认了这个文件，可读写的 bio 却全部 EIO。
+// 这不是 abox 能绕过去的，唯一出路是不用 loop 的目录模式。
+var ErrIOBlocked = errors.New("loop 设备能绑定但内核读写返回 I/O error")
+
 const (
 	loopSetFd        = unix.LOOP_SET_FD // 老内核的兜底绑定方式
 	loopClrFd        = unix.LOOP_CLR_FD // 解绑
 	maxProbeLoopDevs = 128              // 依次探测到 127
 	maxAddedLoopDevs = 8                // 自己建设备时的上限
+	getFreeTries     = 4                // GET_FREE 拿到正在释放的设备时重试几次
 )
 
 // Attach 把镜像挂到一个空闲 loop 设备，返回内核认得的设备路径。
@@ -52,35 +61,195 @@ func Attach(image string, readOnly bool) (string, error) {
 	if !st.Mode().IsRegular() {
 		return "", fmt.Errorf("%s 不是普通文件", image)
 	}
-	// 先分析一遍：现有设备一个都不空闲、内核又不让新建时，直接给出「改用 -r」的结论，
-	// 不用把 128 个节点试完才回一个 EBUSY。
-	cands := candidates()
-	if len(cands) == 0 {
-		// 现有设备全被占满（原厂系统上 APEX 会吃掉 loop0-loopN）：
-		// 内核支持动态分配时自己再加几个进来。
-		if cands = growPool(); len(cands) > 0 {
-			fmt.Fprintf(os.Stderr, "abox: loop 设备池已满，新分配了 %s\n", cands[0])
-		}
-	}
-	if len(cands) == 0 {
-		return "", Probe(image).Unavailable()
-	}
-	var lastErr error
-	for _, dev := range cands {
-		got, err := bind(dev, int(img.Fd()), readOnly)
-		if err == nil {
-			return got, nil
-		}
-		lastErr = err
-		switch {
-		case errors.Is(err, unix.ENOTBLK):
+	dev, note, err := acquire(int(img.Fd()), readOnly, image)
+	if err != nil {
+		if errors.Is(err, unix.ENOTBLK) {
 			return "", fmt.Errorf("镜像 %s 位于 tmpfs/内存盘上，loop 设备挂不了；"+
-				"请用 ABOX_HOME 把状态目录指到真实存储（例如 /data/local/tmp/abox）", image)
-		case errors.Is(err, unix.EACCES), errors.Is(err, unix.EPERM):
+				"请用 ABOX_HOME 把状态目录指到真实存储（Android 上默认已在 /data/adb/abox）", image)
+		}
+		if errors.Is(err, unix.EACCES) || errors.Is(err, unix.EPERM) {
 			return "", fmt.Errorf("无权限操作 loop 设备（SELinux 或需要 root）: %w", err)
 		}
+		return "", err
 	}
-	return "", fmt.Errorf("分配 loop 设备失败: %w%s", lastErr, Explain(image, len(cands)))
+	if note != "" {
+		fmt.Fprintf(os.Stderr, "abox: %s\n", note)
+	}
+	return dev, nil
+}
+
+// acquire 按 loop-control 的优先级要一个设备并把镜像绑上去，返回设备路径与说明。
+//
+// 四条路按顺序走，全走完才认输——「loop 被 APEX 占满」在动态内核上从来不是死路：
+//  1. LOOP_CTL_GET_FREE：内核给空闲号（池子里没有且允许动态时它自己会新建）；
+//  2. LOOP_CTL_ADD：GET_FREE 明确说没了，就按上限往池子里加新序号；
+//  3. 解绑回收：把「绑着已消失文件」的僵尸设备（崩溃/断电/镜像改名留下的）用
+//     LOOP_CLR_FD 解开，序号立刻当空闲槽复用。挂载中或被别人握着会 EBUSY，不误伤；
+//  4. 扫描 /dev 与 /dev/block 下已有节点：/dev/loop-control 打不开的老内核/无 root 场景。
+func acquire(imgFd int, readOnly bool, image string) (dev string, note string, err error) {
+	var tried []string
+	ioBlocked := false
+	ctl, ctlErr := openControl()
+	if ctlErr != nil {
+		tried = append(tried, "/dev/loop-control 打不开: "+ctlErr.Error())
+	} else {
+		defer ctl.close()
+
+		for attempt := 0; attempt < getFreeTries; attempt++ {
+			n, ferr := ctl.getFree()
+			if ferr != nil {
+				tried = append(tried, "LOOP_CTL_GET_FREE: "+ferr.Error())
+				break
+			}
+			d, berr := bindIndex(n, imgFd, readOnly, image)
+			if berr == nil {
+				return d, "", nil
+			}
+			tried = append(tried, fmt.Sprintf("loop%d 绑定失败: %v", n, berr))
+			if errors.Is(berr, ErrIOBlocked) {
+				ioBlocked = true
+			}
+			if !errors.Is(berr, unix.EBUSY) {
+				break
+			}
+			// 拿到的号其实还被占着（多半是别人的 AUTOCLEAR 还没走完）：等一下再问。
+			time.Sleep(150 * time.Millisecond)
+		}
+
+		if d, n, gerr := grow(ctl, imgFd, readOnly, image); gerr == nil {
+			return d, fmt.Sprintf("loop 池已满，用 LOOP_CTL_ADD 新建了 loop%d", n), nil
+		} else {
+			tried = append(tried, "LOOP_CTL_ADD: "+gerr.Error())
+			if errors.Is(gerr, ErrIOBlocked) {
+				ioBlocked = true
+			}
+		}
+
+		got := ctl.reclaim()
+		if len(got) == 0 {
+			tried = append(tried, "没有可回收的僵尸绑定")
+		} else {
+			names := make([]string, 0, len(got))
+			for _, n := range got {
+				names = append(names, "loop"+strconv.Itoa(n))
+			}
+			tried = append(tried, fmt.Sprintf("回收了 %d 个失效绑定（%s）", len(got), strings.Join(names, ", ")))
+			for _, n := range got {
+				d, berr := bindIndex(n, imgFd, readOnly, image)
+				if berr == nil {
+					return d, fmt.Sprintf("回收了 %d 个绑着已消失文件的 loop 设备：%s", len(got), strings.Join(names, ", ")), nil
+				}
+				if errors.Is(berr, ErrIOBlocked) {
+					ioBlocked = true
+				}
+			}
+		}
+	}
+
+	for _, cand := range scanNodes() {
+		d, berr := bind(cand, imgFd, readOnly, image)
+		if berr == nil {
+			return d, "", nil
+		}
+		if errors.Is(berr, ErrIOBlocked) {
+			ioBlocked = true
+		}
+	}
+	if ioBlocked {
+		// 绑定都成功、一读就 EIO：这是内核不允许把 loop 叠在这台机器的文件上，
+		// 换设备号也没用，直接给出结论，别让调用方以为再重试几次就行。
+		return "", "", fmt.Errorf("%w：这台机器的内核不能用 loop 挂载该位置的文件"+
+			"（/data 用了 fscrypt/inlinecrypt 加密时就是这样）。\n"+
+			"  出路是用不依赖 loop 的目录模式：abox start -r <rootfs 目录> -n <别名>", ErrIOBlocked)
+	}
+	return "", "", fmt.Errorf("分配 loop 设备失败: %w%s", errNoDevice(tried), Explain(image, 0))
+}
+
+// errNoDevice 把「试过哪几条路」拼进错误里，排查时不用再去猜是不是没 root。
+func errNoDevice(tried []string) error {
+	if len(tried) == 0 {
+		return errors.New("没有可用的 loop 设备")
+	}
+	return fmt.Errorf("没有可用的 loop 设备（已尝试：%s）", strings.Join(tried, "；"))
+}
+
+// grow 用 LOOP_CTL_ADD 扩池并绑定，返回设备路径与新建的序号。
+func grow(ctl *control, imgFd int, readOnly bool, image string) (string, int, error) {
+	limit, dynamic := ctl.poolLimit()
+	high := highestIndex()
+	if high+1 >= limit {
+		return "", 0, fmt.Errorf("已到内核上限 %d（现有 %d 个）", limit, high+1)
+	}
+	top := high + maxAddedLoopDevs
+	if top >= limit {
+		top = limit - 1
+	}
+	var last error
+	for i := high + 1; i <= top; i++ {
+		if err := ctl.add(i); err != nil {
+			last = err
+			if !dynamic && errors.Is(err, unix.EINVAL) {
+				break // 固定 max_loop 的内核不让加，再试也是同样结果
+			}
+			continue
+		}
+		if !waitForExists(i) {
+			last = fmt.Errorf("loop%d 内核里没建出来", i)
+			continue
+		}
+		d, err := bindIndex(i, imgFd, readOnly, image)
+		if err == nil {
+			return d, i, nil
+		}
+		last = err
+	}
+	if last == nil {
+		last = errors.New("内核没有接受新设备")
+	}
+	return "", 0, last
+}
+
+// bindIndex 先保证设备节点在（必要时按内核分配的设备号补 mknod），再绑定镜像。
+func bindIndex(n, imgFd int, readOnly bool, image string) (string, error) {
+	dev, err := ensureNode(n)
+	if err != nil {
+		return "", err
+	}
+	return bind(dev, imgFd, readOnly, image)
+}
+
+// SelfTest 做一次真实的自检：写一个小文件、绑上 loop、读一次，再释放。
+//
+// 只看 loop 设备数量会给出错误结论：有些原厂内核（/data 用 fscrypt+inlinecrypt 的机型）
+// 允许绑定但每个 bio 都回 EIO，只有真读一次才知道。返回 nil 表示磁盘模式现在能用。
+func SelfTest(dir string) error {
+	if dir == "" {
+		dir = os.TempDir()
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	probe := filepath.Join(dir, "loop-probe.img")
+	f, err := os.OpenFile(probe, os.O_CREATE|os.O_TRUNC|os.O_RDWR, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(make([]byte, 1<<20)); err != nil {
+		f.Close()
+		os.Remove(probe)
+		return err
+	}
+	if err := f.Close(); err != nil {
+		os.Remove(probe)
+		return err
+	}
+	defer os.Remove(probe)
+	dev, err := Attach(probe, true)
+	if err != nil {
+		return err
+	}
+	_ = Detach(dev)
+	return nil
 }
 
 // Explain 在分配失败后补一句“到底是没设备还是被占着”，并给出可执行的下一步。
@@ -103,7 +272,8 @@ func Explain(image string, tried int) string {
 		if len(st.BusyExamples) > 0 {
 			fmt.Fprintf(&b, " 现有占用举例：%s", strings.Join(st.BusyExamples, ", "))
 		}
-		b.WriteString("\n  可以 abox doctor 看完整清单；或者直接改用 rootfs 文件夹方式：" +
+		b.WriteString("\n  abox 已经依次试过 LOOP_CTL_GET_FREE / LOOP_CTL_ADD 扩容 / LOOP_CTL_REMOVE 回收；")
+		b.WriteString("\n  看细节用 abox doctor，或者直接改用 rootfs 文件夹方式：" +
 			"abox start -r <rootfs 目录> -n <别名>，它不需要 loop 设备。")
 	}
 	return b.String()
@@ -126,11 +296,16 @@ type Status struct {
 	Busy    []string // 占用举例（loopN=路径）
 	Dynamic bool     // 内核允许动态新建（max_loop=0）
 	Holder  string   // 目标镜像当前挂在哪个设备上（解绑后可复用）
+	Ctl     bool     // /dev/loop-control 能否打开（不能就只能扫节点）
+	Limit   int      // 内核允许的池子上限，读不到时为 0
+	Zombies int      // 绑着已消失文件的设备数，可以用 LOOP_CTL_REMOVE 回收
 }
 
 // Usable 判断现在能不能拿到一个可用设备：有空位的、那块盘自己还挂着能回收的、
-// 或者内核允许动态新建的，都算能。
-func (s Status) Usable() bool { return s.Free > 0 || s.Holder != "" || s.Dynamic }
+// 内核允许动态新建的、或者存在可回收僵尸绑定的，都算能。
+func (s Status) Usable() bool {
+	return s.Free > 0 || s.Holder != "" || s.Dynamic || s.Zombies > 0
+}
 
 // Probe 分析当前系统有没有可用的空闲 loop 设备，不产生任何副作用。
 //
@@ -139,31 +314,63 @@ func (s Status) Usable() bool { return s.Free > 0 || s.Holder != "" || s.Dynamic
 func Probe(image string) Status {
 	st := Scan(maxProbeLoopDevs)
 	s := Status{Free: st.Free, Total: st.Total, Busy: st.BusyExamples, Dynamic: dynamicPool()}
+	if ctl, err := openControl(); err == nil {
+		s.Ctl = true
+		s.Limit, s.Dynamic = ctl.poolLimit()
+		// 僵尸数始终要报：即使现在还有空位，它们也是永久占着槽位的浪费。
+		s.Zombies = countZombies()
+		ctl.close()
+	}
 	if image != "" {
 		s.Holder = st.BackingOf(image)
 	}
 	return s
 }
 
+// countZombies 数一下有多少设备绑着已经不存在的文件（可被 LOOP_CTL_REMOVE 回收）。
+func countZombies() int {
+	n := 0
+	for i := 0; i < maxProbeLoopDevs; i++ {
+		if exists(i) {
+			if _, dead := zombie(i); dead {
+				n++
+			}
+		}
+	}
+	return n
+}
+
 // Unavailable 是「没有可用 loop 设备」的统一说法，预检与真正分配失败共用。
 func (s Status) Unavailable() error {
 	var b strings.Builder
 	switch {
+	case s.Total == 0 && !s.Ctl:
+		b.WriteString("未发现可用 loop 设备：/dev/loop-control 打不开，内核里一个 loop 设备都没有")
+		b.WriteString("（Android 上先 su；或加载 loop 模块：modprobe loop / insmod loop.ko）")
 	case s.Total == 0:
 		b.WriteString("未发现可用 loop 设备：内核里一个 loop 设备都没有")
-		b.WriteString("（/dev/loop-control 打不开或 LOOP_CTL_GET_FREE 不可用；" +
+		b.WriteString("（LOOP_CTL_GET_FREE 与 LOOP_CTL_ADD 都没给出设备；" +
 			"Android 上先 su，或加载 loop 模块：modprobe loop / insmod loop.ko）")
 	default:
-		fmt.Fprintf(&b, "未发现可用 loop 设备：%d 个全部被占用，内核也不允许再动态新建", s.Total)
+		fmt.Fprintf(&b, "未发现可用 loop 设备：%d 个全部被占用", s.Total)
+		if s.Limit > 0 {
+			fmt.Fprintf(&b, "，内核池子上限 %d，不允许再新建", s.Limit)
+		} else {
+			b.WriteString("，内核也不允许再动态新建")
+		}
 	}
 	if len(s.Busy) > 0 {
 		fmt.Fprintf(&b, "（占用举例：%s）", strings.Join(s.Busy, ", "))
 	}
+	if s.Zombies > 0 {
+		fmt.Fprintf(&b, "\n  另有 %d 个设备绑着已经消失的文件，可回收：%s",
+			s.Zombies, "su -c 'losetup -d /dev/loopN'（abox 启动时会自动回收，无需手工）")
+	}
 	b.WriteString("\n  请改用 rootfs 文件夹方式启动，它完全不需要 loop 设备：\n" +
 		"    abox start -r <rootfs 目录> -n <别名>\n" +
 		"  目录就是发行版官方 tar 包解出来的那一层，例如\n" +
-		"    tar -xpf alpine.tar.gz -C /data/local/tmp/alpine-rootfs\n" +
-		"    abox start -r /data/local/tmp/alpine-rootfs -n alpine")
+		"    tar -xpf alpine.tar.gz -C /data/adb/abox/alpine-rootfs\n" +
+		"    abox start -r /data/adb/abox/alpine-rootfs -n alpine")
 	if s.Total > 0 {
 		b.WriteString("\n  想继续用磁盘也可以先腾设备：abox ps 找出没在用的别名后 abox stop；" +
 			"系统镜像占用的 loop 无法释放时只能走目录模式")
@@ -291,55 +498,23 @@ func firstNode(n int) (string, bool) {
 	return "", false
 }
 
-// candidates 给出候选设备路径：先问 loop-control 要空闲号，再补上系统里已有的节点。
+// scanNodes 扫描系统里已存在且未绑定的设备节点（loop-control 不可用时的兜底）。
 //
-// 只试一个号不够：被别的实例占用、或上一轮残留的设备也会被发回来。
-func candidates() []string {
+// 只认 /sys/class/block/loopN 存在的序号：节点可能是残留的假设备，
+// 选中它打开只会拿到 ENXIO。
+func scanNodes() []string {
 	seen := make(map[string]bool)
 	out := make([]string, 0, 16)
-	add := func(dev string) {
-		if dev != "" && !seen[dev] {
-			seen[dev] = true
-			out = append(out, dev)
-		}
-	}
-	addFree := func(n int) {
-		if _, bound := backingOf(n); bound {
-			return
-		}
-		if dev, ok := firstNode(n); ok {
-			add(dev)
-		}
-	}
-	if ctl, err := os.OpenFile("/dev/loop-control", os.O_RDWR, 0); err == nil {
-		defer ctl.Close()
-		for attempt := 0; attempt < 8; attempt++ {
-			n, err := unix.IoctlRetInt(int(ctl.Fd()), unix.LOOP_CTL_GET_FREE)
-			if err != nil {
-				break
-			}
-			if n >= 0 {
-				// 内核没建节点（Android 上常见）时补一个，失败也要继续用 /dev/block 下的路径。
-				if _, derr := ensureNode(n); derr != nil && attempt < 2 {
-					time.Sleep(100 * time.Millisecond)
-				}
-				addFree(n)
-			}
-		}
-		// GET_FREE 一个都不给时，尝试自己建设备（CONFIG_BLK_DEV_LOOP_MIN_COUNT=0 的内核）。
-		if len(out) == 0 {
-			for i := 0; i < maxAddedLoopDevs; i++ {
-				if err := unix.IoctlSetInt(int(ctl.Fd()), unix.LOOP_CTL_ADD, i); err != nil &&
-					!errors.Is(err, unix.EEXIST) {
-					break
-				}
-				_, _ = ensureNode(i)
-				addFree(i)
-			}
-		}
-	}
 	for i := 0; i < maxProbeLoopDevs && len(out) < 16; i++ {
-		addFree(i)
+		if _, bound := backingOf(i); bound {
+			continue
+		}
+		dev, ok := firstNode(i)
+		if !ok || seen[dev] {
+			continue
+		}
+		seen[dev] = true
+		out = append(out, dev)
 	}
 	return out
 }
@@ -351,33 +526,6 @@ func candidates() []string {
 func nodePaths(n int) []string {
 	name := "loop" + strconv.Itoa(n)
 	return []string{filepath.Join("/dev/block", name), filepath.Join("/dev", name)}
-}
-
-// growPool 用 LOOP_CTL_ADD 请求内核新建 loop 设备，返回可用节点。
-//
-// 只在 max_loop=0（动态分配）的内核上有效；固定 max_loop 的内核会直接报错，
-// 那时只能回收已有设备。
-func growPool() []string {
-	ctl, err := os.OpenFile("/dev/loop-control", os.O_RDWR, 0)
-	if err != nil {
-		return nil
-	}
-	defer ctl.Close()
-	high := highestIndex()
-	out := make([]string, 0, maxAddedLoopDevs)
-	for i := high + 1; i <= high+maxAddedLoopDevs; i++ {
-		if err := unix.IoctlSetInt(int(ctl.Fd()), unix.LOOP_CTL_ADD, i); err != nil &&
-			!errors.Is(err, unix.EEXIST) {
-			break // 内核不允许再加设备（固定 max_loop 或权限不足）
-		}
-		if !waitForExists(i) {
-			continue // 内核没真建出来，别去 mknod 假设备
-		}
-		if dev, derr := ensureNode(i); derr == nil {
-			out = append(out, dev)
-		}
-	}
-	return out
 }
 
 // waitForExists 给 devtmpfs/sysfs 一点时间把新设备建出来。
@@ -429,10 +577,27 @@ func ensureNode(n int) (string, error) {
 		dir = "/dev"
 	}
 	target := filepath.Join(dir, "loop"+strconv.Itoa(n))
-	if err := unix.Mknod(target, unix.S_IFBLK|0o660, int(want)); err != nil {
-		return "", fmt.Errorf("创建 %s（设备号 %d:%d）失败: %w", target, major, minor, err)
+	// devtmpfs 会在设备新建后异步补节点，和我们的 mknod 抢：抢输了直接用它的，
+	// 节点设备号对不上（早期版本 mknod 错的残留）就删掉重来一次。
+	for attempt := 0; attempt < 3; attempt++ {
+		err := unix.Mknod(target, unix.S_IFBLK|0o660, int(want))
+		if err == nil {
+			return target, nil
+		}
+		if !errors.Is(err, unix.EEXIST) {
+			return "", fmt.Errorf("创建 %s（设备号 %d:%d）失败: %w", target, major, minor, err)
+		}
+		st, serr := os.Stat(target)
+		if serr != nil {
+			time.Sleep(50 * time.Millisecond) // 正建到一半，等一下再看
+			continue
+		}
+		if dev, ok := nodeRdev(st); ok && dev == want {
+			return target, nil
+		}
+		_ = os.Remove(target)
 	}
-	return target, nil
+	return "", fmt.Errorf("%s 一直是设备号不对的残留节点（内核要 %d:%d）", target, major, minor)
 }
 
 // sysDev 读内核给 loopN 分配的主/次设备号。
@@ -473,30 +638,74 @@ func ensureModule() {
 	}
 }
 
-// bind 在指定 loop 设备节点上绑定镜像 fd。
-func bind(dev string, imgFd int, readOnly bool) (string, error) {
+// bind 在指定 loop 设备节点上绑定镜像 fd，并把镜像路径写进内核。
+//
+// 路径必须记上：`losetup -a` 和僵尸判断都读它，缺了就只能看到「已绑定但说不出文件」。
+func bind(dev string, imgFd int, readOnly bool, image string) (string, error) {
 	lf, err := os.OpenFile(dev, os.O_RDWR, 0)
 	if err != nil {
 		return "", err
 	}
 	defer lf.Close()
-	// LOOP_CONFIGURE 由内核自己回填 inode/device，只需要 fd 和块大小。
+	// LOOP_CONFIGURE 由内核自己回填 inode/device，只需要 fd、块大小和名字。
 	conf := &unix.LoopConfig{Fd: uint32(imgFd), Size: 512}
+	setLoopName(&conf.Info, image)
 	err = unix.IoctlLoopConfigure(int(lf.Fd()), conf)
 	if err == nil {
-		return dev, nil
+		return dev, verifyIO(dev)
 	}
 	if errors.Is(err, unix.EBUSY) {
 		// 上一次实例留下的占用：先解绑再试一次。
 		_ = detachFd(int(lf.Fd()))
 		if err = unix.IoctlLoopConfigure(int(lf.Fd()), conf); err == nil {
-			return dev, nil
+			return dev, verifyIO(dev)
 		}
 	}
 	if e2 := unix.IoctlSetInt(int(lf.Fd()), loopSetFd, imgFd); e2 != nil {
 		return "", errors.Join(err, e2)
 	}
-	return dev, nil
+	recordBacking(int(lf.Fd()), image)
+	return dev, verifyIO(dev)
+}
+
+// verifyIO 从 loop 节点读一次数据：绑定成功不代表内核真能通过它访问镜像。
+//
+// 失败时返回包装了 ErrIOBlocked 的错误，调用方据此换下一个设备或明确放弃，
+// 而不是把 EIO 留给 mount 去撞（那时已经看不出是 loop 的问题还是文件系统的问题）。
+// 读不通就顺手解绑：否则会留下「绑着但没用」的设备，
+// 自检跑几次就把 loop 池占满（真机上调了 25 次 check 就积了 25 个绑定）。
+func verifyIO(dev string) error {
+	f, err := os.OpenFile(dev, os.O_RDONLY, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	var buf [4096]byte
+	if _, err := f.ReadAt(buf[:], 0); err != nil && !errors.Is(err, io.EOF) {
+		_ = detachFd(int(f.Fd()))
+		if errors.Is(err, unix.EIO) {
+			return fmt.Errorf("%w（%s）: %w", ErrIOBlocked, dev, err)
+		}
+		return err
+	}
+	return nil
+}
+
+// setLoopName 把镜像路径填进 loop_info64（内核字段是 64 字节，超长就截断，
+// 所以 zombie() 认不出完整路径时会保守处理）。
+func setLoopName(info *unix.LoopInfo64, image string) {
+	_ = copy(info.File_name[:], image)
+}
+
+// recordBacking 给走 LOOP_SET_FD 兜底的老内核补一次状态，把路径写进去。
+// 先读回现有信息再改，免得把 offset/flags 清零。
+func recordBacking(fd int, image string) {
+	info, err := unix.IoctlLoopGetStatus64(fd)
+	if err != nil || info == nil {
+		return
+	}
+	setLoopName(info, image)
+	_ = unix.IoctlLoopSetStatus64(fd, info)
 }
 
 // backingOf 返回设备绑定的镜像路径与是否被占用。

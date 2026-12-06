@@ -42,12 +42,12 @@ func newStartCmd() *cobra.Command {
 需要 root：挂载、unshare 命名空间、下发 NAT 都要特权。
 Android 上先 su，PC 上用 sudo。`,
 		Args: cobra.RangeArgs(0, 2),
-		Example: `  abox start /data/local/tmp/ubuntu.ext4 -n ubuntu
-  abox start -r /data/local/tmp/alpine-rootfs -n alpine        # 直接用解包好的目录
-  abox start /data/local/tmp/alpine-rootfs -n alpine -net      # 位置参数是目录也一样
-  abox start /data/local/tmp/alpine.ext4 -n alpine -net            # 共享 Android 网络
-  abox start /data/local/tmp/alpine.ext4 -n alpine -s /sdcard -s /data/x:/mnt/x
-  abox start /data/local/tmp/alpine.ext4 -n alpine bash            # 指定交互 shell`,
+		Example: `  abox start /data/adb/abox/ubuntu.ext4 -n ubuntu
+  abox start -r /data/adb/abox/alpine-rootfs -n alpine      # 直接用解包好的目录
+  abox start /data/adb/abox/alpine-rootfs -n alpine -net    # 位置参数是目录也一样
+  abox start /data/adb/abox/alpine.ext4 -n alpine -net         # 共享 Android 网络
+  abox start /data/adb/abox/alpine.ext4 -n alpine -s /sdcard -s /data/x:/mnt/x
+  abox start /data/adb/abox/alpine.ext4 -n alpine bash           # 指定交互 shell`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			mode, err := netSpec(netRaw, cmd.Flags().Changed("net"))
 			if err != nil {
@@ -262,7 +262,11 @@ func preflightLoop(image string) error {
 		return st.Unavailable()
 	}
 	if st.Free == 0 && st.Total > 0 {
-		hint(fmt.Sprintf("%d 个 loop 设备当前全部被占用，内核允许动态新建，启动时会申请新设备", st.Total))
+		what := "启动时会用 LOOP_CTL_ADD 申请新设备"
+		if st.Zombies > 0 {
+			what = fmt.Sprintf("启动时会先回收 %d 个绑着已消失文件的设备，再用 LOOP_CTL_ADD 申请新设备", st.Zombies)
+		}
+		hint(fmt.Sprintf("%d 个 loop 设备当前全部被占用，%s", st.Total, what))
 	}
 	return nil
 }

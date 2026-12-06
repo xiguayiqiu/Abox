@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -29,6 +30,9 @@ func newCheckCmd() *cobra.Command {
 
 逐项细节（SELinux 上下文、loop 设备清单、DNS 上游、实例残留等）用 abox doctor；
 本命令是它前面的那道闸门，退出码就是结论：0 表示可以启动，1 表示现在起不来。
+
+输出在终端下按级别着色（通过绿 / 警告黄 / 不通过红 / 建议暗色）；
+管道、重定向与 -j 始终是纯文本。ABOX_COLOR=0 强制关闭，=1 强制开启。
 
 判定规则：
   - root 与挂载命名空间是底线，缺一样就什么都跑不了
@@ -94,6 +98,7 @@ type facts struct {
 	homeFix  string
 	loopOK   bool
 	loopInfo string
+	loopFix  string
 	ext4OK   bool
 }
 
@@ -125,17 +130,37 @@ func collectFacts(source string) facts {
 	f.homeOK, f.homeInfo, f.homeFix = probeHome(inst.Home())
 	loop := loopdev.Probe(source)
 	f.loopOK = loop.Usable()
+	f.loopFix = "磁盘方式需要 loop 设备；没有可用的就用 rootfs 目录：abox start -r <目录> -n <别名>"
 	switch {
 	case loop.Total == 0:
 		f.loopInfo = "内核里一个 loop 设备都没有"
+	case loop.Free > 0 && loop.Zombies > 0:
+		f.loopInfo = fmt.Sprintf("%d 空闲 / %d 存在（另有 %d 个绑着已消失的文件，可回收）",
+			loop.Free, loop.Total, loop.Zombies)
 	case loop.Free > 0:
 		f.loopInfo = fmt.Sprintf("%d 空闲 / %d 存在", loop.Free, loop.Total)
+	case loop.Zombies > 0:
+		f.loopInfo = fmt.Sprintf("%d 个全部被占用，其中 %d 个绑着已消失的文件可回收", loop.Total, loop.Zombies)
 	case f.loopOK:
 		f.loopInfo = fmt.Sprintf("%d 个全部被占用，但内核允许动态新建", loop.Total)
 	default:
 		f.loopInfo = fmt.Sprintf("%d 个全部被占用，内核也不允许动态新建", loop.Total)
 	}
 	f.ext4OK = kernelHas("ext4")
+	// 有设备号不等于能用：/data 用 fscrypt/inlinecrypt 加密的原机，
+	// loop 能绑上但每个 bio 都回 EIO，只有真读一次才看得出来。
+	if f.loopOK && f.rootOK {
+		if err := loopdev.SelfTest(inst.StagingDir()); err != nil {
+			f.loopOK = false
+			if errors.Is(err, loopdev.ErrIOBlocked) {
+				f.loopInfo = "能绑定但内核读写返回 I/O error（/data 加密的原机型常见）"
+				f.loopFix = "这台机器的内核不允许用 loop 挂文件，磁盘方式不可用：" +
+					"改用 rootfs 目录方式 abox start -r <目录> -n <别名>"
+			} else {
+				f.loopInfo = "读写自检失败: " + strings.SplitN(err.Error(), "\n", 2)[0]
+			}
+		}
+	}
 	return f
 }
 
@@ -173,8 +198,7 @@ func decide(f facts, sc sourceCheck) *checkVerdict {
 
 	add(checkItem{Name: "状态目录", OK: f.homeOK, Info: f.homeInfo, Fix: f.homeFix, Scope: "all"})
 
-	add(checkItem{Name: "loop 设备", OK: f.loopOK, Info: f.loopInfo, Scope: "disk",
-		Fix: "磁盘方式需要 loop 设备；没有可用的就用 rootfs 目录：abox start -r <目录> -n <别名>"})
+	add(checkItem{Name: "loop 设备", OK: f.loopOK, Info: f.loopInfo, Scope: "disk", Fix: f.loopFix})
 	add(checkItem{Name: "ext4 支持", OK: f.ext4OK, Info: ext4Note(f.ext4OK), Scope: "disk",
 		Fix: "内核没有 ext4 时磁盘方式不可用；rootfs 目录方式不需要 ext4"})
 
@@ -363,7 +387,7 @@ func probeHome(home string) (bool, string, string) {
 			}
 		}
 		return false, home + " 不存在，而且往上找不到可写的目录",
-			"换 ABOX_HOME 到可写的真实存储，例如 /data/local/tmp/abox"
+			"换 ABOX_HOME 到可写的真实存储，Android 上一般是 " + inst.HomeAndroid
 	}
 	if fs == "tmpfs" || fs == "ramfs" {
 		return false, home + "（" + fs + "）",
@@ -451,37 +475,49 @@ func trimTail(p string) string {
 // printCheck 渲染结论。
 func printCheck(v *checkVerdict) {
 	mark := map[bool]string{true: " OK ", false: "FAIL"}
-	fmt.Printf("abox 运行条件 v%s（状态目录 %s）\n", v.Version, v.Home)
+	fmt.Printf("%s %s%s\n", paint("bold", "abox 运行条件"), paint("dim", v.Version),
+		paint("dim", "（状态目录 "+v.Home+"）"))
 	for _, it := range v.Items {
-		line := "  [" + mark[it.OK] + "] " + padTo(it.Name, 10) + " " + it.Info
+		// 先排版再着色：padTo 数的是可见宽度，转义序列插进去会把表格排歪。
+		line := "  " + paintMark(okLevel(it.OK), mark[it.OK]) + " " +
+			paint("bold", padTo(it.Name, 10)) + " " + it.Info
 		if !it.OK && it.Scope != "all" && it.Scope != "" {
-			line += fmt.Sprintf("  ← 只影响%s", scopeName(it.Scope))
+			line += "  " + paint("dim", fmt.Sprintf("← 只影响%s", scopeName(it.Scope)))
 		}
 		fmt.Println(line)
 		if !it.OK && it.Fix != "" {
-			fmt.Printf("         -> %s\n", it.Fix)
+			fmt.Printf("         %s\n", paint("dim", "-> "+it.Fix))
 		}
 	}
 	fmt.Println()
 	if !v.Runnable {
-		fmt.Printf("结论：现在起不来。阻塞项：%s\n", strings.Join(reasons(v.Blocked), "；"))
+		fmt.Printf("%s %s\n", paint("fail", "结论：现在起不来。"),
+			"阻塞项："+strings.Join(reasons(v.Blocked), "；"))
 		for _, it := range v.Notes {
 			if it.Fix != "" {
-				fmt.Printf("  另外：%s -> %s\n", it.Name, it.Fix)
+				fmt.Printf("  %s %s\n", paint("dim", "另外："+it.Name+" ->"), paint("dim", it.Fix))
 			}
 		}
-		fmt.Println("  逐项细节请看 abox doctor")
+		fmt.Println(paint("dim", "  逐项细节请看 abox doctor"))
 		return
 	}
-	fmt.Printf("结论：可以运行。来源方式：%s；网络：%s\n",
+	fmt.Printf("%s 来源方式：%s；网络：%s\n", paint("ok", "结论：可以运行。"),
 		strings.Join(v.Sources, " / "), strings.Join(v.Network, " / "))
 	if v.Suggest != "" {
-		fmt.Printf("  照抄： %s\n", v.Suggest)
+		fmt.Printf("  %s %s\n", paint("info", "照抄："), v.Suggest)
 	}
 	if v.Degraded != "" {
-		fmt.Printf("  提示： %s\n", v.Degraded)
+		fmt.Printf("  %s %s\n", paint("warn", "提示："), v.Degraded)
 	}
-	fmt.Println("  逐项细节（SELinux、loop 清单、DNS、实例残留）请看 abox doctor")
+	fmt.Println(paint("dim", "  逐项细节（SELinux、loop 清单、DNS、实例残留）请看 abox doctor"))
+}
+
+// okLevel 把布尔结论映射到颜色级别。
+func okLevel(ok bool) string {
+	if ok {
+		return "ok"
+	}
+	return "fail"
 }
 
 // padTo 按可见宽度补空格：一个汉字占两列，用 %-8s 会把「命名空间」这类中文名排歪。

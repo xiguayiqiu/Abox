@@ -1,0 +1,389 @@
+--------- beginning of system
+12-06 13:11:04.698 15560 15560 D ResourcesManagerExtImpl: applyConfigurationToAppResourcesLocked app.getDisplayId() return callback.displayId:-1
+12-06 13:11:04.724 15560 15560 D ResourcesManagerExtImpl: applyConfigurationToAppResourcesLocked app.getDisplayId() return callback.displayId:-1
+--------- beginning of main
+12-06 13:11:04.856 15560 15560 D CompatibilityChangeReporter: Compat change id reported: 214741472; UID 10088; state: ENABLED
+12-06 13:11:04.859 15560 15560 D CompatibilityChangeReporter: Compat change id reported: 171228096; UID 10088; state: ENABLED
+12-06 13:11:04.883 15560 15560 I Quality : InflateViewInfo:138242864,FrameLayout
+12-06 13:11:04.897 15560 15606 D OplusInputMethodUtil: init sDebug to false, init sDebugIme to false, init sAlwaysOn to false
+12-06 13:11:04.897 15560 15606 D OplusInputMethodUtil: updateDebugToClass InputMethodManager.DEBUG = false
+12-06 13:11:04.897 15560 15606 D OplusInputMethodUtil: updateDebugToClass ImeFocusController.DEBUG = false
+12-06 13:11:04.897 15560 15606 D OplusInputMethodUtil: updateDebugToClass BaseInputConnection.DEBUG = false
+12-06 13:11:04.937 15560 15560 I WailsBridge: Wails bridge initialized
+12-06 13:11:04.956 15560 15666 D colorx  : VulkanExtImpl Init
+12-06 13:11:04.957 15560 15610 W cr_media: BLUETOOTH_CONNECT permission is missing.
+12-06 13:11:04.957 15560 15666 D colorx  : Loaded layer handle (17625200139529812407) for layer /my_product/lib64/libcolorx-loader.so
+12-06 13:11:04.957 15560 15666 D colorx  : Looking for entrypoint ColorX_VK_Check
+12-06 13:11:04.957 15560 15666 D colorx  : Found ColorX_VK_Check for /my_product/lib64/libcolorx-loader.so
+12-06 13:11:04.957 15560 15666 E colorx  : Not support.
+12-06 13:11:04.958 15560 15666 D vulkan  : searching for layers in '/data/app/~~OsmpH6V0kfM6KzGQEkpZJQ==/com.yiqiu.gycore.abox-_LA5GBdgf73m6ISgsfaN2g==/lib/arm64'
+12-06 13:11:04.958 15560 15666 D vulkan  : searching for layers in '/data/app/~~OsmpH6V0kfM6KzGQEkpZJQ==/com.yiqiu.gycore.abox-_LA5GBdgf73m6ISgsfaN2g==/base.apk!/lib/arm64-v8a'
+12-06 13:11:04.958 15560 15666 E colorx  : Cannot find colorx layer , Must enumerate colorx layers first.
+12-06 13:11:04.958 15560 15610 W cr_media: getBluetoothAdapter() requires BLUETOOTH permission
+12-06 13:11:04.958 15560 15610 W cr_media: registerBluetoothIntentsIfNeeded: Requires BLUETOOTH permission
+12-06 13:11:04.974 15560 15666 I AdrenoVK-0: ===== BEGIN DUMP OF OVERRIDDEN SETTINGS =====
+12-06 13:11:04.974 15560 15666 I AdrenoVK-0: ===== END DUMP OF OVERRIDDEN SETTINGS =====
+12-06 13:11:04.975 15560 15666 I AdrenoVK-0: QUALCOMM build          : a1cf8ab5e3, I428bf45773
+12-06 13:11:04.975 15560 15666 I AdrenoVK-0: Build Date              : 11/09/23
+12-06 13:11:04.975 15560 15666 I AdrenoVK-0: Shader Compiler Version : EV031.35.01.12
+12-06 13:11:04.975 15560 15666 I AdrenoVK-0: Local Branch            : 
+12-06 13:11:04.975 15560 15666 I AdrenoVK-0: Remote Branch           : refs/tags/AU_LINUX_ANDROID_LA.UM.9.14.11.00.00.571.148
+12-06 13:11:04.975 15560 15666 I AdrenoVK-0: Remote Branch           : NONE
+12-06 13:11:04.975 15560 15666 I AdrenoVK-0: Reconstruct Branch      : NOTHING
+12-06 13:11:04.975 15560 15666 I AdrenoVK-0: Build Config            : S P 10.0.7 AArch64
+12-06 13:11:04.975 15560 15666 I AdrenoVK-0: Driver Path             : /vendor/lib64/hw/vulkan.adreno.so
+12-06 13:11:04.978 15560 15666 I AdrenoGLES-0: QUALCOMM build                   : a1cf8ab5e3, I428bf45773
+12-06 13:11:04.978 15560 15666 I AdrenoGLES-0: Build Date                       : 11/09/23
+12-06 13:11:04.978 15560 15666 I AdrenoGLES-0: OpenGL ES Shader Compiler Version: EV031.35.01.12
+12-06 13:11:04.978 15560 15666 I AdrenoGLES-0: Local Branch                     : 
+12-06 13:11:04.978 15560 15666 I AdrenoGLES-0: Remote Branch                    : refs/tags/AU_LINUX_ANDROID_LA.UM.9.14.11.00.00.571.148
+12-06 13:11:04.978 15560 15666 I AdrenoGLES-0: Remote Branch                    : NONE
+12-06 13:11:04.978 15560 15666 I AdrenoGLES-0: Reconstruct Branch               : NOTHING
+12-06 13:11:04.978 15560 15666 I AdrenoGLES-0: Build Config                     : S P 10.0.7 AArch64
+12-06 13:11:04.978 15560 15666 I AdrenoGLES-0: Driver Path                      : /vendor/lib64/egl/libGLESv2_adreno.so
+12-06 13:11:04.981 15560 15666 I AdrenoGLES-0: PFP: 0x016dc094, ME: 0x00000000
+12-06 13:11:04.983 15560 15605 D CompatibilityChangeReporter: Compat change id reported: 247079863; UID 10088; state: ENABLED
+12-06 13:11:05.004 15560 15560 D ScrollOptim [SceneManager]: updateCurrentActivity: mCurrentActivityName=com.wails.app.MainActivity, isOptEnable=true, isAnimAheadEnable=true, isFrameInsertEnable=true, InsertNum=1, isEnabledForScrollChanged=false
+12-06 13:11:05.004 15560 15560 D ActivityThread: ComponentInfo{com.yiqiu.gycore.abox/com.wails.app.MainActivity} checkFinished=false 2
+12-06 13:11:05.004 15560 15560 D ResourcesManagerExtImpl: applyConfigurationToAppResourcesLocked app.getDisplayId() return callback.displayId:-1
+12-06 13:11:05.011 15560 15560 D ExtensionsLoader: createInstance(64bit) : createExtendedFactory
+12-06 13:11:05.011 15560 15560 D ExtensionsLoader: Opened libguiextimpl.so
+12-06 13:11:05.013 15560 15560 D CompatibilityChangeReporter: Compat change id reported: 237531167; UID 10088; state: DISABLED
+12-06 13:11:05.014 15560 15560 I DynamicFramerate [FRTCConfigManager]: initFrameRateConfig: 
+12-06 13:11:05.014 15560 15560 I DynamicFramerate [FRTCConfigManager]: 	levels: [120, 60]
+12-06 13:11:05.014 15560 15560 I DynamicFramerate [FRTCConfigManager]: 	thresholds: [200]
+12-06 13:11:05.014 15560 15560 I DynamicFramerate [FRTCConfigManager]: 	scrollbar fade frame rate: 0
+12-06 13:11:05.014 15560 15560 I DynamicFramerate [FRTCConfigManager]: FRTCConfigManager: FRTC_CAPABILITY = 120, package name = com.yiqiu.gycore.abox, WINDOW_ANIMATION_SPEED_RATE = 10, SCROLL_ANIMATION_SPEED_RATE = 20, MuitiWindowIdleFramerate = 60, PACKAGE_ENABLE = false
+12-06 13:11:05.014 15560 15560 I DynamicFramerate [DynamicFrameRateController]: init info: mPackageName = com.yiqiu.gycore.abox, mIsEnabled = false
+12-06 13:11:05.014 15560 15560 D WindowManager: Add to mViews: DecorView@873a872[MainActivity],pkg= com.yiqiu.gycore.abox
+12-06 13:11:05.014 15560 15588 D ExtensionsLoader: createInstance(64bit) : createExtendedFactory
+12-06 13:11:05.020 15560 15588 D ExtensionsLoader: Opened libhwuiextimpl.so
+12-06 13:11:05.020 15560 15560 D ExtensionsLoader: createInstance(64bit) : createExtendedFactory
+12-06 13:11:05.020 15560 15560 D ExtensionsLoader: Opened libSchedAssistExtImpl.so
+12-06 13:11:05.031 15560 15560 D InputEventReceiver: Input log is disabled in InputEventReceiver.
+12-06 13:11:05.035 15560 15560 D callGcSupression: java.lang.NullPointerException: Attempt to invoke virtual method 'java.lang.Object java.lang.reflect.Method.invoke(java.lang.Object, java.lang.Object[])' on a null object reference
+12-06 13:11:05.035 15560 15560 D ResourcesManagerExtImpl: applyConfigurationToAppResourcesLocked app.getDisplayId() return callback.displayId:-1
+12-06 13:11:05.036 15560 15560 I Choreographer: Skipped 36 frames!  The application may be doing too much work on its main thread.
+12-06 13:11:05.036 15560 15560 I Quality : Skipped: false 3 cost 32.321407 refreshRate 8336971 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:05.037 15560 15560 E OplusBracketLog: [OplusViewMirrorManager] updateHostViewRootIfNeeded, not support android.view.ViewRootImpl@d4b16c
+12-06 13:11:05.038 15560 15560 D CompatibilityChangeReporter: Compat change id reported: 193247900; UID 10088; state: ENABLED
+12-06 13:11:05.039 15560 15560 D ViewRootImplExtImpl: wrapConfigInfoIntoFlags rotation=0, smallestScreenWidthDp=360, relayoutAsync=false, newFlags=23592960, title=com.yiqiu.gycore.abox/com.wails.app.MainActivity
+12-06 13:11:05.045 15560 15709 I CameraManagerExtImpl: getInstance success!
+12-06 13:11:05.045 15560 15709 I CameraManagerExtImpl: packagename is com.yiqiu.gycore.abox
+12-06 13:11:05.045 15560 15709 I OplusCameraManager: saveOpPackageName, mOpPackageName: com.yiqiu.gycore.abox
+12-06 13:11:05.049 15560 15560 D VRI[MainActivity]: relayoutWindow result, sizeChanged:true, surfaceControlChanged:true, transformHintChanged:true, mSurfaceSize:Point(1440, 3216), mLastSurfaceSize:Point(0, 0), mWidth:-1, mHeight:-1, requestedWidth:1440, requestedHeight:3216, transformHint:0, lastTransformHint:-2147483648, installOrientation:0, displayRotation:0, isSurfaceValid:true, attr.flag:-2122252032, useBlast:true, tmpFrames:ClientWindowFrames{frame=[0,0][1440,3216] display=[0,0][1440,3216] parentFrame=[0,0][0,0]}
+12-06 13:11:05.049 15560 15560 W VRI[MainActivity]: updateBlastSurfaceIfNeeded, surfaceSize:Point(1440, 3216), lastSurfaceSize:Point(0, 0), format:-1, blastBufferQueue:null
+12-06 13:11:05.049 15560 15709 I OplusCameraManagerGlobal: setClientInfo, packageName: com.yiqiu.gycore.abox, uid: 10088, pid: 15560
+12-06 13:11:05.049 15560 15709 I OplusCameraManagerGlobal: Connecting to camera service
+12-06 13:11:05.050 15560 15709 I CameraManagerGlobal: Connecting to camera service
+12-06 13:11:05.056 15560 15560 D BufferQueueConsumer: [](id:3cc800000000,api:0,p:-1,c:15560) connect: controlledByApp=false
+12-06 13:11:05.058 15560 15560 D ExtensionsLoader: createInstance(64bit) : createExtendedFactory
+12-06 13:11:05.058 15560 15560 D ExtensionsLoader: Opened libSchedAssistExtImpl.so
+12-06 13:11:05.064 15560 15588 D BufferQueueProducer: [VRI[MainActivity]#0(BLAST Consumer)0](id:3cc800000000,api:1,p:15560,c:15560) connect: api=1 producerControlledByApp=true
+12-06 13:11:05.064 15560 15588 E OpenGLRenderer: Unable to match the desired swap behavior.
+12-06 13:11:05.070 15560 15560 I SurfaceControl:  setExtendedRangeBrightness sc=Surface(name=com.yiqiu.gycore.abox/com.wails.app.MainActivity)/@0x80503ed,currentBufferRatio=1.0,desiredRatio=1.0
+12-06 13:11:05.120 15560 15588 D BLASTBufferQueue: [VRI[MainActivity]#0](f:0,a:1) acquireNextBufferLocked size=1440x3216 mFrameNumber=1 applyTransaction=true mTimestamp=10000559350194(auto) mPendingTransactions.size=0 graphicBufferId=66829691125763 transform=0
+12-06 13:11:05.120 15560 15588 D VRI[MainActivity]: Received frameCommittedCallback lastAttemptedDrawFrameNum=1 didProduceBuffer=true syncBuffer=false
+12-06 13:11:05.121 15560 15560 D VRI[MainActivity]: draw finished.
+12-06 13:11:05.121 15560 15560 D VRI[MainActivity]: reportDrawFinished
+12-06 13:11:05.121 15560 15560 D ViewRootImplExtImpl: setMaxDequeuedBufferCount: 2
+12-06 13:11:05.127 15560 15560 I Quality : Skipped: false 9 cost 81.694786 refreshRate 8337557 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:05.127 15560 15560 W VRI[MainActivity]: handleResized, msg:5, frameChanged:false, configChanged:false, displayChanged:false, attachedFrameChanged:false, compatScaleChanged:false, pendingDragResizing=false
+12-06 13:11:05.130 15560 15588 D VRI[MainActivity]: Received frameCommittedCallback lastAttemptedDrawFrameNum=3 didProduceBuffer=false syncBuffer=false
+12-06 13:11:05.130 15560 15560 D VRI[MainActivity]: draw finished.
+12-06 13:11:05.130 15560 15560 D VRI[MainActivity]: reportDrawFinished
+12-06 13:11:05.142 15560 15560 D VRI[MainActivity]: onFocusEvent true
+12-06 13:11:05.158 15560 15636 W AudioCapabilities: Unsupported mime audio/ffmpeg
+12-06 13:11:05.159 15560 15636 W AudioCapabilities: Unsupported mime audio/ozoaudio
+12-06 13:11:05.159 15560 15636 W AudioCapabilities: Unsupported mime audio/ozoaudio
+12-06 13:11:05.164 15560 15636 W VideoCapabilities: Unrecognized profile/level 0/3 for video/mpeg2
+12-06 13:11:05.164 15560 15636 W VideoCapabilities: Unrecognized profile/level 0/3 for video/mpeg2
+12-06 13:11:05.165 15560 15636 W VideoCapabilities: Unsupported mime image/vnd.android.heic
+12-06 13:11:05.165 15560 15636 W VideoCapabilities: Unsupported mime image/vnd.android.heic
+12-06 13:11:05.171 15560 15636 W VideoCapabilities: Unsupported mime video/ffmpeg
+12-06 13:11:05.231 15560 15605 E Wails   : [JNI] error serving asset /wails/custom.js: asset not found: /wails/custom.js
+12-06 13:11:05.393 15560 15560 I Quality : Skipped: true 5 cost 47.929592 refreshRate 8333068 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:06.151 15560 15731 D OplusScrollToTopManager: com.yiqiu.gycore.abox/com.wails.app.MainActivity,This DecorView@873a872[MainActivity] change focus to true
+12-06 13:11:10.853 15560 15956 D ProfileInstaller: Installing profile for com.yiqiu.gycore.abox
+12-06 13:11:12.801 15560 15560 V AutofillManager: requestHideFillUi(null): anchor = null
+12-06 13:11:13.108 15560 15560 D OplusInputMethodManagerInternal: get inputMethodManager extension: com.android.internal.view.IInputMethodManager$Stub$Proxy@dd6e5ad
+12-06 13:11:13.109 15560 15560 D ViewRootImplExtImpl: the up motion event handled by client, just return
+12-06 13:11:14.230 15560 15560 V AutofillManager: requestHideFillUi(null): anchor = null
+12-06 13:11:14.232 15560 15560 D ViewRootImplExtImpl: the up motion event handled by client, just return
+12-06 13:11:14.272 15560 15560 V AutofillManager: receiver results: flags=7 enabled=true, enabledForAugmentedOnly: false
+12-06 13:11:14.273 15560 15560 V AutofillManager: startSessionLocked(): id=1073741824:65536, bounds=Rect(220, 436 - 364, 588), value=null, flags=0, state=UNKNOWN, compatMode=false, augmentedOnly=false, enabledAugmentedOnly=false, enteredIds=null
+12-06 13:11:14.277 15560 15560 V AutofillManager: updateSessionLocked(): id=1073741824:65536, bounds=null, value=[type=3, value=0], action=4, flags=0
+12-06 13:11:14.278 15560 15560 D ViewExtract: [OplusViewExtractManager] OplusViewExtractManager initcom.yiqiu.gycore.abox
+12-06 13:11:14.280 15560 15560 I AssistStructure: Flattened final assist data: 4260 bytes, containing 1 windows, 7 views
+12-06 13:11:14.350 15560 15560 I Quality : Skipped: true 1 cost 14.971741 refreshRate 8338514 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:14.365 15560 15560 I Quality : Skipped: true 1 cost 13.845751 refreshRate 8338584 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:14.383 15560 15560 I Quality : Skipped: true 1 cost 14.62138 refreshRate 8338734 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:14.399 15560 15560 V AutofillManager: notifyNoFillUi(): sessionFinishedState=2
+12-06 13:11:14.399 15560 15560 V AutofillManager: notifyCallback(): sessionId=522372699, autofillId=1073741824:65536@522372699, event=3
+12-06 13:11:14.399 15560 15560 V AutofillManager: setSessionFinished(): from ACTIVE to FINISHED; autofillableIds=null
+12-06 13:11:14.399 15560 15560 I Quality : Skipped: true 1 cost 13.758645 refreshRate 8338449 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:14.415 15560 15560 I Quality : Skipped: true 1 cost 13.438348 refreshRate 8337881 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:14.432 15560 15560 I Quality : Skipped: true 1 cost 13.326805 refreshRate 8338205 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:14.448 15560 15560 I Quality : Skipped: true 1 cost 12.803701 refreshRate 8338500 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:14.465 15560 15560 I Quality : Skipped: true 1 cost 13.074028 refreshRate 8338090 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:14.486 15560 15560 I Quality : Skipped: true 2 cost 17.710474 refreshRate 8337999 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:14.520 15560 15560 I Quality : Skipped: true 2 cost 18.271456 refreshRate 8337918 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:17.300 15560 15560 V AutofillManager: requestHideFillUi(null): anchor = null
+12-06 13:11:17.305 15560 15560 D ViewRootImplExtImpl: the up motion event handled by client, just return
+12-06 13:11:18.726 15560 15560 V AutofillManager: requestHideFillUi(null): anchor = null
+12-06 13:11:18.792 15560 15560 D ViewRootImplExtImpl: the up motion event handled by client, just return
+12-06 13:11:18.934 15560 15560 I Quality : Skipped: true 1 cost 13.384642 refreshRate 8336578 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:18.950 15560 15560 I Quality : Skipped: true 1 cost 13.004093 refreshRate 8336522 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:18.968 15560 15560 I Quality : Skipped: true 1 cost 13.958206 refreshRate 8336478 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:18.984 15560 15560 I Quality : Skipped: true 1 cost 13.827368 refreshRate 8336467 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:19.001 15560 15560 I Quality : Skipped: true 1 cost 14.532255 refreshRate 8336475 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:19.018 15560 15560 I Quality : Skipped: true 1 cost 14.651991 refreshRate 8336468 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:19.035 15560 15560 I Quality : Skipped: true 1 cost 14.837826 refreshRate 8336478 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:19.070 15560 15560 I Quality : Skipped: true 1 cost 16.152075 refreshRate 8336478 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:19.137 15560 15560 I Quality : Skipped: true 1 cost 16.04658 refreshRate 8336422 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:19.691 15560 15560 V AutofillManager: requestHideFillUi(null): anchor = null
+12-06 13:11:19.762 15560 15560 D ViewRootImplExtImpl: the up motion event handled by client, just return
+12-06 13:11:19.869 15560 15560 I Quality : Skipped: true 1 cost 14.715362 refreshRate 8337543 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:19.887 15560 15560 I Quality : Skipped: true 2 cost 16.799284 refreshRate 8337283 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:19.917 15560 15560 I Quality : Skipped: true 1 cost 13.01052 refreshRate 8337243 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:19.934 15560 15560 I Quality : Skipped: true 1 cost 13.771201 refreshRate 8337185 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:19.951 15560 15560 I Quality : Skipped: true 1 cost 13.281082 refreshRate 8337114 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:19.968 15560 15560 I Quality : Skipped: true 1 cost 13.924064 refreshRate 8337102 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:19.985 15560 15560 I Quality : Skipped: true 1 cost 14.728325 refreshRate 8337053 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:20.003 15560 15560 I Quality : Skipped: true 1 cost 15.176068 refreshRate 8337027 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:20.018 15560 15560 I Quality : Skipped: true 1 cost 14.298297 refreshRate 8337045 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:20.101 15560 15560 I Quality : Skipped: true 1 cost 13.300624 refreshRate 8336753 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:20.117 15560 15560 I Quality : Skipped: true 1 cost 12.917555 refreshRate 8336505 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:20.135 15560 15560 I Quality : Skipped: true 1 cost 14.009489 refreshRate 8336139 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:20.153 15560 15560 I Quality : Skipped: true 1 cost 15.762988 refreshRate 8336423 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:20.203 15560 15560 I Quality : Skipped: true 1 cost 15.168687 refreshRate 8340590 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:20.236 15560 15560 I Quality : Skipped: true 1 cost 14.956392 refreshRate 8340491 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:20.258 15560 15560 I Quality : Skipped: true 2 cost 19.994944 refreshRate 8340187 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:20.290 15560 15560 I Quality : Skipped: true 2 cost 18.666597 refreshRate 8339266 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:20.309 15560 15560 I Quality : Skipped: true 1 cost 12.643452 refreshRate 8338639 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:20.321 15560 15560 I Quality : Skipped: true 1 cost 8.843134 refreshRate 8338399 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:21.544 15560 15560 V AutofillManager: requestHideFillUi(null): anchor = null
+12-06 13:11:21.592 15560 15560 D ViewRootImplExtImpl: the up motion event handled by client, just return
+12-06 13:11:21.624 15560 15560 V AutofillManager: notifyViewExited(1073741824, 65536
+12-06 13:11:21.627 15560 15560 V AutofillManager: startSessionLocked(): id=1073741824:131072, bounds=Rect(220, 436 - 364, 588), value=null, flags=0, state=FINISHED, compatMode=false, augmentedOnly=false, enabledAugmentedOnly=false, enteredIds={1073741824:65536}
+12-06 13:11:21.634 15560 15560 V AutofillManager: updateSessionLocked(): id=1073741824:131072, bounds=null, value=[type=3, value=0], action=4, flags=0
+12-06 13:11:21.642 15560 15560 I AssistStructure: Flattened final assist data: 4508 bytes, containing 1 windows, 7 views
+12-06 13:11:21.677 15560 15560 V AutofillManager: notifyNoFillUi(): sessionFinishedState=2
+12-06 13:11:21.677 15560 15560 V AutofillManager: notifyCallback(): sessionId=1494633178, autofillId=1073741824:131072@1494633178, event=3
+12-06 13:11:21.677 15560 15560 V AutofillManager: setSessionFinished(): from ACTIVE to FINISHED; autofillableIds=null
+12-06 13:11:21.718 15560 15560 I Quality : Skipped: true 1 cost 13.226477 refreshRate 8335800 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:21.735 15560 15560 I Quality : Skipped: true 1 cost 13.670827 refreshRate 8334187 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:21.751 15560 15560 I Quality : Skipped: true 1 cost 13.162052 refreshRate 8335592 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:21.768 15560 15560 I Quality : Skipped: true 1 cost 13.749716 refreshRate 8334750 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:21.786 15560 15560 I Quality : Skipped: true 1 cost 14.159409 refreshRate 8335361 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:21.802 15560 15560 I Quality : Skipped: true 1 cost 13.736934 refreshRate 8335253 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:21.819 15560 15560 I Quality : Skipped: true 1 cost 14.171082 refreshRate 8335198 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:21.840 15560 15560 I Quality : Skipped: true 2 cost 18.774576 refreshRate 8335849 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:21.855 15560 15560 I Quality : Skipped: true 1 cost 8.344988 refreshRate 8337156 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:23.995 15560 15560 V AutofillManager: requestHideFillUi(null): anchor = null
+12-06 13:11:24.077 15560 15560 D ViewRootImplExtImpl: the up motion event handled by client, just return
+12-06 13:11:24.178 15560 15560 I ImeTracker: com.yiqiu.gycore.abox:3d0af193: onRequestShow at ORIGIN_CLIENT_SHOW_SOFT_INPUT reason SHOW_SOFT_INPUT
+12-06 13:11:24.178 15560 15560 D InputMethodManager: showSoftInput() view=android.webkit.WebView{6189730 VFEDHVC.. .F...... 0,0-1440,3024 #7f0901bf app:id/webview aid=1073741824 viewInfo = } flags=0 reason=SHOW_SOFT_INPUT
+12-06 13:11:24.185 15560 15560 V AutofillManager: notifyViewExited(1073741824, 131072
+12-06 13:11:24.185 15560 15560 V AutofillManager: startSessionLocked(): id=1073741824:196610, bounds=Rect(-533212, 788 - -533212, 788), value=null, flags=0, state=FINISHED, compatMode=false, augmentedOnly=false, enabledAugmentedOnly=false, enteredIds={1073741824:65536, 1073741824:131072}
+12-06 13:11:24.188 15560 15560 I Quality : Skipped: true 2 cost 24.23287 refreshRate 8336372 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:24.193 15560 15560 I AssistStructure: Flattened final assist data: 6468 bytes, containing 1 windows, 9 views
+12-06 13:11:24.218 15560 15560 V AutofillManager: notifyViewExited(1073741824, 196610
+12-06 13:11:24.218 15560 15560 V AutofillManager: updateSessionLocked(): id=1073741824:196610, bounds=null, value=null, action=3, flags=0
+12-06 13:11:24.220 15560 15560 W VRI[MainActivity]: handleResized abandoned!
+12-06 13:11:24.236 15560 15560 D InsetsController: show(ime(), fromIme=true)
+12-06 13:11:24.239 15560 15560 I ImeTracker: com.yiqiu.gycore.abox:bd4b939d: onRequestHide at ORIGIN_CLIENT_HIDE_SOFT_INPUT reason HIDE_SOFT_INPUT
+12-06 13:11:24.257 15560 15560 I Quality : Skipped: false 2 cost 18.25914 refreshRate 8336406 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:24.259 15560 15560 W WindowOnBackDispatcher: sendCancelIfRunning: isInProgress=falsecallback=ImeCallback=ImeOnBackInvokedCallback@266399246 Callback=android.window.IOnBackInvokedCallback$Stub$Proxy@7de4ccf
+12-06 13:11:24.261 15560 15560 W VRI[MainActivity]: handleResized abandoned!
+12-06 13:11:24.262 15560 15560 I ImeTracker: com.yiqiu.gycore.abox:3d0af193: onCancelled at PHASE_CLIENT_ANIMATION_CANCEL
+12-06 13:11:24.280 15560 15560 W VRI[MainActivity]: handleResized abandoned!
+12-06 13:11:24.470 15560 15560 I ImeTracker: com.yiqiu.gycore.abox:5fa423c2: onRequestHide at ORIGIN_CLIENT_HIDE_SOFT_INPUT reason HIDE_SOFT_INPUT_BY_INSETS_API
+12-06 13:11:24.470 15560 15560 I ImeTracker: com.yiqiu.gycore.abox:bd4b939d: onHidden
+12-06 13:11:25.009 15560 15560 W VRI[MainActivity]: handleResized abandoned!
+12-06 13:11:25.597 15560 15560 V AutofillManager: requestHideFillUi(null): anchor = null
+12-06 13:11:25.661 15560 15560 D ViewRootImplExtImpl: the up motion event handled by client, just return
+12-06 13:11:26.261 15560 15560 V AutofillManager: requestHideFillUi(null): anchor = null
+12-06 13:11:26.327 15560 15560 D ViewRootImplExtImpl: the up motion event handled by client, just return
+12-06 13:11:27.096 15560 15560 V AutofillManager: requestHideFillUi(null): anchor = null
+12-06 13:11:27.162 15560 15560 D ViewRootImplExtImpl: the up motion event handled by client, just return
+12-06 13:11:27.664 15560 15560 V AutofillManager: requestHideFillUi(null): anchor = null
+12-06 13:11:27.712 15560 15560 D ViewRootImplExtImpl: the up motion event handled by client, just return
+12-06 13:11:28.112 15560 15560 V AutofillManager: requestHideFillUi(null): anchor = null
+12-06 13:11:28.161 15560 15560 D ViewRootImplExtImpl: the up motion event handled by client, just return
+12-06 13:11:28.395 15560 15560 V AutofillManager: requestHideFillUi(null): anchor = null
+12-06 13:11:28.461 15560 15560 D ViewRootImplExtImpl: the up motion event handled by client, just return
+12-06 13:11:28.747 15560 15560 V AutofillManager: requestHideFillUi(null): anchor = null
+12-06 13:11:28.813 15560 15560 D ViewRootImplExtImpl: the up motion event handled by client, just return
+12-06 13:11:29.127 15560 15560 V AutofillManager: requestHideFillUi(null): anchor = null
+12-06 13:11:29.178 15560 15560 D ViewRootImplExtImpl: the up motion event handled by client, just return
+12-06 13:11:29.462 15560 15560 V AutofillManager: requestHideFillUi(null): anchor = null
+12-06 13:11:29.528 15560 15560 D ViewRootImplExtImpl: the up motion event handled by client, just return
+12-06 13:11:29.795 15560 15560 V AutofillManager: requestHideFillUi(null): anchor = null
+12-06 13:11:29.845 15560 15560 D ViewRootImplExtImpl: the up motion event handled by client, just return
+12-06 13:11:30.012 15560 15560 V AutofillManager: requestHideFillUi(null): anchor = null
+12-06 13:11:30.077 15560 15560 D ViewRootImplExtImpl: the up motion event handled by client, just return
+12-06 13:11:30.247 15560 15560 V AutofillManager: requestHideFillUi(null): anchor = null
+12-06 13:11:30.311 15560 15560 D ViewRootImplExtImpl: the up motion event handled by client, just return
+12-06 13:11:30.512 15560 15560 V AutofillManager: requestHideFillUi(null): anchor = null
+12-06 13:11:30.578 15560 15560 D ViewRootImplExtImpl: the up motion event handled by client, just return
+12-06 13:11:30.762 15560 15560 V AutofillManager: requestHideFillUi(null): anchor = null
+12-06 13:11:30.812 15560 15560 D ViewRootImplExtImpl: the up motion event handled by client, just return
+12-06 13:11:30.911 15560 15560 V AutofillManager: requestHideFillUi(null): anchor = null
+12-06 13:11:30.996 15560 15560 D ViewRootImplExtImpl: the up motion event handled by client, just return
+12-06 13:11:31.111 15560 15560 V AutofillManager: requestHideFillUi(null): anchor = null
+12-06 13:11:31.163 15560 15560 D ViewRootImplExtImpl: the up motion event handled by client, just return
+12-06 13:11:31.278 15560 15560 V AutofillManager: requestHideFillUi(null): anchor = null
+12-06 13:11:31.346 15560 15560 D ViewRootImplExtImpl: the up motion event handled by client, just return
+12-06 13:11:31.411 15560 15560 V AutofillManager: requestHideFillUi(null): anchor = null
+12-06 13:11:31.495 15560 15560 D ViewRootImplExtImpl: the up motion event handled by client, just return
+12-06 13:11:31.545 15560 15560 V AutofillManager: requestHideFillUi(null): anchor = null
+12-06 13:11:31.646 15560 15560 D ViewRootImplExtImpl: the up motion event handled by client, just return
+12-06 13:11:32.185 15560 15575 W System  : A resource failed to call MemoryIntArray.close. 
+12-06 13:11:39.622 15560 15560 V AutofillManager: requestHideFillUi(null): anchor = null
+12-06 13:11:39.649 15560 15560 D ViewRootImplExtImpl: the up motion event handled by client, just return
+12-06 13:11:39.759 15560 15560 I Quality : Skipped: true 1 cost 13.684246 refreshRate 8333333 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:39.775 15560 15560 I Quality : Skipped: true 1 cost 13.30744 refreshRate 8345500 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:39.793 15560 15560 I Quality : Skipped: true 1 cost 14.679242 refreshRate 8339847 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:39.826 15560 15560 I Quality : Skipped: true 1 cost 14.207411 refreshRate 8337023 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:39.844 15560 15560 I Quality : Skipped: true 1 cost 15.482904 refreshRate 8336788 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:39.875 15560 15560 I Quality : Skipped: true 1 cost 13.263809 refreshRate 8337103 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:39.898 15560 15560 I Quality : Skipped: true 2 cost 19.058096 refreshRate 8336566 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:39.913 15560 15560 I Quality : Skipped: true 1 cost 9.595827 refreshRate 8336911 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:39.947 15560 15560 I Quality : Skipped: true 1 cost 9.753184 refreshRate 8336350 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:40.919 15560 15560 V AutofillManager: requestHideFillUi(null): anchor = null
+12-06 13:11:40.950 15560 15560 D ViewRootImplExtImpl: the up motion event handled by client, just return
+12-06 13:11:40.978 15560 15560 V AutofillManager: updateSessionLocked(): id=1073741824:196608, bounds=null, value=[type=3, value=1], action=4, flags=0
+12-06 13:11:40.978 15560 15560 V AutofillManager: updateSessionLocked(): id=1073741824:196609, bounds=null, value=[type=1, value=1_chars], action=4, flags=0
+12-06 13:11:40.978 15560 15560 V AutofillManager: updateSessionLocked(): id=1073741824:196610, bounds=null, value=[type=1, value=0_chars], action=4, flags=0
+12-06 13:11:40.978 15560 15560 V AutofillManager: updateSessionLocked(): id=1073741824:196611, bounds=null, value=[type=1, value=0_chars], action=4, flags=0
+12-06 13:11:40.979 15560 15560 V AutofillManager: commit() called by app
+12-06 13:11:40.979 15560 15560 V AutofillManager: finishSessionLocked(): ACTIVE
+12-06 13:11:40.979 15560 15560 V AutofillManager: cancel() called by app or augmented autofill service
+12-06 13:11:40.979 15560 15560 V AutofillManager: cancelSessionLocked(): UNKNOWN
+12-06 13:11:41.058 15560 15560 I Quality : Skipped: true 1 cost 12.563049 refreshRate 8336799 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:41.076 15560 15560 I Quality : Skipped: true 1 cost 13.051101 refreshRate 8336766 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:41.092 15560 15560 I Quality : Skipped: true 1 cost 13.240646 refreshRate 8336709 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:41.111 15560 15560 I Quality : Skipped: true 1 cost 15.065652 refreshRate 8336679 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:41.128 15560 15560 I Quality : Skipped: true 1 cost 15.452022 refreshRate 8336670 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:41.193 15560 15560 I Quality : Skipped: true 1 cost 13.65714 refreshRate 8336844 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:41.210 15560 15560 I Quality : Skipped: true 1 cost 13.878652 refreshRate 8336997 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:41.226 15560 15560 I Quality : Skipped: true 1 cost 13.188163 refreshRate 8336938 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:41.245 15560 15560 I Quality : Skipped: true 1 cost 15.655752 refreshRate 8336938 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:41.276 15560 15560 I Quality : Skipped: true 1 cost 13.072003 refreshRate 8336862 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:41.769 15560 15560 V AutofillManager: requestHideFillUi(null): anchor = null
+12-06 13:11:41.881 15560 15560 D ViewRootImplExtImpl: the up motion event handled by client, just return
+12-06 13:11:41.882 15560 15560 I Quality : Skipped: true 1 cost 10.527721 refreshRate 8337203 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:41.915 15560 15560 I Quality : Skipped: true 1 cost 10.565976 refreshRate 8337384 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:41.935 15560 15560 I Quality : Skipped: true 1 cost 13.6792 refreshRate 8337520 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:41.947 15560 15560 I Quality : Skipped: true 1 cost 9.318763 refreshRate 8337650 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:41.964 15560 15560 I Quality : Skipped: true 1 cost 9.546201 refreshRate 8337998 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:41.980 15560 15560 I Quality : Skipped: true 1 cost 8.374724 refreshRate 8337955 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:41.997 15560 15560 I Quality : Skipped: true 1 cost 8.940227 refreshRate 8337892 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:42.015 15560 15560 I Quality : Skipped: true 1 cost 10.628358 refreshRate 8337775 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:42.062 15560 15560 I Quality : Skipped: true 1 cost 15.646883 refreshRate 8337736 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:42.886 15560 15560 V AutofillManager: requestHideFillUi(null): anchor = null
+12-06 13:11:42.968 15560 15560 D ViewRootImplExtImpl: the up motion event handled by client, just return
+12-06 13:11:43.161 15560 15560 I Quality : Skipped: true 1 cost 14.158082 refreshRate 8337596 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:43.193 15560 15560 I Quality : Skipped: true 1 cost 12.847884 refreshRate 8337627 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:43.212 15560 15560 I Quality : Skipped: true 1 cost 14.917073 refreshRate 8337672 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:43.494 15560 15560 I Quality : Skipped: true 1 cost 13.942581 refreshRate 8337443 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:43.511 15560 15560 I Quality : Skipped: true 1 cost 14.125943 refreshRate 8338154 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:43.528 15560 15560 I Quality : Skipped: true 1 cost 13.879634 refreshRate 8338157 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:43.546 15560 15560 I Quality : Skipped: true 1 cost 15.166667 refreshRate 8338031 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:43.579 15560 15560 I Quality : Skipped: true 1 cost 15.263748 refreshRate 8338034 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:43.611 15560 15560 I Quality : Skipped: true 1 cost 14.057734 refreshRate 8337926 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:43.629 15560 15560 I Quality : Skipped: true 1 cost 15.200692 refreshRate 8338313 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:43.647 15560 15560 I Quality : Skipped: true 1 cost 15.868893 refreshRate 8338502 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:43.681 15560 15560 I Quality : Skipped: true 1 cost 8.600094 refreshRate 8338231 bit true processName com.yiqiu.gycore.abox
+12-06 13:11:43.698 15560 15560 I Quality : Skipped: true 1 cost 8.670576 refreshRate 8338064 bit true processName com.yiqiu.gycore.abox
+12-06 13:13:39.255 15560 15560 V AutofillManager: requestHideFillUi(null): anchor = null
+12-06 13:13:39.261 15560 15560 D ViewRootImplExtImpl: the up motion event handled by client, just return
+12-06 13:13:39.375 15560 15560 I Quality : Skipped: true 1 cost 13.124194 refreshRate 8342042 bit true processName com.yiqiu.gycore.abox
+12-06 13:13:39.410 15560 15560 I Quality : Skipped: true 1 cost 14.105464 refreshRate 8343064 bit true processName com.yiqiu.gycore.abox
+12-06 13:13:39.431 15560 15560 I Quality : Skipped: true 2 cost 18.398363 refreshRate 8341823 bit true processName com.yiqiu.gycore.abox
+12-06 13:13:39.448 15560 15560 I Quality : Skipped: true 1 cost 10.395816 refreshRate 8340950 bit true processName com.yiqiu.gycore.abox
+12-06 13:13:39.478 15560 15560 I Quality : Skipped: true 1 cost 15.749425 refreshRate 8340269 bit true processName com.yiqiu.gycore.abox
+12-06 13:13:39.496 15560 15560 I Quality : Skipped: true 1 cost 8.793181 refreshRate 8339145 bit true processName com.yiqiu.gycore.abox
+12-06 13:13:39.529 15560 15560 I Quality : Skipped: true 1 cost 8.63385 refreshRate 8337808 bit true processName com.yiqiu.gycore.abox
+12-06 13:13:39.564 15560 15560 I Quality : Skipped: true 1 cost 9.481159 refreshRate 8337042 bit true processName com.yiqiu.gycore.abox
+12-06 13:13:39.581 15560 15560 I Quality : Skipped: true 1 cost 9.832836 refreshRate 8336769 bit true processName com.yiqiu.gycore.abox
+12-06 13:13:40.207 15560 15560 V AutofillManager: requestHideFillUi(null): anchor = null
+12-06 13:13:40.213 15560 15560 D ViewRootImplExtImpl: the up motion event handled by client, just return
+12-06 13:13:40.263 15560 15560 I Quality : Skipped: true 1 cost 8.600217 refreshRate 8336543 bit true processName com.yiqiu.gycore.abox
+12-06 13:13:40.327 15560 15560 I Quality : Skipped: true 1 cost 14.026609 refreshRate 8336683 bit true processName com.yiqiu.gycore.abox
+12-06 13:13:40.343 15560 15560 I Quality : Skipped: true 1 cost 13.316273 refreshRate 8336635 bit true processName com.yiqiu.gycore.abox
+12-06 13:13:40.359 15560 15560 I Quality : Skipped: true 1 cost 13.383112 refreshRate 8336816 bit true processName com.yiqiu.gycore.abox
+12-06 13:13:40.377 15560 15560 I Quality : Skipped: true 1 cost 14.055219 refreshRate 8336743 bit true processName com.yiqiu.gycore.abox
+12-06 13:13:40.395 15560 15560 I Quality : Skipped: true 1 cost 15.175851 refreshRate 8336711 bit true processName com.yiqiu.gycore.abox
+12-06 13:13:40.427 15560 15560 I Quality : Skipped: true 1 cost 14.285302 refreshRate 8336799 bit true processName com.yiqiu.gycore.abox
+12-06 13:13:40.460 15560 15560 I Quality : Skipped: true 1 cost 13.404794 refreshRate 8336988 bit true processName com.yiqiu.gycore.abox
+12-06 13:13:40.477 15560 15560 I Quality : Skipped: true 1 cost 14.365721 refreshRate 8336866 bit true processName com.yiqiu.gycore.abox
+12-06 13:13:40.494 15560 15560 I Quality : Skipped: true 1 cost 14.448735 refreshRate 8336777 bit true processName com.yiqiu.gycore.abox
+12-06 13:13:40.510 15560 15560 I Quality : Skipped: true 1 cost 14.368753 refreshRate 8336703 bit true processName com.yiqiu.gycore.abox
+12-06 13:13:40.528 15560 15560 I Quality : Skipped: true 1 cost 15.085623 refreshRate 8336690 bit true processName com.yiqiu.gycore.abox
+12-06 13:13:41.417 15560 15560 V AutofillManager: requestHideFillUi(null): anchor = null
+12-06 13:13:41.451 15560 15560 D ViewRootImplExtImpl: the up motion event handled by client, just return
+12-06 13:13:41.544 15560 15560 I Quality : Skipped: true 1 cost 13.748897 refreshRate 8337861 bit true processName com.yiqiu.gycore.abox
+12-06 13:13:41.560 15560 15560 I Quality : Skipped: true 1 cost 13.358295 refreshRate 8337753 bit true processName com.yiqiu.gycore.abox
+12-06 13:13:41.578 15560 15560 I Quality : Skipped: true 1 cost 14.191853 refreshRate 8337802 bit true processName com.yiqiu.gycore.abox
+12-06 13:13:41.594 15560 15560 I Quality : Skipped: true 1 cost 14.181972 refreshRate 8337872 bit true processName com.yiqiu.gycore.abox
+12-06 13:13:41.628 15560 15560 I Quality : Skipped: true 1 cost 14.750766 refreshRate 8338900 bit true processName com.yiqiu.gycore.abox
+12-06 13:13:41.646 15560 15560 I Quality : Skipped: true 1 cost 16.299728 refreshRate 8338852 bit true processName com.yiqiu.gycore.abox
+12-06 13:13:41.699 15560 15560 I Quality : Skipped: true 1 cost 10.494674 refreshRate 8338365 bit true processName com.yiqiu.gycore.abox
+12-06 13:13:41.731 15560 15560 I Quality : Skipped: true 1 cost 8.811273 refreshRate 8337855 bit true processName com.yiqiu.gycore.abox
+12-06 13:13:41.747 15560 15560 I Quality : Skipped: true 1 cost 8.597221 refreshRate 8338055 bit true processName com.yiqiu.gycore.abox
+12-06 13:13:41.765 15560 15560 I Quality : Skipped: true 1 cost 9.492127 refreshRate 8338176 bit true processName com.yiqiu.gycore.abox
+12-06 13:14:21.322 15560 15560 V AutofillManager: requestHideFillUi(null): anchor = null
+12-06 13:14:21.398 15560 15560 D ViewRootImplExtImpl: the up motion event handled by client, just return
+12-06 13:14:21.593 15560 15560 I Quality : Skipped: true 1 cost 14.542055 refreshRate 8336734 bit true processName com.yiqiu.gycore.abox
+12-06 13:14:21.609 15560 15560 I Quality : Skipped: true 1 cost 13.600119 refreshRate 8336830 bit true processName com.yiqiu.gycore.abox
+12-06 13:14:21.626 15560 15560 I Quality : Skipped: true 1 cost 14.650297 refreshRate 8336855 bit true processName com.yiqiu.gycore.abox
+12-06 13:14:21.646 15560 15560 I Quality : Skipped: true 2 cost 17.738026 refreshRate 8336910 bit true processName com.yiqiu.gycore.abox
+12-06 13:14:21.662 15560 15560 I Quality : Skipped: true 1 cost 8.454024 refreshRate 8336946 bit true processName com.yiqiu.gycore.abox
+12-06 13:14:21.762 15560 15560 I Quality : Skipped: true 2 cost 17.128847 refreshRate 8336921 bit true processName com.yiqiu.gycore.abox
+12-06 13:14:21.812 15560 15560 I Quality : Skipped: true 1 cost 8.359546 refreshRate 8337143 bit true processName com.yiqiu.gycore.abox
+12-06 13:14:21.847 15560 15560 I Quality : Skipped: true 1 cost 9.835223 refreshRate 8337623 bit true processName com.yiqiu.gycore.abox
+12-06 13:14:21.896 15560 15560 I Quality : Skipped: true 2 cost 17.275097 refreshRate 8337505 bit true processName com.yiqiu.gycore.abox
+12-06 13:14:21.913 15560 15560 I Quality : Skipped: true 1 cost 9.554005 refreshRate 8337338 bit true processName com.yiqiu.gycore.abox
+12-06 13:14:21.945 15560 15560 I Quality : Skipped: true 1 cost 8.343595 refreshRate 8337273 bit true processName com.yiqiu.gycore.abox
+12-06 13:14:21.979 15560 15560 I Quality : Skipped: true 1 cost 8.755679 refreshRate 8337338 bit true processName com.yiqiu.gycore.abox
+12-06 13:14:23.720 15560 15560 V AutofillManager: requestHideFillUi(null): anchor = null
+12-06 13:14:23.786 15560 15560 D ViewRootImplExtImpl: the up motion event handled by client, just return
+12-06 13:14:23.818 15560 15560 V AutofillManager: startSessionLocked(): id=1073741824:262144, bounds=Rect(220, 436 - 364, 588), value=null, flags=0, state=UNKNOWN, compatMode=false, augmentedOnly=false, enabledAugmentedOnly=false, enteredIds=null
+12-06 13:14:23.827 15560 15560 V AutofillManager: updateSessionLocked(): id=1073741824:262144, bounds=null, value=[type=3, value=0], action=4, flags=0
+12-06 13:14:23.832 15560 15560 I AssistStructure: Flattened final assist data: 4508 bytes, containing 1 windows, 7 views
+12-06 13:14:23.834 15560 15560 I Quality : Skipped: true 1 cost 13.143067 refreshRate 8333333 bit true processName com.yiqiu.gycore.abox
+12-06 13:14:23.927 15560 15560 I Quality : Skipped: true 1 cost 14.214816 refreshRate 8336897 bit true processName com.yiqiu.gycore.abox
+12-06 13:14:23.943 15560 15560 I Quality : Skipped: true 1 cost 13.51568 refreshRate 8336635 bit true processName com.yiqiu.gycore.abox
+12-06 13:14:23.960 15560 15560 V AutofillManager: notifyNoFillUi(): sessionFinishedState=2
+12-06 13:14:23.960 15560 15560 V AutofillManager: notifyCallback(): sessionId=1886248595, autofillId=1073741824:262144@1886248595, event=3
+12-06 13:14:23.960 15560 15560 V AutofillManager: setSessionFinished(): from ACTIVE to FINISHED; autofillableIds=null
+12-06 13:14:23.960 15560 15560 I Quality : Skipped: true 1 cost 13.607317 refreshRate 8339260 bit true processName com.yiqiu.gycore.abox
+12-06 13:14:23.976 15560 15560 I Quality : Skipped: true 1 cost 13.495794 refreshRate 8338112 bit true processName com.yiqiu.gycore.abox
+12-06 13:14:23.993 15560 15560 I Quality : Skipped: true 1 cost 13.961723 refreshRate 8337318 bit true processName com.yiqiu.gycore.abox
+12-06 13:14:24.013 15560 15560 I Quality : Skipped: true 2 cost 17.2625 refreshRate 8337057 bit true processName com.yiqiu.gycore.abox
+12-06 13:14:24.046 15560 15560 I Quality : Skipped: true 1 cost 16.464071 refreshRate 8337429 bit true processName com.yiqiu.gycore.abox
+12-06 13:14:29.040 15560 15560 V AutofillManager: requestHideFillUi(null): anchor = null
+12-06 13:14:29.086 15560 15560 D ViewRootImplExtImpl: the up motion event handled by client, just return
+12-06 13:14:29.096 15560 15560 V AutofillManager: notifyViewExited(1073741824, 262144
+12-06 13:14:29.143 15560 15560 I ImeTracker: com.yiqiu.gycore.abox:3da8cbe6: onRequestShow at ORIGIN_CLIENT_SHOW_SOFT_INPUT reason SHOW_SOFT_INPUT
+12-06 13:14:29.143 15560 15560 D InputMethodManager: showSoftInput() view=android.webkit.WebView{6189730 VFEDHVC.. .F...... 0,0-1440,3024 #7f0901bf app:id/webview aid=1073741824 viewInfo = } flags=0 reason=SHOW_SOFT_INPUT
+12-06 13:14:29.150 15560 15560 V AutofillManager: startSessionLocked(): id=1073741824:327682, bounds=Rect(-533212, 788 - -533212, 788), value=null, flags=0, state=FINISHED, compatMode=false, augmentedOnly=false, enabledAugmentedOnly=false, enteredIds={1073741824:262144}
+12-06 13:14:29.153 15560 15560 I Quality : Skipped: true 2 cost 21.050066 refreshRate 8336532 bit true processName com.yiqiu.gycore.abox
+12-06 13:14:29.157 15560 15560 I AssistStructure: Flattened final assist data: 6468 bytes, containing 1 windows, 9 views
+12-06 13:14:29.177 15560 15560 W VRI[MainActivity]: handleResized abandoned!
+12-06 13:14:29.194 15560 15560 D InsetsController: show(ime(), fromIme=true)
+12-06 13:14:29.211 15560 15560 W VRI[MainActivity]: handleResized abandoned!
+12-06 13:14:29.212 15560 15560 V AutofillManager: notifyNoFillUi(): sessionFinishedState=2
+12-06 13:14:29.212 15560 15560 V AutofillManager: notifyCallback(): sessionId=377844742, autofillId=1073741824:327682@377844742, event=3
+12-06 13:14:29.212 15560 15560 V AutofillManager: setSessionFinished(): from ACTIVE to FINISHED; autofillableIds=null
+12-06 13:14:29.223 15560 15560 V AutofillManager: notifyViewExited(1073741824, 327682
+12-06 13:14:29.236 15560 15560 I ImeTracker: com.yiqiu.gycore.abox:a8eaf3ad: onRequestHide at ORIGIN_CLIENT_HIDE_SOFT_INPUT reason HIDE_SOFT_INPUT
+12-06 13:14:29.241 15560 15560 I Quality : Skipped: true 1 cost 8.674018 refreshRate 8336337 bit true processName com.yiqiu.gycore.abox
+12-06 13:14:29.248 15560 15560 W WindowOnBackDispatcher: sendCancelIfRunning: isInProgress=falsecallback=ImeCallback=ImeOnBackInvokedCallback@266399246 Callback=android.window.IOnBackInvokedCallback$Stub$Proxy@42960db
+12-06 13:14:29.250 15560 15560 I ImeTracker: com.yiqiu.gycore.abox:3da8cbe6: onCancelled at PHASE_CLIENT_ANIMATION_CANCEL
+12-06 13:14:29.266 15560 15560 W VRI[MainActivity]: handleResized abandoned!
+12-06 13:14:29.462 15560 15560 I ImeTracker: com.yiqiu.gycore.abox:665cb6a1: onRequestHide at ORIGIN_CLIENT_HIDE_SOFT_INPUT reason HIDE_SOFT_INPUT_BY_INSETS_API
+12-06 13:14:29.463 15560 15560 I ImeTracker: com.yiqiu.gycore.abox:a8eaf3ad: onHidden
+12-06 13:14:30.000 15560 15560 W VRI[MainActivity]: handleResized abandoned!

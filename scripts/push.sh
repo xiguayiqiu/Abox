@@ -5,12 +5,12 @@
 # 用法：
 #   scripts/push.sh              检测已连接设备并推送匹配的 abox
 #   scripts/push.sh --check      只报告设备 ABI 与本地产物是否匹配
-#   scripts/push.sh --dir DIR    推送到设备的其它目录（默认 /data/local/tmp/abox/bin）
+#   scripts/push.sh --dir DIR    推送到设备的其它目录（默认 /data/adb/abox/bin，重启保留）
 set -uo pipefail
 
 OUT=dist
 HOSTBIN=bin
-TARGET_DIR=/data/local/tmp/abox/bin
+TARGET_DIR=/data/adb/abox/bin
 CHECK_ONLY=0
 
 while [ $# -gt 0 ]; do

@@ -65,9 +65,12 @@ for f in "$MODPATH"/system/bin/*; do
   chcon u:object_r:system_file:s0 "$f" 2>/dev/null
 done
 chmod 0644 "$MODPATH/module.prop" 2>/dev/null
+# service.sh 由管理器开机执行（magic mount 之外再补一次 PATH 链接），必须可执行
+[ -f "$MODPATH/service.sh" ] && chmod 0755 "$MODPATH/service.sh"
 [ -f "$MODPATH/sepolicy.rule" ] && chmod 0644 "$MODPATH/sepolicy.rule"
 [ -f "$MODPATH/README.md" ] && chmod 0644 "$MODPATH/README.md"
 
 ui_print "- abox 就绪：刷完后 /system/bin/abox 会出现在 PATH 里"
+ui_print "- 开机脚本 service.sh 会把 /data/adb/abox/bin/abox 补进 PATH（模块被禁用时的兜底）"
 ui_print "- 验证：adb shell su -c 'abox version'（su 之外还要 root）"
 exit 0

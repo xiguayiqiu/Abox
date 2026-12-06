@@ -1,0 +1,19 @@
+# Wails / 前端
+frontend/node_modules/
+frontend/dist/
+bin/
+
+# Android 构建产物
+build/android/app/build/
+build/android/build/
+build/android/.gradle/
+build/android/local.properties
+build/android/app/src/main/jniLibs/**/*.so
+
+# 生成绑定（如需入库可删除本行）
+# frontend/bindings/
+
+# make app 自动嵌入的 abox 产物（不入库）
+embed/abox
+embed/abox-module.zip
+embed/e2fs/

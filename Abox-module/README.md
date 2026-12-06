@@ -1,7 +1,7 @@
 # Abox-module —— 把 abox 装进系统的 Magisk 模块
 
 刷完这个模块后，`abox` 就是 `/system/bin/abox`：任何 root shell、`adb shell su -c`、
-以及用 root 调命令的 App 都能直接执行，不需要再记 `/data/local/tmp/abox/bin/abox` 这种路径。
+以及用 root 调命令的 App 都能直接执行，不需要再记 `/data/adb/abox/bin/abox` 这种路径。
 
 ## 目录结构
 
@@ -9,18 +9,19 @@
 Abox-module/
   module.prop                              模块元信息（版本由 make module 注入）
   customize.sh                             按设备 ABI 选二进制、说明与自检
+  service.sh                               开机兜底：PATH 里没有 abox 时补软链接（见下）
   sepolicy.rule                            默认只有注释（见下）
   system/bin/                              打包时由 make 放入二进制
   META-INF/com/google/android/update-binary 最小安装器（只依赖 sh + unzip）
   META-INF/com/google/android/updater-script #MAGISK
 ```
 
-打包产物在 `dist/abox-module-v<版本>.zip`，**不入库**（`.gitignore` 已忽略 `dist/`）。
+打包产物在 `dist/abox-magisk-v<版本>.zip`，**不入库**（`.gitignore` 已忽略 `dist/`）。
 
 ## 构建与安装
 
 ```bash
-make module            # → dist/abox-module-v0.2.0.zip（内含 arm64 与 armv7 两个产物）
+make module            # → dist/abox-magisk-v0.2-beta.zip（内含 arm64 与 armv7 两个产物）
 make module-install    # 推到设备并调用 magisk --install-module，之后重启
 ```
 
@@ -51,11 +52,14 @@ Magisk/APatch/KernelSU 给的 `su` 域本来就允许；额外规则反而容易
 ```bash
 adb shell su -c 'abox version'                 # 应该打印版本号，而不是 "not found"
 adb shell su -c 'command -v abox'              # /system/bin/abox
-adb shell su -c 'abox start -r /data/local/tmp/alpine-rootfs -n alpine -net'
+adb shell su -c 'abox start -r /data/adb/abox/alpine-rootfs -n alpine -net'
 ```
 
+App 的「快速安装」不落在这里，它写 `/data/adb/abox/bin/abox`（同样是持久目录，
+`/data/local/tmp` 会被开机清理，所以不用那儿）；模块被禁用时由 `service.sh` 把它补进 PATH。
+
 卸载：Magisk App 里删掉模块并重启即可。模块只往 `/system/bin` 叠加了一个二进制，
-不改动系统分区，也不碰 `/data`；实例状态目录（默认 `/data/local/tmp/abox`）与你的
+不改动系统分区，也不碰 `/data`；实例状态目录（默认 `/data/adb/abox`）与你的
 磁盘 / rootfs 目录都不归模块管，删掉不会丢数据。
 
 ## 常见问题
@@ -68,4 +72,5 @@ adb shell su -c 'abox start -r /data/local/tmp/alpine-rootfs -n alpine -net'
 - **`Permission denied` 执行 abox**：文件权限或上下文没设上（多数是手工塞 zip 绕过了
   `customize.sh`）；`su -c 'chmod 0755 /data/adb/modules/abox/system/bin/abox'` 后重启。
 - **状态目录**：模块版和裸二进制行为一致，`ABOX_HOME` 优先级仍是
-  `ABOX_HOME` > `/data/local/tmp/abox`（识别到 Android）> `~/.abox`。
+  `ABOX_HOME` > `/data/adb/abox`（有 root 管理器的 /data/adb）> `/data/local/tmp/abox` > `~/.abox`。
+`/data/local/tmp` 会被 Android 开机清理，所以不再作为默认位置。

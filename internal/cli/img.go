@@ -20,8 +20,9 @@ func newImgCmd() *cobra.Command {
 		GroupID: "image",
 		Long: `管理 abox 使用的 Ext4 虚拟磁盘。
 
-全部命令都不需要 root，也不需要 loop 挂载：制作 rootfs 走 mke2fs -d，
-所以推荐在 PC 上做好磁盘，再 adb push 到设备。`,
+全部命令都不需要 root，也不需要 loop 挂载：制作 rootfs 走 mke2fs -d。
+Android 构建的 abox 自带静态 e2fsprogs（首次使用时解包到状态目录），设备上直接做盘即可；
+PC 上构建的 abox 用发行版装的 e2fsprogs，做好磁盘再 adb push 也行。`,
 		Example: `  abox img create ubuntu 4G -o ~/            # 建一块 4G 稀疏磁盘
   abox img mkfs ~/ubuntu.ext4                 # 格式化 ext4
   abox img rootfs ubuntu.tar.gz ~/ubuntu.ext4 -o .   # 灌入发行版
@@ -49,7 +50,7 @@ func newImgCreateCmd() *cobra.Command {
 		Short: "创建 Ext4 磁盘（稀疏文件）",
 		Args:  cobra.RangeArgs(1, 2),
 		Example: `  abox img create ubuntu 4G
-  abox img create ubuntu 4G -o /data/local/tmp --mkfs
+  abox img create ubuntu 4G -o /data/adb/abox --mkfs
   abox img create ~/disks/alpine.ext4 800M --force`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 2 {
@@ -73,7 +74,17 @@ func newImgCreateCmd() *cobra.Command {
 			if err := img.Create(path, n, force); err != nil {
 				return err
 			}
-			fmt.Printf("已创建 %s（%s，稀疏文件，实际占用随写入增长）\n", path, img.FormatSize(n))
+			alloc, hasAlloc := img.Allocated(path)
+			if hasAlloc && alloc >= n/2 {
+				// 目标文件系统不吃空洞（fuse/sdcard 常见）：必须当场说，
+				// 否则用户看到的是「一创建就把整块空间占死了」。
+				fmt.Printf("已创建 %s（%s，实际占用 %s）\n", path, img.FormatSize(n), img.FormatSize(alloc))
+				hint("%s 所在的文件系统不支持稀疏文件（例如 /sdcard 的 fuse），这块盘会立刻占满标称大小；"+
+					"换到 /data/adb/abox 这类真实存储上就是按需占用", path)
+			} else {
+				fmt.Printf("已创建 %s（%s，稀疏文件，实际占用 %s，随写入增长）\n",
+					path, img.FormatSize(n), img.FormatSize(alloc))
+			}
 			if !mkfs {
 				hint("下一步 abox img mkfs %s", path)
 				return nil

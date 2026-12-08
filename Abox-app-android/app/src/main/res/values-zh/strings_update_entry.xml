@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 四个源共用 15 秒预算；超时要说清「不是应用卡死」，并给出下一步 -->
+    <string name="update_entry_timeout">超时请使用科学上网继续~</string>
+    <string name="update_entry_checking">检查中…</string>
+</resources>

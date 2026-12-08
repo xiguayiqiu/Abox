@@ -187,7 +187,7 @@ func dialSession(name string) (*wire.Conn, error) {
 	if err != nil {
 		if m, lerr := inst.Load(name); lerr != nil {
 			return nil, fmt.Errorf("没有别名 %q 的实例（abox ps 看已有实例）；"+
-				"启动：abox start <磁盘> -n %s", name, name)
+				"启动：abox start <磁盘> -n %s\n%s", name, name, strings.Join(stateDirNotes(), "\n"))
 		} else if !m.Running() {
 			return nil, fmt.Errorf("实例 %q 已停止；先 abox start %s -n %s", name, m.Image, name)
 		}

@@ -209,6 +209,13 @@ func (h *holder) bindShare(s inst.Share) error {
 // 只在共享 Android 网络时生效：容器里那份 resolv.conf 没有可用 nameserver 才补，
 // 用户自己配好的不动。写的是 bind 进来的实例目录文件，
 // 停止实例后发行版自己的配置原样回来。
+//
+// Debian/Ubuntu 的 rootfs 里这份是 systemd-resolved 的软链（→ /run/systemd/resolve/stub-resolv.conf），
+// 而容器里 /run 是新挂的 tmpfs、也没有 resolved 在跑，链过去就是死链：bind 和写都会 ENOENT，
+// holder 在就绪握手前退出，界面上只剩一句「等待容器就绪失败: EOF」。
+// 所以死链先删掉换成普通文件；链的目标真存在就不动它。
+// 最后仍然写不进去就当非致命——为 DNS 杀掉整个实例是放大故障，
+// 容器照旧能跑，只是解析不了域名；原因写进 holder 日志，abox doctor 也会报。
 func (h *holder) writeResolv() error {
 	if h.resolv == "" {
 		return nil
@@ -217,14 +224,40 @@ func (h *holder) writeResolv() error {
 	if netcfg.HasNameserver(target) {
 		return nil
 	}
+	if err := unlinkDangling(target); err != nil {
+		fmt.Fprintf(os.Stderr, "abox holder(%s): 处理 %s 的软链失败: %v\n", h.name, target, err)
+	}
 	path := filepath.Join(filepath.Dir(h.sock), "resolv.conf")
 	if err := os.WriteFile(path, []byte(h.resolv), 0o644); err != nil {
-		return err
+		// 连实例目录都写不了就不是「发行版自己的配置难搞」，是真出问题，保持致命
+		return fmt.Errorf("写实例 resolv.conf: %w", err)
 	}
-	if err := mnt.BindFile(path, target); err != nil {
-		return os.WriteFile(target, []byte(h.resolv), 0o644)
+	if err := mnt.BindFile(path, target); err == nil {
+		return nil
+	}
+	if err := os.WriteFile(target, []byte(h.resolv), 0o644); err != nil {
+		fmt.Fprintf(os.Stderr, "abox holder(%s): 容器 DNS 没补上(%v)；实例继续启动，"+
+			"容器里会解析不了域名，可用 --dns 指定或设 ABOX_DNS\n", h.name, err)
 	}
 	return nil
+}
+
+// unlinkDangling 删掉指向不存在位置的软链；普通文件和能解析到的软链都不碰。
+func unlinkDangling(p string) error {
+	st, err := os.Lstat(p)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	if st.Mode()&os.ModeSymlink == 0 {
+		return nil
+	}
+	if _, err := os.Stat(p); err == nil {
+		return nil
+	}
+	return os.Remove(p)
 }
 
 // handleConn 处理一个客户端连接。
@@ -285,15 +318,21 @@ func (h *holder) opShell(c *wire.Conn, req wire.Request) {
 		id = "1"
 	}
 	s := h.session(id)
-	if s != nil && !s.finished() {
+	// 进程已经没了但没人报退出（SIGCHLD 那条路没走到）时，绝不能 attach 上去：
+	// 那正是「Ctrl+D 之后终端废掉」的形态——界面连着一具尸体，怎么敲都没回显。
+	if s != nil && s.finished() {
+		h.dropSession(id)
+		s = nil
+	} else if s != nil && s.processGone() {
+		s.abandon()
+		s = nil
+	}
+	if s != nil {
 		_ = c.WriteEvent(wire.Event{Kind: wire.KindAttached, Session: s.id, Pid: s.pid,
 			Replay: s.buffered()})
 		s.addClient(c)
 		s.pumpClientInput(c)
 		return
-	}
-	if s != nil {
-		h.dropSession(id)
 	}
 	created, err := h.newSession(sessionSpec{ID: id, Argv: h.shellArgv(req.Shell), Cwd: req.Cwd,
 		Env: req.Env, Tty: true, Cols: req.Cols, Rows: req.Rows, Term: req.Term, Persist: true})

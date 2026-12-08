@@ -45,7 +45,6 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.WebView;
-import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.biometric.BiometricManager;
@@ -400,8 +399,14 @@ public class WailsBridge {
         return "";
     }
 
+    /**
+     * 本项目禁用系统 Toast：所有提示都走 App 内的 M3 snackbar（frontend/src/store.ts 的 toast()）。
+     * 方法本身保留——Go 侧 messageprocessor 按名字反射调用它，删掉会让调用方拿到异常；
+     * 这里只把「弹系统消息」这一步摘掉，保证任何路径都不可能冒出 Android 原生气泡。
+     * （su / Root 管理器的授权框是系统级 UI，不归本应用管，去不掉。）
+     */
     public void showToast(final String message) {
-        mainHandler.post(() -> Toast.makeText(activity, message, Toast.LENGTH_SHORT).show());
+        // 故意什么都不做：见上面的说明
     }
 
     public void vibrate(int durationMs) {
@@ -721,37 +726,10 @@ public class WailsBridge {
      * POST_NOTIFICATIONS runtime permission on Android 13+.
      */
     public void postNotification(final String json) {
-        mainHandler.post(() -> {
-            try {
-                JSONObject opts = new JSONObject(json);
-                String title = opts.optString("title", "Notification");
-                String body = opts.optString("body", "");
-                String channelId = "wails_default";
-                NotificationManager nm =
-                        (NotificationManager) activity.getSystemService(Context.NOTIFICATION_SERVICE);
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    NotificationChannel ch = new NotificationChannel(
-                            channelId, "General", NotificationManager.IMPORTANCE_DEFAULT);
-                    nm.createNotificationChannel(ch);
-                }
-                if (Build.VERSION.SDK_INT >= 33 && activity.checkSelfPermission(
-                        "android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
-                    activity.requestPermissions(
-                            new String[]{"android.permission.POST_NOTIFICATIONS"}, 1001);
-                }
-                Notification n = new NotificationCompat.Builder(activity, channelId)
-                        .setSmallIcon(android.R.drawable.ic_dialog_info)
-                        .setContentTitle(title)
-                        .setContentText(body)
-                        .setAutoCancel(true)
-                        .build();
-                nm.notify((int) (System.currentTimeMillis() & 0x0fffffff), n);
-                emitEvent("common:notification", "{\"ok\":true}");
-            } catch (Exception e) {
-                Log.e(TAG, "postNotification failed", e);
-                emitEvent("common:notification", "{\"ok\":false}");
-            }
-        });
+        // 本项目不发系统通知（Notification）：提示都留在 App 内的消息气泡里。
+        // 保留事件名与 ok:false，避免任何在等的调用方以为还在处理。
+        Log.i(TAG, "postNotification disabled by app policy");
+        emitEvent("common:notification", "{\"ok\":false}");
     }
 
     /**
@@ -1294,91 +1272,9 @@ public class WailsBridge {
      * original buttons array, or -1 when dismissed without a matching button.
      */
     public void showMessageDialog(final int callbackID, final String optionsJson) {
-        mainHandler.post(() -> {
-            try {
-                JSONObject options = new JSONObject(optionsJson);
-                String title = options.optString("title", "");
-                String message = options.optString("message", "");
-                JSONArray buttons = options.optJSONArray("buttons");
-
-                AlertDialog.Builder builder = new AlertDialog.Builder(activity);
-                builder.setTitle(title);
-                builder.setMessage(message);
-
-                int count = buttons != null ? buttons.length() : 0;
-                int cancelIndex = -1;
-                for (int i = 0; i < count; i++) {
-                    if (buttons.getJSONObject(i).optBoolean("isCancel", false)) {
-                        cancelIndex = i;
-                        break;
-                    }
-                }
-                final int dismissIndex = cancelIndex;
-                builder.setOnCancelListener(d -> dialogCallback(callbackID, dismissIndex));
-
-                if (count == 0) {
-                    builder.setPositiveButton(android.R.string.ok,
-                            (d, w) -> dialogCallback(callbackID, -1));
-                } else if (count <= 3) {
-                    // Map buttons to AlertDialog slots: the default (or last)
-                    // button is positive, the cancel button negative, any
-                    // remaining button neutral.
-                    int positive = -1;
-                    for (int i = 0; i < count; i++) {
-                        if (buttons.getJSONObject(i).optBoolean("isDefault", false)) {
-                            positive = i;
-                            break;
-                        }
-                    }
-                    if (positive == -1) {
-                        positive = count - 1;
-                        if (positive == cancelIndex && count > 1) {
-                            positive = count - 2;
-                        }
-                    }
-                    int negative = cancelIndex;
-                    if (negative == -1) {
-                        for (int i = count - 1; i >= 0; i--) {
-                            if (i != positive) {
-                                negative = i;
-                                break;
-                            }
-                        }
-                    }
-                    int neutral = -1;
-                    for (int i = 0; i < count; i++) {
-                        if (i != positive && i != negative) {
-                            neutral = i;
-                            break;
-                        }
-                    }
-
-                    final int positiveIdx = positive, negativeIdx = negative, neutralIdx = neutral;
-                    builder.setPositiveButton(buttons.getJSONObject(positive).optString("label", "OK"),
-                            (d, w) -> dialogCallback(callbackID, positiveIdx));
-                    if (negative != -1) {
-                        builder.setNegativeButton(buttons.getJSONObject(negative).optString("label", "Cancel"),
-                                (d, w) -> dialogCallback(callbackID, negativeIdx));
-                    }
-                    if (neutral != -1) {
-                        builder.setNeutralButton(buttons.getJSONObject(neutral).optString("label", ""),
-                                (d, w) -> dialogCallback(callbackID, neutralIdx));
-                    }
-                } else {
-                    // More than three buttons: show as a list
-                    String[] labels = new String[count];
-                    for (int i = 0; i < count; i++) {
-                        labels[i] = buttons.getJSONObject(i).optString("label", "");
-                    }
-                    builder.setItems(labels, (d, which) -> dialogCallback(callbackID, which));
-                }
-
-                builder.show();
-            } catch (Exception e) {
-                Log.e(TAG, "showMessageDialog failed", e);
-                dialogCallback(callbackID, -1);
-            }
-        });
+        // 本项目不用系统对话框（AlertDialog）：确认/提示一律走 App 内的 M3 对话框。
+        // 立刻按「未选择任何按钮」回调，调用方的 Promise 不会悬着，也不可能冒出原生弹窗。
+        mainHandler.post(() -> dialogCallback(callbackID, -1));
     }
 
     /**

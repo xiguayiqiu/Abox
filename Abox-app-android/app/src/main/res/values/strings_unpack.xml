@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 新建容器时 rootfs 解包的进度文案。
+     旧 Wails 版只有一句 containers_unpacking，没有进度区，所以这些键是原生版新增的。
+     containers_f_save_profile / _sub、containers_unpacking 沿用 strings_ui.xml 已有键，此处不重复定义。 -->
+<resources>
+    <!-- 失败后进度条没了，但这些行留着仍然有用，所以换个标题继续挂着 -->
+    <string name="containers_unpack_output">Unpacking output</string>
+    <!-- 说清楚为什么可以很久没动静：这两行是 abox rootfs 唯一会打的进度行 -->
+    <string name="containers_unpack_hint">Unpacking can take tens of minutes. abox only prints a line when it recognises the archive and another when it finishes, so a quiet stretch does not mean it hung.</string>
+    <string name="containers_unpack_waiting">No output yet… the first run asks for root access, please allow it.</string>
+    <!-- 1=line count -->
+    <string name="containers_unpack_lines">%1$d lines so far</string>
+    <string name="containers_profile_saved">Profile created</string>
+    <!-- 1=detail -->
+    <string name="containers_profile_save_failed">Failed to save the profile: %1$s</string>
+</resources>

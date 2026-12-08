@@ -418,8 +418,8 @@ type Device struct {
 
 // Devices 返回扫描到的已绑定设备，按 loop 序号排序。
 //
-// abox umount 用它找「不属于任何别名」的残留绑定：崩溃或断电之后，
-// 挂载已经没了但 loop 还绑着，下一次分配就 EBUSY。
+// 崩溃或断电之后可能留下「挂载已没了但 loop 还绑着」的绑定，下一次分配就 EBUSY；
+// 回收残留时靠它把已绑定的设备列出来。
 func (s ScanStats) Devices() []Device {
 	out := make([]Device, 0, len(s.backings))
 	for i, bp := range s.backings {

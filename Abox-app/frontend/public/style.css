@@ -155,28 +155,21 @@ body {
   height: 100%;
 }
 
+/* 顶部 toolbar 已删除：状态栏安全区由内容区自己留出 */
+
+/* 紧凑品牌条：40px 高、只有 logo 与名字，除状态栏安全区外不加任何留白 */
 .m3-appbar {
   display: flex;
   align-items: center;
-  height: calc(56px + env(safe-area-inset-top));
-  padding: env(safe-area-inset-top) 16px 0;
+  gap: 8px;
+  height: calc(40px + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) 12px 0;
   background: var(--m3-surface);
   color: var(--m3-on-surface);
   flex-shrink: 0;
-  box-shadow: 0 1px 3px 1px rgba(0, 0, 0, .08);
-  position: relative;
-  z-index: 10;
 }
-.appbar-brand { display: flex; align-items: center; gap: 12px; }
-.appbar-logo {
-  width: 36px;
-  height: 36px;
-  border-radius: var(--m3-shape-md);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, .25);
-}
-.appbar-titles { display: flex; flex-direction: column; line-height: 1.15; }
-.appbar-title { font-size: 20px; font-weight: 500; letter-spacing: .2px; }
-.appbar-sub { font-size: 12px; color: var(--m3-on-surface-variant); font-weight: 500; }
+.appbar-logo { width: 24px; height: 24px; border-radius: var(--m3-shape-sm); }
+.appbar-title { font-size: 16px; font-weight: 500; letter-spacing: .2px; }
 
 .m3-content {
   flex: 1;
@@ -184,6 +177,10 @@ body {
   padding: 8px 16px calc(88px + env(safe-area-inset-bottom));
   -webkit-overflow-scrolling: touch;
 }
+
+/* 设置页：标签条要紧贴 toolbar，所以内容区的顶内边距直接归零，
+   而不是靠标签条自己用负 margin 去够（那样总会差几个像素，看着就是一条缝）。 */
+.m3-content.content-settings { padding-top: 0; }
 
 /* ============ 底部导航 Navigation bar ============ */
 .m3-navbar {
@@ -196,7 +193,11 @@ body {
   display: flex;
   background: var(--m3-surface-container);
   z-index: 30;
+  transition: transform .16s ease-out;
 }
+
+/* 软键盘弹出：导航栏向下收起，不然键盘 + 导航栏会把终端压成一条缝 */
+.app-shell.kb-open .m3-navbar { transform: translateY(100%); }
 .nav-item {
   flex: 1;
   display: flex;
@@ -443,27 +444,7 @@ body {
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-/* ============ Snackbar ============ */
-.snackbar {
-  position: fixed;
-  left: 16px; right: 16px;
-  bottom: calc(96px + env(safe-area-inset-bottom));
-  margin: 0 auto;
-  max-width: 480px;
-  min-height: 48px;
-  border-radius: var(--m3-shape-xs);
-  background: var(--m3-inverse-surface);
-  color: var(--m3-inverse-on-surface);
-  display: flex;
-  align-items: center;
-  padding: 14px 16px;
-  gap: 12px;
-  z-index: 50;
-  box-shadow: 0 3px 5px rgba(0,0,0,.2), 0 6px 10px rgba(0,0,0,.14);
-  animation: snack-in var(--m3-duration-medium) var(--m3-easing-standard);
-  font-size: 14px;
-}
-@keyframes snack-in { from { opacity: 0; transform: translateY(12px); } }
+/* App 内不再有浮动消息气泡（snackbar 整条删除）；失败提示用就地渲染的 .inline-err。 */
 
 /* ============ 对话框 Dialog ============ */
 .dialog-scrim {
@@ -516,6 +497,70 @@ body {
 }
 .segmented button:last-child { border-right: none; }
 .segmented button.on { background: var(--m3-secondary-container); color: var(--m3-on-secondary-container); font-weight: 500; }
+
+/* ============ 标签页 Tabs（Material 3 Primary tab，图标+标签变体） ============ */
+/* 规范要点：整条 48~56px、等宽平分（≤5 个用 fixed）、活动项主色文字 + 底部 3px 指示条、
+   非活动项 on-surface-variant、按压有 state layer。 */
+.m3-tabs {
+  display: flex;
+  align-items: stretch;
+  height: 56px;
+  background: var(--m3-surface);
+  border-bottom: 1px solid var(--m3-outline-variant);
+  border-radius: var(--m3-shape-sm) var(--m3-shape-sm) 0 0;
+  overflow: hidden;
+  /* 固定：滚动时贴在内容区顶部，内容从条下方穿过，所以底色必须不透明 */
+  position: sticky;
+  top: 0;
+  z-index: 6;
+}
+.m3-tab {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border: none;
+  background: transparent;
+  color: var(--m3-on-surface-variant);
+  font-family: var(--m3-font);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: .2px;
+  cursor: pointer;
+  position: relative;
+  transition: color .12s ease-out, background .12s ease-out;
+}
+.m3-tab svg { width: 22px; height: 22px; fill: currentColor; }
+.m3-tab:active { background: var(--m3-surface-container-high); }
+.m3-tab.on { color: var(--m3-primary); }
+.m3-tab.on::after {
+  content: "";
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--m3-primary);
+}
+/* 标签内容切换时不做位移动画，避免长表单在滚动容器里跳动 */
+
+/* ============ 底部吸附的保存条（设置页有未保存改动时出现） ============ */
+.save-bar {
+  position: fixed;
+  left: 0; right: 0;
+  bottom: calc(80px + env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  background: var(--m3-surface-container-high);
+  box-shadow: 0 -1px 3px rgba(0, 0, 0, .12);
+  z-index: 25;
+}
+.app-shell.kb-open .save-bar { bottom: 8px; }
+.save-bar .hint { flex: 1; font-size: 13px; color: var(--m3-on-surface-variant); }
 
 /* ============ 通用布局 ============ */
 .row { display: flex; align-items: center; gap: 8px; }

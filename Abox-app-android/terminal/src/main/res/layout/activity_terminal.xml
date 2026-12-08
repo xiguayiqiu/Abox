@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/term_bg"
+    android:orientation="vertical">
+
+    <!-- 顶部条：标题 + 状态 + 动作图标。状态栏高度由 padTopForStatusBars 补进 paddingTop。 -->
+    <LinearLayout
+        android:id="@+id/term_header"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:paddingHorizontal="10dp"
+        android:paddingTop="6dp"
+        android:paddingBottom="4dp">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/term_title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/key_fg"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/term_status"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textColor="@color/term_status_fg"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <ImageButton
+            android:id="@+id/btn_fit"
+            style="@style/TermActionIcon"
+            android:src="@drawable/ic_fit"
+            android:contentDescription="@string/fit" />
+
+        <ImageButton
+            android:id="@+id/btn_paste"
+            style="@style/TermActionIcon"
+            android:src="@drawable/ic_paste"
+            android:contentDescription="@string/paste" />
+
+        <ImageButton
+            android:id="@+id/btn_reconnect"
+            style="@style/TermActionIcon"
+            android:src="@drawable/ic_refresh"
+            android:contentDescription="@string/reconnect" />
+
+        <ImageButton
+            android:id="@+id/btn_close"
+            style="@style/TermActionIcon"
+            android:src="@drawable/ic_close"
+            android:contentDescription="@string/close" />
+    </LinearLayout>
+
+    <com.termux.view.TerminalView
+        android:id="@+id/terminal_view"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:focusableInTouchMode="true" />
+
+    <!-- 特殊按键：Termux 同款双行布局，每行 7 键等宽铺满；手势条高度由底部 inset 补进来 -->
+    <LinearLayout
+        android:id="@+id/key_rows"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingHorizontal="4dp"
+        android:paddingBottom="4dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <TextView android:id="@+id/key_esc" style="@style/ExtraKey" android:layout_width="0dp" android:layout_weight="1" android:text="ESC" />
+            <TextView android:id="@+id/key_tab" style="@style/ExtraKey" android:layout_width="0dp" android:layout_weight="1" android:text="↹" />
+            <TextView android:id="@+id/key_ctrl" style="@style/ExtraKey" android:layout_width="0dp" android:layout_weight="1" android:text="CTRL" />
+            <TextView android:id="@+id/key_alt" style="@style/ExtraKey" android:layout_width="0dp" android:layout_weight="1" android:text="ALT" />
+            <TextView android:id="@+id/key_dash" style="@style/ExtraKey" android:layout_width="0dp" android:layout_weight="1" android:text="—" />
+            <TextView android:id="@+id/key_up" style="@style/ExtraKey" android:layout_width="0dp" android:layout_weight="1" android:text="↑" />
+            <TextView android:id="@+id/key_down" style="@style/ExtraKey" android:layout_width="0dp" android:layout_weight="1" android:text="↓" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <TextView android:id="@+id/key_ins" style="@style/ExtraKey" android:layout_width="0dp" android:layout_weight="1" android:text="INS" />
+            <TextView android:id="@+id/key_end" style="@style/ExtraKey" android:layout_width="0dp" android:layout_weight="1" android:text="END" />
+            <TextView android:id="@+id/key_shift" style="@style/ExtraKey" android:layout_width="0dp" android:layout_weight="1" android:text="SHIFT" />
+            <TextView android:id="@+id/key_colon" style="@style/ExtraKey" android:layout_width="0dp" android:layout_weight="1" android:text=":" />
+            <TextView android:id="@+id/key_left" style="@style/ExtraKey" android:layout_width="0dp" android:layout_weight="1" android:text="←" />
+            <TextView android:id="@+id/key_down2" style="@style/ExtraKey" android:layout_width="0dp" android:layout_weight="1" android:text="↓" />
+            <TextView android:id="@+id/key_right" style="@style/ExtraKey" android:layout_width="0dp" android:layout_weight="1" android:text="→" />
+        </LinearLayout>
+    </LinearLayout>
+
+</LinearLayout>

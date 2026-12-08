@@ -37,7 +37,7 @@ func compat(args []string) []string {
 
 // subcommands 是对外可见的子命令名（内部 __ 前缀的角色在 Run 里已短路）。
 var subcommands = map[string]bool{
-	"img": true, "start": true, "stop": true, "umount": true, "unmount": true,
+	"start": true, "stop": true,
 	"ps": true, "status": true, "exec": true, "enter": true, "shell": true,
 	"help": true, "version": true, "completion": true, "doctor": true,
 	"check": true,

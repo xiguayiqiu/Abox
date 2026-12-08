@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  检查更新入口新增的两条文案。其余（update_check_title / current_version / latest_version /
+  up_to_date / apk_downloaded …）已经在 strings_ui.xml 里从旧版词典搬过来了，
+  这里重复定义会在资源合并时报 duplicate resources。
+-->
+<resources>
+    <string name="update_entry_timeout">Timed out after 15s — please use a proxy/VPN (科学上网) to continue~</string>
+    <string name="update_entry_checking">Checking…</string>
+</resources>

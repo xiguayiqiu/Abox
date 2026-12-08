@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 英文有单复数，中文只有 other；两边条目名必须一致。 -->
+<resources>
+    <plurals name="list_subtitle">
+        <item quantity="one">%1$d instance · tap to open the main session, long-press to pick a session number</item>
+        <item quantity="other">%1$d instances · tap to open the main session, long-press to pick a session number</item>
+    </plurals>
+    <plurals name="scrollback_value">
+        <item quantity="one">%1$d line</item>
+        <item quantity="other">%1$d lines</item>
+    </plurals>
+</resources>

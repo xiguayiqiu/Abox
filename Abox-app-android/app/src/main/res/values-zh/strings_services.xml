@@ -1,0 +1,210 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 后端服务层文案（移植自 Abox-app/messages.go）。
+     资源名 = messages.go 键名的点换成下划线；占位符按出现顺序为 %1$s / %2$d …。
+     每条上方的注释标明 Go 调用点 r.T("key", …) 的参数顺序。 -->
+<resources>
+
+    <!-- AboxService：容器与宿主环境 -->
+    <!-- 1=err -->
+    <string name="abox_abox_exec_failed">无法执行 abox：%1$s</string>
+    <string name="abox_alias_rule">别名只能包含字母、数字与 . _ -，且不能以点开头</string>
+    <string name="abox_bin_not_found">未找到 abox 二进制</string>
+    <string name="abox_bin_unavailable">未找到可用的 abox 二进制</string>
+    <!-- 1=err -->
+    <string name="abox_exec_failed">执行失败：%1$s</string>
+    <string name="abox_ext4_unsupported">App 不再支持 ext4 磁盘启动：请用 rootfs 目录或压缩包（压缩包会自动解压到 Roofs 目录）</string>
+    <!-- 1=err -->
+    <string name="abox_info_failed">获取信息失败：%1$s</string>
+    <!-- 1=err/stdout -->
+    <string name="abox_listdir_failed">列目录失败: %1$s</string>
+    <string name="abox_missing_alias">缺少别名</string>
+    <string name="abox_remove_rootfs_empty">方案里没有记录来源路径，没什么可删的</string>
+    <string name="abox_remove_rootfs_outside_home">%1$s 不在 %2$s 底下，不动它——只有 abox 自己解出来的路径才允许删</string>
+    <string name="abox_remove_rootfs_failed">删除 %1$s 失败</string>
+    <string name="abox_remove_rootfs_blocked">%1$s 删完还在（被占用或没权限）</string>
+    <string name="abox_name_command_required">别名与命令不能为空</string>
+    <string name="abox_name_invalid_chars">别名不能包含空格、斜杠或引号</string>
+    <string name="abox_name_source_required">别名与来源路径不能为空</string>
+    <string name="abox_pick_source">请先选择 rootfs 来源</string>
+    <string name="abox_rootfs_cmd_missing">设备上的 abox 都太旧、没有 rootfs 命令：请在「安装」卡片重新安装内置二进制后重试</string>
+    <!-- 1=dst -->
+    <string name="abox_unpacked">已解包到 %1$s</string>
+
+    <!-- CloudService：镜像源浏览与下载 -->
+    <!-- 1=err -->
+    <string name="cloud_distro_list_failed">获取发行版列表失败：%1$s</string>
+    <string name="cloud_missing_distro">缺少发行版</string>
+    <string name="cloud_missing_distro_series">缺少发行版或版本</string>
+    <string name="cloud_mkdir_failed">创建目录失败</string>
+    <string name="cloud_no_arm_image">该发行版没有 arm 架构镜像</string>
+    <string name="cloud_no_builds">没有可用构建</string>
+    <string name="cloud_parse_dl_url_failed">无法解析下载链接</string>
+    <!-- 1=distro 2=err -->
+    <string name="cloud_series_list_failed">获取 %1$s 版本失败：%2$s</string>
+    <!-- 1=err -->
+    <string name="cloud_su_write_abnormal">su 写入进程结束异常: %1$s</string>
+
+    <!-- 跨服务复用的相同文案 -->
+    <!-- 1=dest -->
+    <string name="common_downloaded">已下载 %1$s</string>
+    <!-- 1=err -->
+    <string name="common_download_failed">下载失败：%1$s</string>
+    <!-- 1=path 2=suHint -->
+    <string name="common_mkdir_failed">创建 %1$s 失败%2$s</string>
+    <!-- 1=err -->
+    <string name="common_save_failed">保存失败: %1$s</string>
+    <!-- 1=err -->
+    <string name="common_stdin_failed">stdin 失败：%1$s</string>
+    <!-- 1=err 2=suHint -->
+    <string name="common_su_start_failed">启动 su 失败：%1$s%2$s</string>
+    <!-- 1=err -->
+    <string name="common_write_failed">写入失败: %1$s</string>
+
+    <!-- InstallService：把内置二进制装到落点 /data/local/abox/bin/abox -->
+    <!-- 1=dst -->
+    <string name="install_abs_path_suffix">；调用请用绝对路径 %1$s（App 内置终端不受影响）</string>
+    <string name="install_bin_not_found">落点上没有可移除的东西</string>
+    <!-- 1=dst -->
+    <string name="install_cleanup_done">已移除 %1$s 以及指向它的 PATH 链接。</string>
+    <!-- 1=byteCount -->
+    <string name="install_embedded_binary_bytes">内置二进制 %1$d 字节，先暂存到应用缓存目录</string>
+    <string name="install_embedded_binary_missing">二进制未打包</string>
+    <!-- 1=dst 2=version -->
+    <string name="install_installed_to">已安装到 %1$s，版本 %2$s</string>
+    <!-- 1=err 2=suHint -->
+    <string name="install_legacy_cleanup_failed">清理旧模块失败：%1$s%2$s</string>
+    <!-- 1=path -->
+    <string name="install_legacy_mount_view">%1$s 还是旧模块挂着的挂载视图——模块目录仍在，那份挂载不由我们拆</string>
+    <string name="install_legacy_mount_stuck">已对 %1$s 执行 umount + rm，但它还在；一次完整重启会清掉</string>
+    <string name="install_legacy_none">没有检测到旧模块残留</string>
+    <!-- 1=item -->
+    <string name="install_legacy_removed_item">已移除：%1$s</string>
+    <!-- 1=items -->
+    <string name="install_legacy_summary">已清理：%1$s</string>
+    <!-- 1=path -->
+    <string name="install_linked_suffix">；已在 %1$s 建好链接（su -c abox 可用）</string>
+    <!-- 1=path -->
+    <string name="install_linked_to_path">已在 %1$s 建好链接，su 里可直接执行 abox</string>
+    <string name="install_boot_script_ok">已装开机脚本 %1$s，每次开机都会重补 PATH 链接</string>
+    <string name="install_boot_script_failed">开机脚本没装上（%1$s）：这次链接是补好了，重启后可能又敲不到</string>
+    <!-- 1=path 2=stderr -->
+    <string name="install_mkdir_failed_detail">创建 %1$s 失败: %2$s</string>
+    <!-- 1=detail -->
+    <string name="install_mv_fallback">把暂存的二进制 mv 到落点没成（%1$s）：这台机器上 root 读不到应用私有目录，改走 su stdin 写入同目录临时文件再 rename 换上去</string>
+    <string name="install_no_embedded_binary">App 内未打包 abox 二进制</string>
+    <string name="install_no_embedded_binary_hint">App 内未打包 abox 二进制：请在仓库根目录执行 make app（会自动嵌入最新产物）</string>
+    <string name="install_no_path_dir_log">这台机器上 APatch / KernelSU 的 bin 目录都不存在（只有 Magisk 的环境），请用 App 内置终端或绝对路径</string>
+    <string name="install_no_root_grant">未获得 root 授权（id -u != 0）。请在 Magisk/APatch/KernelSU 弹窗中允许</string>
+    <!-- 1=detail -->
+    <string name="install_remove_blocked">删不掉：%1$s（仍被挂载占用，或权限不足）</string>
+    <string name="install_root_check_failed">root 检查失败</string>
+    <!-- 1=stderr -->
+    <string name="install_root_check_failed_detail">root 检查失败：%1$s</string>
+    <!-- 1=err 2=suHint -->
+    <string name="install_run_failed">执行失败: %1$s%2$s</string>
+    <string name="install_stage_failed">内置二进制没能暂存到应用缓存目录</string>
+    <!-- 1=srcLabel 2=dst -->
+    <string name="install_start">开始把内置 abox（%1$s）装到 %2$s</string>
+    <!-- 1=err -->
+    <string name="install_su_exec_failed">无法执行 su：%1$s</string>
+    <!-- 1=err 2=suHint -->
+    <string name="install_su_exec_failed_detail">无法执行 su：%1$s%2$s（请在 Root 管理器中授权，或在设置里指定 su 路径）</string>
+    <!-- 1=probeLog -->
+    <string name="install_reboot_no_su">没有可用的 su，重启命令发不出去。请在 Root 管理器里给本应用授权（探测记录：%1$s）</string>
+    <!-- 1=step -->
+    <string name="install_reboot_hard_step_ok">硬件级重启已发出（`%1$s`）</string>
+    <!-- 1=step 2=why -->
+    <string name="install_reboot_hard_step_failed">硬件级重启这一步没成（`%1$s`）：%2$s，退到下一条</string>
+    <!-- 1=last -->
+    <string name="install_reboot_hard_failed">这台设备拒绝了所有硬件级重启方式（最后一次：%1$s）</string>
+    <string name="install_reboot_bad_kind">未知的重启方式：%1$s</string>
+    <string name="install_reboot_hard_sent">已发出完整重启：旧模块留下的挂载视图随之消失，但临时 root 会掉，下次开机需要重新打补丁/授权</string>
+    <!-- 1=lastErr -->
+    <string name="install_reboot_soft_failed">软重启的三种方式都被设备拒绝（最后一次：%1$s）；这次只能走硬件级重启</string>
+    <string name="install_reboot_soft_sent">正在发出软重启（只重启 Android 框架）：kernel 不动、临时 root 保住；但它摘不掉旧模块留在 /system/bin 的挂载视图</string>
+    <!-- 1=step 2=lastErr -->
+    <string name="install_reboot_soft_step_failed">软重启这一步没成（`%1$s`）：%2$s，退到下一条</string>
+    <!-- 1=step -->
+    <string name="install_reboot_soft_step_ok">软重启已发出（`%1$s`）</string>
+    <!-- 1=err 2=suHint -->
+    <string name="install_uninstall_failed">卸载失败: %1$s%2$s</string>
+    <!-- 1=stdout -->
+    <string name="install_uninstall_failed_detail">卸载失败: %1$s</string>
+    <string name="install_uninstall_residual_suffix">"
+
+/data/adb/abox 里的实例与磁盘一律没动。旧模块留在 /system/bin/abox 的那份副本已随清理卸载删除；万一没删掉，一次完整重启会清干净。"</string>
+    <!-- 1=stdout 2=stderr -->
+    <string name="install_version_check_failed_detail">版本校验失败: %1$s%2$s</string>
+    <!-- 1=exitCode 2=stderr -->
+    <string name="install_write_failed_exit">写入失败（退出码 %1$d）: %2$s</string>
+    <!-- 1=dst -->
+    <string name="install_written_but_exec_failed">二进制已写入但执行失败（%1$s）：多半是这台机器的 SELinux 上下文问题</string>
+    <!-- 1=dst -->
+    <string name="install_written_verify">已写入 %1$s，校验版本</string>
+
+    <!-- main.go -->
+    <string name="main_app_description">Abox 容器管理</string>
+
+    <!-- ProfileService：启动方案 -->
+    <!-- 1=err -->
+    <string name="profile_delete_failed">删除失败: %1$s</string>
+    <!-- 1=name -->
+    <string name="profile_missing_profile">找不到方案：%1$s</string>
+    <string name="profile_name_source_required">别名与来源不能为空</string>
+    <string name="profile_not_found">没有该方案</string>
+
+    <!-- runner：提权与 abox 调用的底座文案 -->
+    <!-- 1=err 2=suHint -->
+    <string name="runner_abox_exec_failed">无法执行 abox：%1$s%2$s（检查设置中的二进制路径与 su 授权）</string>
+    <!-- 1=suPath -->
+    <string name="runner_su_hint_config_path">（配置的 su 路径 %1$s 不可用）</string>
+    <!-- 1=probeLog -->
+    <string name="runner_su_hint_probe_log">（探测记录：%1$s）</string>
+    <!-- 1=candidate 2=uid -->
+    <string name="runner_su_probe_not_root">%1$s → 非 root（uid=%2$s）</string>
+
+    <!-- SettingsService：设置校验与探测 -->
+    <!-- 1=err -->
+    <string name="settings_abox_unavailable">abox 不可用：%1$s</string>
+    <string name="settings_bin_not_detected">未在常见位置找到 abox，可用「Abox 安装」一键安装，或手动指定路径</string>
+    <!-- 1=probeLog -->
+    <string name="settings_su_all_unavailable">所有 su 入口都不可用：%1$s（请在 Magisk/APatch/KernelSU 中授权本应用）</string>
+    <string name="settings_su_disabled">未启用 su，abox 将以应用权限直接执行</string>
+    <!-- 1=suPath -->
+    <string name="settings_su_ok">su 可用：%1$s</string>
+    <!-- 1=skipped -->
+    <string name="settings_su_skipped">（已跳过 %1$s）</string>
+
+    <!-- UpdateService：GitHub Releases -->
+    <!-- 1=lastErr -->
+    <string name="update_all_sources_dl_failed">所有源下载失败: %1$s</string>
+    <!-- 1=lastErr -->
+    <string name="update_all_sources_failed">所有源都拉取失败：%1$s</string>
+    <!-- 1=err -->
+    <string name="update_changelog_failed">获取更新日志失败：%1$s</string>
+    <!-- 1=tag -->
+    <string name="update_changelog_not_found">没有找到版本 %1$s 的发布说明</string>
+    <!-- 1=err -->
+    <string name="update_check_failed">检查更新失败：%1$s</string>
+    <!-- 1=err -->
+    <string name="update_download_interrupted">下载中断: %1$s</string>
+    <!-- 1=tag 2=assetName 3=byteCount -->
+    <string name="update_download_start">下载 %1$s（%2$s，%3$d 字节）</string>
+    <!-- 1=dest -->
+    <string name="update_downloaded_to">已下载到 %1$s</string>
+    <string name="update_empty_changelog">（该版本发布说明为空）</string>
+    <string name="update_mkdir_dl_failed">创建下载目录失败</string>
+    <string name="update_no_assets">该版本没有可下载的资产</string>
+    <string name="update_no_app_apk">该版本没有 Aboxapp-&lt;版本号&gt;.apk 资产，无法作为本应用更新下载</string>
+    <!-- 1=err -->
+    <string name="update_parse_failed">解析失败: %1$s</string>
+    <string name="update_proxy_direct">直连</string>
+    <!-- 1=err -->
+    <string name="update_read_failed">读取失败: %1$s</string>
+    <!-- 1=err -->
+    <string name="update_release_fetch_failed">获取发布信息失败：%1$s</string>
+    <!-- 1=tag -->
+    <string name="update_tag_not_found">找不到版本 %1$s</string>
+    <!-- 1=err -->
+    <string name="update_write_proc_abnormal">写入进程结束异常: %1$s</string>
+</resources>

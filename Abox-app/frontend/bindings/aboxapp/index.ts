@@ -6,7 +6,6 @@ import * as CloudService from "./cloudservice.js";
 import * as InstallService from "./installservice.js";
 import * as ProfileService from "./profileservice.js";
 import * as SettingsService from "./settingsservice.js";
-import * as TerminalService from "./terminalservice.js";
 import * as UpdateService from "./updateservice.js";
 export {
     AboxService,
@@ -14,7 +13,6 @@ export {
     InstallService,
     ProfileService,
     SettingsService,
-    TerminalService,
     UpdateService
 };
 
@@ -24,7 +22,5 @@ export type {
     Result,
     Settings,
     StartRequest,
-    TerminalData,
-    TerminalExit,
     UpdateLog
 } from "./models.js";

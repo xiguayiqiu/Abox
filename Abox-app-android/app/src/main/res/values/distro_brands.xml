@@ -1,0 +1,30 @@
+<!-- 由 scripts/gen-distro-icons.sh 从 distroBrand.ts 生成，勿手改 -->
+<resources>
+    <color name="distro_color_almalinux">#0d579f</color>
+    <color name="distro_color_alpine">#0d597f</color>
+    <color name="distro_color_alt">#3b7fc4</color>
+    <color name="distro_color_amazonlinux">#ff9900</color>
+    <color name="distro_color_archlinux">#1793d1</color>
+    <color name="distro_color_busybox">#6b8e23</color>
+    <color name="distro_color_cachyos">#7c3aed</color>
+    <color name="distro_color_centos">#932279</color>
+    <color name="distro_color_debian">#a80030</color>
+    <color name="distro_color_devuan">#b8860b</color>
+    <color name="distro_color_fedora">#512a8a</color>
+    <color name="distro_color_freebsd">#ab2b28</color>
+    <color name="distro_color_gentoo">#7d5199</color>
+    <color name="distro_color_kali">#367bf5</color>
+    <color name="distro_color_mint">#8fd449</color>
+    <color name="distro_color_netbsd">#d4a017</color>
+    <color name="distro_color_nixos">#5277c3</color>
+    <color name="distro_color_openeuler">#0a6ebd</color>
+    <color name="distro_color_opensuse">#73ba25</color>
+    <color name="distro_color_openwrt">#084c6b</color>
+    <color name="distro_color_oracle">#c74634</color>
+    <color name="distro_color_plamo">#7a8288</color>
+    <color name="distro_color_rockylinux">#f0a43e</color>
+    <color name="distro_color_slackware">#476b99</color>
+    <color name="distro_color_ubuntu">#e95420</color>
+    <color name="distro_color_voidlinux">#478bdd</color>
+    <color name="distro_color_fallback">#625B71</color>
+</resources>

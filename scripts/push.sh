@@ -5,12 +5,13 @@
 # 用法：
 #   scripts/push.sh              检测已连接设备并推送匹配的 abox
 #   scripts/push.sh --check      只报告设备 ABI 与本地产物是否匹配
-#   scripts/push.sh --dir DIR    推送到设备的其它目录（默认 /data/adb/abox/bin，重启保留）
+#   scripts/push.sh --dir DIR    推送到设备的其它目录
+#     默认 /data/local/abox/bin —— abox 二进制在设备上的唯一落点（本项目不再提供模块）。
 set -uo pipefail
 
 OUT=dist
 HOSTBIN=bin
-TARGET_DIR=/data/adb/abox/bin
+TARGET_DIR=/data/local/abox/bin
 CHECK_ONLY=0
 
 while [ $# -gt 0 ]; do
@@ -82,6 +83,10 @@ if [ "$WANT" = unknown ]; then
 fi
 
 BIN="${CANDIDATES[$WANT]}"
+# 落点目录不存在就是第一次装：这里 mkdir 是正当的（它不是管理器的模块目录，
+# 凭空建 /data/adb/modules/abox 才会让管理器列表里多出一个假模块）。
+adb shell "su -c 'mkdir -p \"$TARGET_DIR\"'" >/dev/null 2>&1 || true
+
 if [ ! -f "$BIN" ]; then
 	if [ "$CHECK_ONLY" = 1 ]; then
 		echo "本地缺少 $BIN，请执行 make ${TARGETS[$WANT]}"
@@ -149,3 +154,25 @@ if adb shell "su -c '$TARGET_DIR/abox ps'" 2>/dev/null | grep -qE 'running|start
 	echo "      要执行新代码必须 abox stop 后重新启动（abox ps 看别名）"
 fi
 echo "完成：$TARGET_DIR/abox (${LOCAL_MD5:-未校验})"
+
+# root shell 里能直接敲 abox 靠 PATH 软链接。没有模块就没有开机脚本，所以把
+# scripts/abox-path.sh 装到 /data/adb/service.d：三家管理器开机都会以 root 跑那里面的脚本，
+# 而它不是模块，不受 metamodule 的安装拦截。脚本里只挑 /data 上的持久目录建链接
+# （/sbin 是 tmpfs、/debug_ramdisk 会被 SELinux 拒）。
+adb push "$(dirname "$0")/abox-path.sh" /data/local/tmp/abox-path.sh >/dev/null 2>&1 &&
+	adb shell "su -c 'mkdir -p /data/adb/service.d && cp /data/local/tmp/abox-path.sh /data/adb/service.d/abox-path.sh && chmod 755 /data/adb/service.d/abox-path.sh && rm -f /data/local/tmp/abox-path.sh && sh /data/adb/service.d/abox-path.sh'" 2>/dev/null &&
+	echo "开机补链接脚本: /data/adb/service.d/abox-path.sh"
+adb shell "su -c 'command -v abox'" 2>/dev/null | tr -d '\r' | sed 's/^/PATH 命中: /'
+
+# 旧版是 Magisk 模块；留着会和新落点互相冒充「已装」，管理器列表里也多一个空转模块。
+if adb shell "su -c '[ -d /data/adb/modules/abox ]'" >/dev/null 2>&1; then
+	adb shell "su -c 'rm -rf /data/adb/modules/abox'" >/dev/null 2>&1 &&
+		echo "已移除旧模块 /data/adb/modules/abox"
+fi
+# 模块删掉后，/system/bin/abox 是它留下的孤儿 bind mount（APatch 11289 实测：逐个文件
+# mount 上来，直接 rm 报 Device or resource busy；umount 后露出 tmpfs 的 0 字节占位文件）。
+# 它排在 root shell PATH 的最前面，不删就永远敲到旧副本，新落点反而被挡住。
+adb shell "su -c 'if [ -e /system/bin/abox ] && [ ! -d /data/adb/modules/abox ]; then
+	umount /system/bin/abox 2>/dev/null; rm -f /system/bin/abox 2>/dev/null
+	[ -e /system/bin/abox ] && echo \"挂载副本删不掉，重启后自己消失\" || echo \"已卸载 /system/bin/abox\"
+fi'" 2>/dev/null | tr -d '\r'

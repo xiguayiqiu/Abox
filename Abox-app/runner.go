@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,32 +20,20 @@ type Settings struct {
 	SuPath      string `json:"suPath"`      // 空 = 自动探测（su、/system/bin/su 等）
 	ABOXHome    string `json:"aboxHome"`    // 覆盖 ABOX_HOME（空 = abox 默认）
 	Theme       string `json:"theme"`       // system / light / dark
+	Language    string `json:"language"`    // 界面语言偏好：system / zh / en（system = 跟随系统）
+	UiLang      string `json:"uiLang"`      // 前端解析后的实际语言（zh / en）；Go 侧文案按它出，空 = zh
 	DefaultNet  bool   `json:"defaultNet"`  // 新建容器默认共享网络
 	DefaultDNS  string `json:"defaultDns"`  // 新建容器默认 DNS
 	WelcomeDone bool   `json:"welcomeDone"` // 欢迎页已完成
-
-	// 终端设置
-	TerminalPTY     bool   `json:"terminalPty"`     // 用 script 分配 PTY
-	TermFontSize    int    `json:"termFontSize"`    // 字号 px
-	TermFontFamily  string `json:"termFontFamily"`  // 字体族
-	TermTheme       string `json:"termTheme"`       // auto / dark / light
-	TermCursorBlink bool   `json:"termCursorBlink"` // 光标闪烁
-	TermScrollback  int    `json:"termScrollback"`  // 回滚行数
-	TermBell        bool   `json:"termBell"`        // 响铃提示
+	AgreedAt    string `json:"agreedAt"`    // 同意协议的时间（RFC3339）；空 = 未同意，不探测、不执行任何 abox/su
 }
 
 func defaultSettings() Settings {
 	return Settings{
-		UseSu:           true,
-		Theme:           "system",
-		DefaultNet:      true,
-		TerminalPTY:     true,
-		TermFontSize:    13,
-		TermFontFamily:  "monospace",
-		TermTheme:       "auto",
-		TermCursorBlink: true,
-		TermScrollback:  1000,
-		TermBell:        false,
+		UseSu:      true,
+		Theme:      "system",
+		Language:   "system",
+		DefaultNet: true,
 	}
 }
 
@@ -89,27 +76,51 @@ func (s *settingsStore) ensurePath() string {
 
 // 设备上的安装位置。
 //
-// persistentHomeDir 用 /data/adb：Magisk/APatch/KernelSU 都认这个目录，重启保留，
-// root 域可读写可执行。旧版把二进制写到 /data/local/tmp/abox，而 Android 11+
-// 会在开机（以及文件闲置后）清理 /data/local/tmp，表现就是「重启之后 abox 没了」。
-// 旧路径继续留在候选列表里，是为了兼容还装着旧版的设备，不再是写入目标。
+// 本项目不再提供 Magisk/APatch/KernelSU 模块：abox 二进制只有一个落点
+// /data/local/abox/bin/abox，在 /data 上所以随重启保留，root shell 里能直接敲 abox
+// 靠把它软链接进管理器的持久 bin 目录。装完不需要重启。
+// 旧模块目录、它在 /system/bin 留下的 bind mount 副本、/data/adb/abox/bin/abox、/data/local/tmp/abox
+// 一律不再写入，只继续当只读探测候选，免得装着旧版的设备升级后突然报「找不到 abox」。
 const (
-	persistentHomeDir = "/data/adb/abox"
-	persistentBinDir  = "/data/adb/abox/bin"
-	legacyTmpBin      = "/data/local/tmp/abox"
+	spHomeDir          = "/data/adb/abox" // 状态目录（ABOX_HOME），只读探测，安装流程绝不删它
+	aboxBinDir         = "/data/local/abox/bin"
+	aboxBin            = "/data/local/abox/bin/abox"
+	stageBin           = "/data/local/tmp/abox.new" // 换二进制先写这里再 rename，见 Install
+	legacyModuleDir    = "/data/adb/modules/abox"
+	legacyModuleBin    = "/data/adb/modules/abox/system/bin/abox"
+	legacyModuleBinAlt = "/data/adb/modules/abox/bin/abox"
+	legacySystemBin    = "/system/bin/abox" // 旧模块 bind mount 上来的副本：模块目录没了就该摘掉它，否则它挡在新落点前面
+	legacyPersistBin   = "/data/adb/abox/bin/abox"
+	legacyTmpBin       = "/data/local/tmp/abox"
+	// 开机重补 PATH 链接的脚本位置。/data/adb/service.d 里的脚本 Magisk/APatch/KernelSU
+	// 都会开机以 root 跑，它是原来模块 service.sh 的替身，而且不是模块，
+	// 不受管理器 metamodule 的安装拦截。内容以仓库 scripts/abox-path.sh 为准。
+	serviceDDir = "/data/adb/service.d"
+	bootScript  = "/data/adb/service.d/abox-path.sh"
 )
 
-// pathLinkDirs 是 root shell 的 PATH 里可能可写的目录，快速安装后把 abox 软链接进去，
-// 让 `su -c abox` 立刻可用（开机后由模块的 service.sh 重新补）。
-var pathLinkDirs = []string{"/sbin", "/debug_ramdisk"}
+// pathLinkDirs 是 root shell 的 PATH 里可写且**重启后仍在**的目录，装完二进制把软链接补进去。
+// 只留 /data 上的两个：/sbin 在很多 ROM 上是 tmpfs（或根本不存在），
+// /debug_ramdisk 虽然存在但 root 建链接会被 SELinux 拒——写进去也是白写。
+var pathLinkDirs = []string{"/data/adb/ap/bin", "/data/adb/ksu/bin"}
 
+// abox 二进制候选，按「谁更新鲜」排序：
+// aboxBin 由 App 写入唯一落点，始终跟 App 内置版本一致；后面全是历史落点，
+// 只可能是旧版模块或旧版 App 留下的，可能落后于 App。
 var aboxCandidates = []string{
-	"/system/bin/abox",
-	persistentBinDir + "/abox",
+	aboxBin,
+	legacyModuleBin,
+	legacyModuleBinAlt,
+	legacySystemBin,
+	legacyPersistBin,
 	legacyTmpBin,
 	legacyTmpBin + "/bin/abox",
 	"/data/abox/abox",
 }
+
+// legacyAboxPaths 是 aboxBin 之外那些「本 App 曾经装过」的位置：探测候选去掉唯一落点就是它，
+// 清理 PATH 软链接时也只认这些目标（别的程序建的链接不抢）。
+var legacyAboxPaths = append([]string(nil), aboxCandidates[1:]...)
 
 // suCandidates 依次尝试；不同 Root 方案给普通应用的 su 入口不一样
 // （Magisk/KernelSU 走 PATH 里的 su，APatch 常见 /data/adb/ap/bin/su，
@@ -136,18 +147,6 @@ func (s *settingsStore) load() Settings {
 					def := defaultSettings()
 					if st.Theme == "" {
 						st.Theme = def.Theme
-					}
-					if st.TermFontSize <= 0 {
-						st.TermFontSize = def.TermFontSize
-					}
-					if st.TermFontFamily == "" {
-						st.TermFontFamily = def.TermFontFamily
-					}
-					if st.TermTheme == "" {
-						st.TermTheme = def.TermTheme
-					}
-					if st.TermScrollback <= 0 {
-						st.TermScrollback = def.TermScrollback
 					}
 					s.cur = st
 				}
@@ -230,7 +229,7 @@ func (r *runner) su(st Settings) (string, string) {
 		if err != nil {
 			logs = append(logs, c+" → "+err.Error())
 		} else {
-			logs = append(logs, c+" → 非 root（uid="+firstLine(string(out))+"）")
+			logs = append(logs, r.T("runner.su_probe_not_root", c, firstLine(string(out))))
 		}
 	}
 	r.suLog = strings.Join(logs, "; ")
@@ -259,21 +258,17 @@ func (r *runner) env(st Settings) []string {
 	return env
 }
 
-// e2fsBinDir 是 App 自带 e2fsprogs 二进制在设备上的安装目录。
-// 新版 abox 已经把工具 embed 进本体（internal/e2fs），PATH 只是兜底；
-// 这里继续前置，是为了设备上还装着旧版 abox 的情况。
-const e2fsBinDir = persistentBinDir
-
-// withE2fsPath 给一段 shell 命令前置 PATH，使其能找到自带 e2fsprogs。
-// 旧版写到 /data/local/tmp/abox/bin（重启会被清掉），排在后面仅作兼容。
-func withE2fsPath(shellCmd string) string {
-	return "export PATH=" + e2fsBinDir + ":" + legacyTmpBin + "/bin:$PATH; " + shellCmd
+// withAboxPath 给一段 shell 命令前置 PATH，让 root shell / 终端里直接敲 `abox` 就能用。
+// 唯一落点排最前，后面是历史位置（旧机器上升级后仍能命中）。
+// （磁盘工具不需要单独装：新版 abox 把 e2fsprogs embed 进了本体，见 internal/e2fs。）
+func withAboxPath(shellCmd string) string {
+	return "export PATH=" + aboxBinDir + ":" + spHomeDir + "/bin:" + legacyTmpBin + "/bin:$PATH; " + shellCmd
 }
 
 // shellCommand 依据设置构造执行一段 shell 的命令（su -c 或 sh -c）。
-// 统一前置 e2fsprogs 的 PATH，su 重置环境也不受影响。
+// 统一前置 abox 的 PATH，su 重置环境也不受影响。
 func (r *runner) shellCommand(st Settings, shellCmd string) (string, []string) {
-	shellCmd = withE2fsPath(shellCmd)
+	shellCmd = withAboxPath(shellCmd)
 	if st.UseSu {
 		su, _ := r.su(st)
 		if su == "" {
@@ -296,7 +291,6 @@ func aboxLine(bin string, args []string) string {
 // shellLine 返回裸 abox 调用的 shell 片段（后接子命令用）。
 func (r *runner) shellLine(bin string) string { return shellQuote(bin) }
 
-// runShell 以配置的执行上下文（su 或直接 sh）运行一段 shell 命令。
 func (r *runner) runShell(shellCmd string, timeout time.Duration) (string, string, int, error) {
 	st := r.settings.load()
 	name, cmdArgs := r.shellCommand(st, shellCmd)
@@ -370,41 +364,73 @@ func asExitError(err error, target **exec.ExitError) bool {
 }
 
 // resolveBin 当前要调用的 abox 路径：设置 > 30s 缓存 > 候选探测 > 裸 abox（PATH）。
+//
+// 候选一次 su 调用问完：逐个起 su 探测的话，没装 abox 的设备上要连打 6 次，
+// 每次都可能在 Root 管理器里弹一次授权，界面就卡在「正在检查设备状态」。
+// 返回空串表示这台设备上跑不起来任何 abox。
 func (r *runner) resolveBin(st Settings) string {
-	if st.AboxPath != "" {
-		// 设置里的路径也要探一次：旧版把二进制装在 /data/local/tmp，
-		// 重启后被系统清掉，抱着死路径不放会一直报「找不到 abox」。
-		if r.probeBin(st, st.AboxPath) {
-			return st.AboxPath
-		}
-		st.AboxPath = ""
-	}
 	r.binMu.Lock()
 	defer r.binMu.Unlock()
 	if r.binCache != "" && time.Since(r.binAt) < 30*time.Second {
 		return r.binCache
 	}
-	for _, cand := range aboxCandidates {
-		if r.probeBin(st, cand) {
-			r.binCache, r.binAt = cand, time.Now()
+
+	candidates := aboxCandidates
+	if st.AboxPath != "" {
+		// 设置里的路径也要探一次：旧版把二进制装在 /data/local/tmp，重启后被系统清掉，
+		// 抱着死路径不放会一直报「找不到 abox」。放在最前面，尊重用户的手动选择。
+		candidates = append([]string{st.AboxPath}, aboxCandidates...)
+	}
+	if found := r.probeBins(candidates); found != "" {
+		r.binCache, r.binAt = found, time.Now()
+		if found != st.AboxPath {
 			// 持久化探测结果，后续启动/调用直接命中，避免重复 su 探测触发系统弹窗
-			st.AboxPath = cand
+			st.AboxPath = found
 			_ = r.settings.save(st)
-			return cand
 		}
+		return found
+	}
+	// 裸 PATH 兜底：su 的 PATH 里可能已经有管理器补的软链接
+	if found := r.probeBins([]string{"abox"}); found != "" {
+		r.binCache, r.binAt = found, time.Now()
+		return found
 	}
 	return "abox"
 }
 
-// probeBin 用 `abox version` 判断这个路径在当前设备上真能跑。
-func (r *runner) probeBin(st Settings, cand string) bool {
-	name, cmdArgs := r.shellCommand(st, aboxLine(cand, []string{"version"}))
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	cmd := exec.CommandContext(ctx, name, cmdArgs...)
-	cmd.Env = r.env(st)
-	err := cmd.Run()
-	cancel()
-	return err == nil
+// probeBins 用一条 shell 依次试候选（每个都真的跑一次 version），返回第一个能用的。
+func (r *runner) probeBins(candidates []string) string {
+	quoted := ""
+	for _, c := range candidates {
+		quoted += shellQuote(c) + " "
+	}
+	// 解包丢了执行位的情况很常见（zip 里 0755、落地 0644）：补一次再判，
+	// 否则「文件在、App 却说找不到 abox」。
+	script := `for p in ` + quoted + `; do
+  [ -f "$p" ] && [ ! -x "$p" ] && chmod 0755 "$p" 2>/dev/null
+  [ -x "$p" ] || continue
+  "$p" version >/dev/null 2>&1 && { echo "$p"; exit 0; }
+done
+exit 1`
+	stdout, _, code, err := r.runShell(script, 30*time.Second)
+	if err != nil || code != 0 {
+		return ""
+	}
+	line := firstLine(stdout)
+	// 只认路径形状的输出，别把 version 文本或告警当成路径返回。
+	if line == "abox" || strings.HasPrefix(line, "/") {
+		return line
+	}
+	return ""
+}
+
+// aboxSupportsUnpack 用 `abox rootfs --help` 探测 rootfs 子命令是否存在。
+// 旧二进制没有该命令，--help 会走到 unknown command 而非 0 退出。
+func (r *runner) aboxSupportsUnpack(bin string) bool {
+	st := r.settings.load()
+	name, cmdArgs := r.shellCommand(st, aboxLine(bin, []string{"rootfs", "--help"}))
+	_, _, code, err := r.execCmd(name, cmdArgs, 15*time.Second)
+	return err == nil && code == 0
 }
 
 // detect 返回实际可用的 abox 路径；找不到返回空串。
@@ -414,14 +440,8 @@ func (r *runner) detect() string {
 		return st.AboxPath
 	}
 	bin := r.resolveBin(st)
-	if bin == "abox" {
-		// 裸 PATH 兜底：验证一次能否跑通
-		name, cmdArgs := r.shellCommand(st, aboxLine("abox", []string{"version"}))
-		cmd := exec.Command(name, cmdArgs...)
-		cmd.Env = r.env(st)
-		if err := cmd.Run(); err != nil {
-			return ""
-		}
+	if bin == "abox" && r.probeBins([]string{"abox"}) == "" {
+		return ""
 	}
 	return bin
 }
@@ -474,12 +494,12 @@ func (r *runner) suErrHint(st Settings) string {
 	}
 	_, log := r.su(st)
 	if st.SuPath != "" {
-		return "（配置的 su 路径 " + st.SuPath + " 不可用）"
+		return r.T("runner.su_hint_config_path", st.SuPath)
 	}
 	if log == "" {
 		return ""
 	}
-	return "（探测记录：" + log + "）"
+	return r.T("runner.su_hint_probe_log", log)
 }
 
 // runJSON 执行带 -j 的 abox 命令，解析 stdout 为 any。
@@ -487,7 +507,7 @@ func (r *runner) runJSON(timeout time.Duration, args ...string) Result {
 	stdout, stderr, code, err := r.run(timeout, args...)
 	st := r.settings.load()
 	if err != nil {
-		return errResult(fmt.Sprintf("无法执行 abox：%v%s（检查设置中的二进制路径与 su 授权）", err, r.suErrHint(st)))
+		return errResult(r.T("runner.abox_exec_failed", err, r.suErrHint(st)))
 	}
 	trimmed := strings.TrimSpace(stdout)
 	if trimmed == "" {

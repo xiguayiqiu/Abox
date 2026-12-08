@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Strings for the "About" page (AboutActivity), English. Keys match values-zh/strings_about.xml.
+     App name, tagline and the reopen-welcome button reuse existing keys. -->
+<resources>
+    <string name="about_title">About</string>
+    <string name="about_author_by">Author: %1$s</string>
+
+    <string name="about_version_title">Version</string>
+    <string name="about_version_name">App version</string>
+    <string name="about_version_code">Version code</string>
+
+    <string name="about_license_title">License and source</string>
+    <string name="about_license_body">This app is free software: you can redistribute it and/or modify it under GNU GPL v3. It is provided as is, without any warranty.</string>
+    <string name="about_repo">Source repository</string>
+
+    <string name="about_consent_title">Agreement</string>
+    <string name="about_agreed_at">Agreed at: %1$s</string>
+    <string name="about_agreed_none">No agreement timestamp recorded</string>
+
+    <!-- 原文不翻译：作者署名与域名路径都是要照着核对的标识符 -->
+    <string name="about_repo_value" translatable="false">github.com/xiguayiqiu/Abox</string>
+    <string name="about_author_value" translatable="false">弈秋啊</string>
+</resources>

@@ -12,7 +12,6 @@ import (
 	"abox/internal/daemon"
 	"abox/internal/img"
 	"abox/internal/inst"
-	"abox/internal/loopdev"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/sys/unix"
@@ -22,7 +21,6 @@ import (
 func newStartCmd() *cobra.Command {
 	var (
 		name      string
-		image     string
 		rootfsDir string
 		netRaw    string
 		shares    []string
@@ -31,35 +29,33 @@ func newStartCmd() *cobra.Command {
 		waitFor   time.Duration
 	)
 	cmd := &cobra.Command{
-		Use:   "start <rootfs.ext4 或 rootfs 目录> -n <别名>",
+		Use:   "start <rootfs 目录> -n <别名>",
 		Short: "启动一个发行版实例",
-		Long: `挂载 Ext4 磁盘（或直接用一个 rootfs 目录）、准备好容器文件系统并常驻，之后随时可以用 exec / enter / shell 进去。
+		Long: `用一个 rootfs 目录准备好容器文件系统并常驻，之后随时可以用 exec / enter / shell 进去。
 
-两种来源等价，只差在“发行版住在哪里”：
-  -i / 位置参数给 .ext4  ->  loop 挂载后 chroot，需要 root 与 loop 设备
-  -r  或位置参数给目录    ->  直接 chroot 那个目录，不占 loop、不需要 e2fsprogs
+来源只有一个：解包好的 rootfs 目录（-r 或直接位置参数），直接 chroot 那个目录，
+不占 loop、不需要 e2fsprogs。还没有目录就先解压一个：abox rootfs <压缩包> <目录>。
 
-需要 root：挂载、unshare 命名空间、下发 NAT 都要特权。
+需要 root：unshare 命名空间、下发 NAT 都要特权。
 Android 上先 su，PC 上用 sudo。`,
 		Args: cobra.RangeArgs(0, 2),
-		Example: `  abox start /data/adb/abox/ubuntu.ext4 -n ubuntu
-  abox start -r /data/adb/abox/alpine-rootfs -n alpine      # 直接用解包好的目录
+		Example: `  abox rootfs alpine.tar.gz /data/adb/abox/alpine-rootfs   # 先解一个 rootfs 目录
+  abox start -r /data/adb/abox/alpine-rootfs -n alpine
   abox start /data/adb/abox/alpine-rootfs -n alpine -net    # 位置参数是目录也一样
-  abox start /data/adb/abox/alpine.ext4 -n alpine -net         # 共享 Android 网络
-  abox start /data/adb/abox/alpine.ext4 -n alpine -s /sdcard -s /data/x:/mnt/x
-  abox start /data/adb/abox/alpine.ext4 -n alpine bash           # 指定交互 shell`,
+  abox start -r /data/adb/abox/alpine-rootfs -n alpine -s /sdcard -s /data/x:/mnt/x
+  abox start -r /data/adb/abox/alpine-rootfs -n alpine bash # 指定交互 shell`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			mode, err := netSpec(netRaw, cmd.Flags().Changed("net"))
 			if err != nil {
 				return err
 			}
 			if name == "" {
-				return errors.New("必须用 -n 指定运行别名，例如 abox start ubuntu.ext4 -n ubuntu")
+				return errors.New("必须用 -n 指定运行别名，例如 abox start -r <rootfs 目录> -n alpine")
 			}
 			if err := inst.ValidateName(name); err != nil {
 				return err
 			}
-			source, kind, consumed, err := sourceSpec(image, rootfsDir, args, name)
+			source, consumed, err := sourceSpec(rootfsDir, args, name)
 			if err != nil {
 				return err
 			}
@@ -71,11 +67,10 @@ Android 上先 su，PC 上用 sudo。`,
 			if err != nil {
 				return err
 			}
-			return startInstance(name, source, kind, mode, shares, shellArg, normalized, waitFor)
+			return startInstance(name, source, mode, shares, shellArg, normalized, waitFor)
 		},
 	}
 	cmd.Flags().StringVarP(&name, "name", "n", "", "运行别名（唯一标识，之后所有命令靠它找到实例）")
-	cmd.Flags().StringVarP(&image, "image", "i", "", "Ext4 磁盘路径（也可作为第 1 个位置参数）")
 	cmd.Flags().StringVarP(&rootfsDir, "rootfs", "r", "", "rootfs 目录路径，直接用它启动（也可作为位置参数）")
 	cmd.Flags().StringVar(&shell, "shell", "", "容器内交互 shell，如 bash / zsh / /bin/bash")
 	cmd.Flags().StringVar(&netRaw, "net", "",
@@ -86,7 +81,6 @@ Android 上先 su，PC 上用 sudo。`,
 	cmd.Flags().StringSliceVar(&dns, "dns", nil,
 		"容器用的上游 DNS，逗号分隔或重复传；默认按 114.114.114.114 / 223.5.5.5 / 网关 / 公共 DNS 顺序发现")
 	cmd.Flags().DurationVar(&waitFor, "wait", 75*time.Second, "等待实例就绪的上限")
-	_ = cmd.MarkFlagFilename("image", "ext4", "img")
 	_ = cmd.MarkFlagDirname("rootfs")
 	return cmd
 }
@@ -99,52 +93,39 @@ func orPlaceholder(alias string) string {
 	return alias
 }
 
-// sourceSpec 定出发行版来源与类型：--image / --rootfs / 位置参数三种写法归一。
+// sourceSpec 定出 rootfs 目录来源：--rootfs / 位置参数两种写法归一。
 // consumed 告诉调用方位置参数里被来源吃掉几个，剩下的第 1 个才是容器 shell。
-func sourceSpec(image, rootfsDir string, args []string, alias string) (source, kind string, consumed int, err error) {
-	given := image
-	kind = inst.SrcImage
-	switch {
-	case image != "" && rootfsDir != "":
-		return "", "", 0, errors.New("-i（ext4 磁盘）和 -r（rootfs 目录）只能选一个")
-	case rootfsDir != "":
-		given, kind = rootfsDir, inst.SrcDir
-	case image != "":
-		given = image
-	default:
+// ext4 磁盘模式已移除：非目录来源直接拒绝并指向 abox rootfs 解压。
+func sourceSpec(rootfsDir string, args []string, alias string) (source string, consumed int, err error) {
+	given := rootfsDir
+	if given == "" {
 		if len(args) == 0 {
-			return "", "", 0, errors.New("需要指定 Ext4 磁盘或 rootfs 目录（位置参数、-i 或 -r）")
+			return "", 0, errors.New("需要指定 rootfs 目录（位置参数或 -r）；还没有就先 abox rootfs <压缩包> <目录> 解压")
 		}
 		if hint := misuseHint(args[0], alias); hint != "" {
-			return "", "", 0, errors.New(hint)
+			return "", 0, errors.New(hint)
 		}
 		given, consumed = args[0], 1
 	}
 	abs, err := filepath.Abs(given)
 	if err != nil {
-		return "", "", 0, err
+		return "", 0, err
 	}
 	st, serr := os.Stat(abs)
 	if serr != nil {
-		// `abox start -n alpine enter` 会把 enter 当成来源，报「磁盘不可用」
+		// `abox start -n alpine enter` 会把 enter 当成来源，报「目录不可用」
 		// 完全看不出用户其实想进实例，所以这里先认一下操作名。
 		if hint := misuseHint(given, alias); hint != "" {
-			return "", "", 0, errors.New(hint)
+			return "", 0, errors.New(hint)
 		}
-		label := "磁盘"
-		if kind == inst.SrcDir {
-			label = "rootfs 目录"
-		}
-		return "", "", 0, fmt.Errorf("%s不可用: %v\n  来源是 ext4 磁盘或解包好的 rootfs 目录；"+
-			"已经启动过的实例用 abox -n %s enter 进入", label, serr, orPlaceholder(alias))
+		return "", 0, fmt.Errorf("rootfs 目录不可用: %v\n  来源是解包好的 rootfs 目录；"+
+			"已经启动过的实例用 abox -n %s enter 进入", serr, orPlaceholder(alias))
 	}
-	switch {
-	case st.IsDir():
-		kind = inst.SrcDir
-	case rootfsDir != "":
-		return "", "", 0, fmt.Errorf("%s 不是目录：-r 只接受解包好的 rootfs 目录，磁盘镜像用 -i 或直接写位置参数", abs)
+	if !st.IsDir() {
+		return "", 0, fmt.Errorf("%s 不是目录：ext4 磁盘模式已移除，"+
+			"请用 abox rootfs <压缩包> <目录> 解压出 rootfs 目录再启动", abs)
 	}
-	return abs, kind, consumed, nil
+	return abs, consumed, nil
 }
 
 // normalizeDNS 校验 --dns 的取值，把非法地址直接拒掉而不是默默忽略。
@@ -163,16 +144,16 @@ func normalizeDNS(in []string) ([]string, error) {
 	return out, nil
 }
 
-func startInstance(name, source, kind, mode string, shares []string, shell string, dns []string, waitFor time.Duration) error {
+func startInstance(name, source, mode string, shares []string, shell string, dns []string, waitFor time.Duration) error {
 	if err := requireRoot(); err != nil {
 		return err
 	}
-	if err := checkSource(source, kind); err != nil {
+	if err := checkSource(source); err != nil {
 		return err
 	}
 	if owner, _ := sourceOwner(source); owner != "" && owner != name {
-		return fmt.Errorf("%s 已被实例 %q 使用（同一个来源不能被两个实例同时挂进去）；"+
-			"先 abox stop -n %s，或复制一份", sourceLabel(kind), owner, owner)
+		return fmt.Errorf("%s 已被实例 %q 使用（同一个 rootfs 目录不能被两个实例同时挂进去）；"+
+			"先 abox stop -n %s，或复制一份", sourceLabel(), owner, owner)
 	}
 	if inst.Busy(name) {
 		return fmt.Errorf("别名 %q 已有实例在运行；先 abox stop -n %s", name, name)
@@ -192,16 +173,11 @@ func startInstance(name, source, kind, mode string, shares []string, shell strin
 				fmt.Fprintf(os.Stderr, "abox: 别名 %s 记录为 %s 但进程已不在，先回收残留资源\n",
 					name, old.State)
 			} else {
-				fmt.Fprintf(os.Stderr, "abox: 别名 %s 已停止但还留着挂载或 loop 绑定，先回收\n", name)
+				fmt.Fprintf(os.Stderr, "abox: 别名 %s 已停止但还留着挂载残留，先回收\n", name)
 			}
 			if err := daemon.Cleanup(old); err != nil {
 				return fmt.Errorf("回收残留状态失败：%w", err)
 			}
-		}
-	}
-	if kind == inst.SrcImage {
-		if err := preflightLoop(source); err != nil {
-			return err
 		}
 	}
 	parsed := make([]inst.Share, 0, len(shares))
@@ -218,22 +194,16 @@ func startInstance(name, source, kind, mode string, shares []string, shell strin
 	if err := inst.EnsureHome(); err != nil {
 		return err
 	}
-	// 镜像模式挂到实例目录下的 rootfs/；目录模式直接原地 chroot，不新建挂载点。
+	// 目录模式原地 chroot，不新建挂载点。
 	mount := source
-	if kind == inst.SrcImage {
-		mount = inst.RootfsDir(name)
-		if err := os.MkdirAll(mount, 0o755); err != nil {
-			return err
-		}
-	}
 	m := &inst.Meta{
-		Name: name, Image: source, Source: kind, Shell: shell, Net: mode, Shares: parsed, DNS: dns,
+		Name: name, Image: source, Source: inst.SrcDir, Shell: shell, Net: mode, Shares: parsed, DNS: dns,
 		Mount: mount, State: inst.StateStarting, CreatedAt: time.Now(), Home: inst.Home(),
 	}
 	if err := m.Save(); err != nil {
 		return err
 	}
-	fmt.Printf("启动实例 %s（%s %s，网络 %s）\n", name, sourceLabel(kind), source, netLabel(mode))
+	fmt.Printf("启动实例 %s（%s %s，网络 %s）\n", name, sourceLabel(), source, netLabel(mode))
 	if len(dns) > 0 && mode == inst.NetShared {
 		fmt.Printf("  上游 DNS   %s\n", strings.Join(dns, ", "))
 	}
@@ -249,71 +219,30 @@ func startInstance(name, source, kind, mode string, shares []string, shell strin
 	return nil
 }
 
-// loopProbe 是对 loopdev.Probe 的间接引用，单元测试里可以替换成假结论。
-var loopProbe = loopdev.Probe
-
-// preflightLoop 在真正动手挂载之前先分析本机的 loop 设备。
+// checkSource 做目录来源的启动前检查。
 //
-// 原厂 Android 上 loop 常被 APEX 全部占满，与其让守护进程把 128 个节点试完再回一句
-// 「device or resource busy」，不如当场说清楚：没有可用 loop 就走 rootfs 目录模式。
-func preflightLoop(image string) error {
-	st := loopProbe(image)
-	if !st.Usable() {
-		return st.Unavailable()
-	}
-	if st.Free == 0 && st.Total > 0 {
-		what := "启动时会用 LOOP_CTL_ADD 申请新设备"
-		if st.Zombies > 0 {
-			what = fmt.Sprintf("启动时会先回收 %d 个绑着已消失文件的设备，再用 LOOP_CTL_ADD 申请新设备", st.Zombies)
-		}
-		hint(fmt.Sprintf("%d 个 loop 设备当前全部被占用，%s", st.Total, what))
-	}
-	return nil
-}
-
-// checkSource 按来源类型做启动前检查。
-//
-// 目录模式跳过 ext4/loop 相关的一切：这条路线的价值恰恰在于
+// 目录模式不碰 loop 与 ext4：这条路线的价值恰恰在于
 // loop 设备被 APEX 占满、或内核没有 ext4 的机器也能跑发行版。
-func checkSource(source, kind string) error {
-	if kind == inst.SrcDir {
-		if !img.DirLooksPopulated(source) {
-			return fmt.Errorf("%s 里不像装了发行版（找不到 /bin/sh、/etc/os-release、/usr/bin）；"+
-				"先把 rootfs 解包进去，例如 tar -xpf rootfs.tar.gz -C %s", source, source)
-		}
-		if fs := fsName(source); fs == "fuse" || fs == "sdcardfs" {
-			return fmt.Errorf("%s 在 %s 上：这类文件系统不支持 chroot 需要的权限与设备节点，"+
-				"请把 rootfs 放到 /data 之类的真实存储上（sdcard 目录可以用 -s 共享进容器）", source, fs)
-		}
-		return nil
+func checkSource(source string) error {
+	if !img.DirLooksPopulated(source) {
+		return fmt.Errorf("%s 里不像装了发行版（找不到 /bin/sh、/etc/os-release、/usr/bin）；"+
+			"先解压进去：abox rootfs <压缩包> %s", source, source)
 	}
-	if !img.HasFS(source) {
-		return fmt.Errorf("%s 里没有文件系统：先 abox img mkfs %s，再 abox img rootfs", source, source)
-	}
-	if !img.LooksPopulated(source) {
-		return fmt.Errorf("%s 是块空盘：先 abox img rootfs <rootfs目录或压缩包> %s -o .", source, source)
+	if fs := fsName(source); fs == "fuse" || fs == "sdcardfs" {
+		return fmt.Errorf("%s 在 %s 上：这类文件系统不支持 chroot 需要的权限与设备节点，"+
+			"请把 rootfs 放到 /data 之类的真实存储上（sdcard 目录可以用 -s 共享进容器）", source, fs)
 	}
 	return nil
 }
 
-func sourceLabel(kind string) string {
-	if kind == inst.SrcDir {
-		return "rootfs 目录"
-	}
-	return "磁盘"
+func sourceLabel() string {
+	return "rootfs 目录"
 }
 
 // printStarted 打印启动结果与三条最常用命令。
 func printStarted(m *inst.Meta) {
 	fmt.Printf("实例 %s 已就绪\n", m.Name)
-	if m.FromDir() {
-		fmt.Printf("  rootfs    %s（目录模式，改动直接落在这个目录里）\n", m.Image)
-	} else {
-		fmt.Printf("  挂载点    %s\n", m.Mount)
-	}
-	if m.LoopDev != "" {
-		fmt.Printf("  块设备    %s\n", m.LoopDev)
-	}
+	fmt.Printf("  rootfs    %s（目录模式，改动直接落在这个目录里）\n", m.Image)
 	if m.Net == inst.NetShared {
 		fmt.Printf("  DNS       共享 Android 网络栈；容器里没有可用 nameserver 时补 /etc/resolv.conf\n")
 	}

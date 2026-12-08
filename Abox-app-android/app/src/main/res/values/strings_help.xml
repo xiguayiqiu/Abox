@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 帮助页（HelpActivity）文案（英文）。键与 values-zh/strings_help.xml 一一对应。
+     help_itemN_cmd 只在这里出现：命令行原文不属于翻译范围，中文文件里重复一份只会漂移。 -->
+<resources>
+    <string name="help_title">Troubleshooting</string>
+    <string name="help_intro">Real problems hit on this kind of device, listed as symptom → cause → what to do, together with the limitations we accepted on purpose. When in doubt, run the check first.</string>
+
+    <string name="help_item1_q">abox is not found in other terminals</string>
+    <string name="help_item1_a">Wrappers such as Termux\'s tsu and MT Terminal replace PATH with their own set, so the bin directory the manager appends to the root PATH is gone — /data/adb/ap/bin on APatch, /data/adb/ksu/bin on KernelSU. A non-root process cannot execute the binary at all, and an absolute path fails the same way. Use su instead of tsu, add that directory back to PATH, or type the full path. The check on the status page lists the path this device actually resolves and each terminal\'s grant.</string>
+
+    <string name="help_item2_q">The app suddenly has no root and everything reports not found</string>
+    <string name="help_item2_a">All three managers record grants per package (the kernel side matches the uid): uninstalling drops that entry and a reinstall gets a new uid, which means no grant. Allow Abox again in the manager — Superuser in APatch and KernelSU, Superusers in Magisk — then press Re-check on the status page.</string>
+
+    <string name="help_item3_q">Instances and rootfs disappeared, or the state directory was wrong</string>
+    <string name="help_item3_a">Sources are unpacked rootfs directories now: the disk mode (ext4 plus loop) was removed as a whole, so "no free loop device" and ENOTBLK cannot happen any more. Two things to check instead. The state directory has to live on real storage — tmpfs loses it on reboot, /data/local/tmp gets cleaned by Android 11+ at boot, and /sdcard (fuse) is rejected outright; the default is already /data/adb/abox. And the app still needs its root grant, which a reinstall drops. Old commands with "start -i" or "abox img" fail with a clear error; unpack with "abox rootfs" and pass the directory via -r.</string>
+
+    <string name="help_item4_q">The container cannot reach the network</string>
+    <string name="help_item4_a">There are only two network modes now: --net shares the Android network stack (recommended, it works), and leaving it out gives the container loopback only. The isolated mode (--net mode=nwic) with its netns, veth, NAT and DNS relay was removed — on some stock ROMs oplus-netd drops forwarded TCP/UDP from the container with eBPF, port 53 included, so that chain has no fix on those devices and we took the half-working mode out instead of leaving it in. Scripts still passing mode=nwic get an explicit error, never a silent downgrade.</string>
+
+    <string name="help_item5_q">Other host processes are visible inside the container</string>
+    <string name="help_item5_a">This is an accepted limitation: there is no PID namespace isolation, because after unshare(CLONE_NEWPID) the process sits in a not-yet-activated PID namespace and the Go runtime fails with EINVAL when it creates threads, and /proc/1 stays Android init. Inside the container you are root and there is no uid mapping — do not run anything untrusted in there.</string>
+
+    <string name="help_item6_q">Behaviour is still the old one after updating the abox binary</string>
+    <string name="help_item6_a">The long-running __daemon / __holder processes are still the old binary; installing a new one does not replace them. Stop the instance and start it again.</string>
+
+    <string name="help_item7_q">A terminal setting did not take effect</string>
+    <string name="help_item7_a">Each one has its own timing: font size, font family and cursor blink apply when you switch back to the terminal; the theme rebuilds that page, which reconnects the session; scrollback lines and cursor style need a reconnect — and a program inside the session can override the cursor style.</string>
+
+    <string name="help_item8_q">Checking for updates fails and it is unclear why</string>
+    <string name="help_item8_a">The sources now share one 15-second budget and each one\'s outcome is listed. HTTP 403 means that mirror refuses to proxy api.github.com (ghfast.top does exactly that) — it is not a dead network; timeout is. When a direct GitHub connection is unreliable, gh-proxy.com and gh-proxy.org carry it.</string>
+
+    <string name="help_item9_q">Setting changes are lost after a restart</string>
+    <string name="help_item9_a">If it says the settings could not be written to disk, this change only lives in memory and the next start reads what is on disk. An unreadable settings.json falls back to defaults, and a settings.json.bak is kept before overwriting — copy it back by hand if you need the old values.</string>
+
+    <string name="help_item10_q">Check the device first</string>
+    <string name="help_item10_a">The status page\'s deep check runs namespaces, state directory and network capability once. From the command line, abox doctor prints OK/WARN/FAIL per item with a next step for each.</string>
+
+    <string name="help_item11_q">Instance will not start with a readiness error such as "waiting for the container failed: EOF"</string>
+    <string name="help_item11_a">"EOF / not ready" says only one thing: the holder inside the container exited before reporting readiness, and the real reason is only in the holder log. Work through this order:\n1) Read the log: tail -30 /data/adb/abox/instances/&lt;alias&gt;/holder.log\n2) Run the toolbar check (abox doctor): namespaces, state directory, DNS upstream.\n3) Match the reason in the log:\n\u00a0\u00a0&#183; On systemd distributions (Debian/Ubuntu) /etc/resolv.conf is a dangling systemd-resolved symlink \u2014 /run in the container is a fresh tmpfs and no resolved runs \u2014 older abox exited while patching DNS. Update the binary, or replace the dangling link with a regular file first.\n\u00a0\u00a0&#183; To confirm DNS is the culprit: start once without --net; if it comes up, the container itself is fine.\n\u00a0\u00a0&#183; Unreachable upstream or a carrier DNS interfering: pass --dns 223.5.5.5 or set ABOX_DNS.\n\u00a0\u00a0&#183; A stale instance with the same name: abox stop -n &lt;alias&gt; --force, then start again; after a power loss use stop all.\n\u00a0\u00a0&#183; The kernel refusing all namespaces at once: abox degrades on purpose and prints which isolation was lost \u2014 that is not a failure.\n4) Still stuck? Keep the last 30 lines of holder.log and the output of abox status -n &lt;alias&gt; -j; that is enough to pin it down.</string>
+
+    <!-- 命令行原文 -->
+    <string name="help_item1_cmd" translatable="false">su\nexport PATH=$PATH:/data/adb/ap/bin:/data/adb/ksu/bin</string>
+    <string name="help_item10_cmd" translatable="false">abox check\nabox doctor</string>
+
+    <!-- 命令行原文只放这一份：命令不是翻译对象，zh 缺键就回退到这里 -->
+    <string name="help_item11_cmd" translatable="false">tail -30 /data/adb/abox/instances/&lt;alias&gt;/holder.log\nls -l /data/local/Abox/Rootfs/&lt;alias&gt;/etc/resolv.conf\nrm /data/local/Abox/Rootfs/&lt;alias&gt;/etc/resolv.conf &amp;&amp; touch /data/local/Abox/Rootfs/&lt;alias&gt;/etc/resolv.conf\nabox start -r /data/local/Abox/Rootfs/&lt;alias&gt; -n &lt;alias&gt; --net --dns 223.5.5.5\nabox stop -n &lt;alias&gt; --force</string>
+</resources>

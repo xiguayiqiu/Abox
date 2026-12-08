@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 帮助页（HelpActivity）文案（中文）：都是这台设备上真遇到过、或已在 LOG.md 记下的限制。
+     help_itemN_cmd 那几条只有 values/ 里有——命令行原文不属于翻译范围，两边各写一份只会漂移。
+     键与 values/strings_help.xml 一一对应。 -->
+<resources>
+    <string name="help_title">遇到问题？</string>
+    <string name="help_intro">下面按「症状 → 原因 → 怎么办」列这台设备上真遇到过的问题与已接受下来的限制。不确定设备状态时先跑一次体检。</string>
+
+    <string name="help_item1_q">其它终端里敲不到 abox</string>
+    <string name="help_item1_a">Termux 的 tsu、MT 终端这类会把 PATH 换成自己那一套，管理器追加进 root PATH 的那个 bin 目录（APatch 是 /data/adb/ap/bin，KernelSU 是 /data/adb/ksu/bin）就丢了；不 root 的进程更是被 SELinux 挡在二进制外面，写绝对路径也一样。改用 su（不要用 tsu），或在 tsu 里把那个目录补回 PATH，或直接写全路径。状态页「其它终端里用 abox」会列出这台机器上真正解析到的路径与各终端的放行结果。</string>
+
+    <string name="help_item2_q">App 突然没有 root，什么都报未找到</string>
+    <string name="help_item2_a">三家管理器都是按包（内核侧按 uid）记授权的：卸载会把那条记录清掉，重装后 uid 变了，等于没授权。在管理器里重新允许 Abox——APatch 与 KernelSU 都在 Superuser 页，Magisk 在「超级用户」页——再回状态页点「重新检查」。</string>
+
+    <string name="help_item3_q">实例与 rootfs 莫名其妙没了，或状态目录选错</string>
+    <string name="help_item3_a">来源统一是解包好的 rootfs 目录，磁盘模式（ext4 + loop）已经整体移除，所以不会再报「没有可用的 loop 设备」或 ENOTBLK。起不来先自查两处：状态目录必须落在真实存储——放 tmpfs 会随重启丢，放 /data/local/tmp 会被 Android 11+ 开机清理，放 /sdcard（fuse）会被直接拒绝，默认值已经是 /data/adb/abox；以及 App 还有没有 root 授权（卸载重装后要重新放行）。老命令里带 start -i 或 abox img 的会明确报错，改成 abox rootfs 解包出目录再用 -r。</string>
+
+    <string name="help_item4_q">容器里上不了网</string>
+    <string name="help_item4_a">网络现在只有两种：--net 共享 Android 网络栈（推荐，能上网），省略就只有回环、出不去。独立 netns + veth + NAT + DNS 中继的隔离模式（--net mode=nwic）已经移除——部分原厂 ROM 的 oplus-netd 会用 eBPF 丢弃容器转发的 TCP/UDP，53 端口也不例外，那条链路在这些机器上无解，所以宁可直接下线也不留一个半通的模式。老脚本里写 mode=nwic 会明确报错，不会静默降级。</string>
+
+    <string name="help_item5_q">容器里 ps 能看到宿主进程，/proc/1 是 Android init</string>
+    <string name="help_item5_a">这是接受下来的限制：不做 PID namespace 隔离，unshare(CLONE_NEWPID) 之后进程处于待激活的 PID 命名空间，Go 运行时创建线程会 EINVAL。容器内即 root，也没有 uid 映射——别把不信任的东西跑在里面。</string>
+
+    <string name="help_item6_q">升级了 abox 二进制，行为还是旧的</string>
+    <string name="help_item6_a">常驻的 __daemon / __holder 仍是旧进程，装新版不会自动换。把实例停掉再启动一次就是新版。</string>
+
+    <string name="help_item7_q">改了终端设置没生效</string>
+    <string name="help_item7_a">生效时机本来就不一样：字号、字体、光标闪烁在切回终端时即时套用；主题会让那一页重建，代价是会话重新连接；回滚行数和光标样式要重连终端才生效——光标样式还会被会话内的程序改走。</string>
+
+    <string name="help_item8_q">检查更新失败，看不出为什么</string>
+    <string name="help_item8_a">现在几个源共用 15 秒预算，并把每个源的结局逐条列出来。HTTP 403 是那个镜像站拒绝代理 api.github.com（ghfast.top 就是这样），不是网络断了；timeout 才是连不上。GitHub 直连不稳时靠 gh-proxy.com / gh-proxy.org 两个镜像。</string>
+
+    <string name="help_item9_q">设置的改动重启就丢</string>
+    <string name="help_item9_a">看到「设置没能写入磁盘」时，本次改动只在内存里有效，重启应用就回到盘上那份。settings.json 读不出来会退回默认值，覆盖前会留一份 settings.json.bak，需要的话手动拷回去。</string>
+
+    <string name="help_item10_q">想先把设备自查一遍</string>
+    <string name="help_item10_a">状态页的「深入检查 → 运行环境检查」跑一次命名空间、状态目录与网络能力；命令行用 abox doctor，逐项打 OK/WARN/FAIL 和下一步建议。</string>
+
+    <string name="help_item11_q">实例起不来，报「等待容器就绪失败: EOF」之类就绪失败，怎么排查</string>
+    <string name="help_item11_a">「EOF / 就绪失败」只说明一件事：容器侧的 holder 在报「就绪」之前就退出了，真正的原因只在 holder 日志里。按这个顺序查，一般三步内能定位：\n1）读日志：tail -30 /data/adb/abox/instances/&lt;别名&gt;/holder.log\n2）跑一次工具栏的「检测」（abox doctor）：命名空间、状态目录、DNS 上游三项是否都过\n3）对着日志里那句原因挑办法：\n　· systemd 系发行版（Debian/Ubuntu）的 /etc/resolv.conf 是 systemd-resolved 的死软链——容器里 /run 是新挂的 tmpfs 也没有 resolved 在跑，旧版 abox 补 DNS 时会因此退出。升级到当前二进制，或先把死链换成普通文件。\n　· 想确认是不是 DNS 这段：去掉 --net 再起一次，能起来就说明容器本身没问题。\n　· 上游不可达或被运营商 DNS 干扰：加 --dns 223.5.5.5，或设 ABOX_DNS。\n　· 同名实例残留：abox stop -n &lt;别名&gt; --force 后重起；断电后的残留用 stop all 一起收。\n　· 内核不允许一次申请全部命名空间：abox 会自动退让并在启动输出里写明哪一项没生效，那不是失败。\n4）仍然起不来，就把 holder.log 最后 30 行和 abox status -n &lt;别名&gt; -j 的输出留下来，这两段足够定位。</string>
+
+</resources>

@@ -1,0 +1,153 @@
+package com.yiqiu.gycore.abox.ui.screens
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.yiqiu.gycore.abox.R
+import com.yiqiu.gycore.abox.ui.components.MCard
+import com.yiqiu.gycore.abox.ui.components.Mono
+import com.yiqiu.gycore.abox.ui.components.StatusChip
+import com.yiqiu.gycore.abox.ui.components.Tone
+
+/**
+ * 关于页：身份、版本、许可与协议状态。
+ *
+ * 参数由 Activity 一次性读好传进来（PackageManager 的版本号、settings 里的同意时间）：
+ * 这一页不该碰设备，也不该因为顺手挂个 ViewModel 就发出 su 调用。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AboutScreen(
+    versionName: String,
+    versionCode: String,
+    agreedAt: String,
+    onBack: () -> Unit,
+    onReopenWelcome: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.about_title)) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.common_back))
+                    }
+                },
+            )
+        },
+        modifier = modifier,
+    ) { insets ->
+        Column(
+            Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Image(painterResource(R.drawable.abox_logo), null, Modifier.size(64.dp))
+                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge)
+                // 关于页自己的一句定位（about_subtitle）：欢迎页那句 welcome_subtitle 保持不动，
+                // 两处共用一个键迟早被对方的措辞绑架
+                Text(
+                    stringResource(R.string.about_subtitle),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                // 署名跟着人走，不译：values/ 里标了 translatable="false"
+                Text(
+                    stringResource(R.string.about_author_by, stringResource(R.string.about_author_value)),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            MCard(title = stringResource(R.string.about_version_title)) {
+                // 不用 KvRow：它把值放在 1.6 宽的右列里左对齐，「0.2.1」这种短值
+                // 和标签之间会空出一大截，看着像中间缺了东西。这里值贴右边缘对齐。
+                AboutRow(stringResource(R.string.about_version_name), versionName.ifEmpty { "—" })
+                AboutRow(stringResource(R.string.about_version_code), versionCode)
+            }
+
+            MCard(title = stringResource(R.string.about_license_title), actions = {
+                // 协议名是标识符，不译；和同意页那颗 chip 同一写法
+                StatusChip("GPL-3.0", Tone.RUNNING)
+            }) {
+                Text(
+                    stringResource(R.string.about_license_body),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                // 整行都留给 URL：KvRow 那种「标签 1 : 值 1.6」会把
+                // github.com/xiguayiqiu/Abox 从中间折断、右边还空出一截，看着像排版坏了。
+                Text(
+                    stringResource(R.string.about_repo),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                SelectionContainer {
+                    Mono(stringResource(R.string.about_repo_value), Modifier.padding(top = 2.dp))
+                }
+            }
+
+            MCard(title = stringResource(R.string.about_consent_title)) {
+                Text(
+                    if (agreedAt.isEmpty()) stringResource(R.string.about_agreed_none)
+                    else stringResource(R.string.about_agreed_at, agreedAt),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                // 欢迎流程里写了协议说明与网络行为，装完就没地方回看；这里把它重新打开。
+                // 只清 welcomeDone，不清 agreedAt——同意是同意过的事实，重看一遍不该抹掉记录。
+                OutlinedButton(
+                    onClick = onReopenWelcome,
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                ) { Text(stringResource(R.string.settings_reopen_welcome)) }
+            }
+        }
+    }
+}
+
+/** 关于页的一行：标签靠左、值贴右边缘。 */
+@Composable
+private fun AboutRow(label: String, value: String) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Mono(value)
+    }
+}

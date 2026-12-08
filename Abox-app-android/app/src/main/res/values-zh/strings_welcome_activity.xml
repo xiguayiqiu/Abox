@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 欢迎流程 / 同意许可两个 Activity 新增的键，已有 welcome_* 键沿用 strings_ui.xml。 -->
+<resources>
+    <string name="welcome_activity_pending">正在进入欢迎流程…</string>
+    <string name="welcome_activity_need_consent">先同意条款，之后才会探测设备。</string>
+    <string name="welcome_agreed_at">已记录同意时间：%1$s</string>
+
+    <string name="settings_issue_title">设置没能正常读取</string>
+    <string name="settings_issue_corrupt">settings.json 存在但解析失败，已退回默认值。原文件保持不动，下一次写盘前会先备份成 settings.json.bak。</string>
+    <string name="settings_issue_unreadable">settings.json 存在但读不出来，已退回默认值。盘上内容没有被动过。</string>
+    <string name="settings_issue_missing">本机存过设置，但 settings.json 不见了，已退回默认值；许可协议的同意状态可能需要重新确认。</string>
+    <string name="settings_issue_recovered">settings.json 不可用，已从 settings.json.bak 恢复上一版内容。</string>
+    <string name="settings_issue_save_failed">设置没能写入磁盘，本次改动只在内存里有效，重启应用就会丢。</string>
+    <string name="settings_issue_dismiss">知道了</string>
+    <string name="consent_license_dialog_title">完整许可条款（GPL-3.0）</string>
+</resources>

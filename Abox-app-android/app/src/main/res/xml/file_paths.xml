@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- 更新下载沿用 Wails 版的落点：/storage/emulated/0/Download/Abox（经 su 写入），
+         装完要能直接从 FileProvider 交给系统安装器。 -->
+    <external-path name="download" path="Download/Abox/" />
+    <external-cache-path name="apk" path="apk/" />
+    <files-path name="files" path="." />
+</paths>
+

@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"strings"
 	"time"
@@ -26,11 +25,11 @@ type EnvSummary struct {
 	AndroidApp bool   `json:"androidApp"`
 }
 
-// StartRequest 新建容器请求。
+// StartRequest 新建容器请求。App 只支持目录模式（-r）；压缩包来源先经
+// UnpackRootfs 解成目录再进来。
 type StartRequest struct {
 	Name   string   `json:"name"`
-	Source string   `json:"source"` // ext4 磁盘或 rootfs 目录
-	Kind   string   `json:"kind"`   // auto / image / dir
+	Source string   `json:"source"` // rootfs 目录（解包由前端完成后传入）
 	Net    bool     `json:"net"`
 	Shares []string `json:"shares"` // 宿主路径或 宿主:容器
 	DNS    string   `json:"dns"`
@@ -42,7 +41,7 @@ func (a *AboxService) Info() Result {
 	sum := EnvSummary{AboxPath: st.AboxPath, AndroidApp: isAndroid()}
 	bin := a.r.detect()
 	if bin == "" {
-		sum.Error = "未找到 abox 二进制"
+		sum.Error = a.r.T("abox.bin_not_found")
 		return okResult(sum)
 	}
 	sum.Found = true
@@ -55,7 +54,7 @@ func (a *AboxService) Info() Result {
 		"echo @@PS@@; " + line + " ps -j 2>/dev/null"
 	stdout, _, _, err := a.r.runShell(script, 90*time.Second)
 	if err != nil {
-		return errResult("获取信息失败：" + err.Error())
+		return errResult(a.r.T("abox.info_failed", err))
 	}
 	ver, chk, ps := splitMarks(stdout)
 	sum.Version = firstLine(ver)
@@ -123,7 +122,7 @@ func (a *AboxService) Instances(all bool) Result {
 // InstanceDetail abox status -n <name> -j。
 func (a *AboxService) InstanceDetail(name string) Result {
 	if name == "" {
-		return errResult("缺少别名")
+		return errResult(a.r.T("abox.missing_alias"))
 	}
 	return a.r.runJSON(30*time.Second, "status", "-n", name, "-j")
 }
@@ -131,21 +130,15 @@ func (a *AboxService) InstanceDetail(name string) Result {
 // Start 启动容器。
 func (a *AboxService) Start(req StartRequest) Result {
 	if req.Name == "" || req.Source == "" {
-		return errResult("别名与来源路径不能为空")
+		return errResult(a.r.T("abox.name_source_required"))
 	}
 	if strings.ContainsAny(req.Name, " \t/\"'") {
-		return errResult("别名不能包含空格、斜杠或引号")
+		return errResult(a.r.T("abox.name_invalid_chars"))
 	}
-	args := []string{"start"}
-	switch req.Kind {
-	case "dir":
-		args = append(args, "-r", req.Source)
-	case "image":
-		args = append(args, "-i", req.Source)
-	default:
-		args = append(args, req.Source)
+	if strings.HasSuffix(strings.ToLower(req.Source), ".ext4") {
+		return errResult(a.r.T("abox.ext4_unsupported"))
 	}
-	args = append(args, "-n", req.Name)
+	args := []string{"start", "-r", req.Source, "-n", req.Name}
 	if req.Net {
 		args = append(args, "--net")
 	}
@@ -162,7 +155,7 @@ func (a *AboxService) Start(req StartRequest) Result {
 	}
 	stdout, stderr, code, err := a.r.run(120*time.Second, args...)
 	if err != nil {
-		return errResult(fmt.Sprintf("执行失败：%v", err))
+		return errResult(a.r.T("abox.exec_failed", err))
 	}
 	msg := strings.TrimSpace(stdout)
 	if msg == "" {
@@ -177,7 +170,7 @@ func (a *AboxService) Start(req StartRequest) Result {
 // Stop 停止容器。
 func (a *AboxService) Stop(name string, force bool, keep bool) Result {
 	if name == "" {
-		return errResult("缺少别名")
+		return errResult(a.r.T("abox.missing_alias"))
 	}
 	args := []string{"stop", "-n", name}
 	if force {
@@ -194,19 +187,10 @@ func (a *AboxService) StopAll() Result {
 	return a.runText("stop", "all")
 }
 
-// Umount 卸载挂载并释放 loop。
-func (a *AboxService) Umount(name string) Result {
-	args := []string{"umount"}
-	if name != "" {
-		args = append(args, "-n", name)
-	}
-	return a.runText(args...)
-}
-
 // Exec 在容器里执行一条命令（exec=... -j）。
 func (a *AboxService) Exec(name string, command string) Result {
 	if name == "" || command == "" {
-		return errResult("别名与命令不能为空")
+		return errResult(a.r.T("abox.name_command_required"))
 	}
 	return a.r.runJSON(120*time.Second, "-n", name, "exec="+command, "-j")
 }
@@ -218,10 +202,10 @@ func (a *AboxService) ListDir(path string) Result {
 	}
 	stdout, _, code, err := a.r.runShell("ls -p "+shellQuote(path), 15*time.Second)
 	if err != nil {
-		return Result{OK: false, Error: "列目录失败: " + err.Error()}
+		return Result{OK: false, Error: a.r.T("abox.listdir_failed", err)}
 	}
 	if code != 0 {
-		return Result{OK: false, Error: "列目录失败: " + strings.TrimSpace(stdout)}
+		return Result{OK: false, Error: a.r.T("abox.listdir_failed", strings.TrimSpace(stdout))}
 	}
 	type Entry struct {
 		Name  string `json:"name"`
@@ -247,85 +231,85 @@ func (a *AboxService) ListDir(path string) Result {
 	return Result{OK: true, Data: map[string]any{"path": base, "entries": entries}}
 }
 
-// ImgCreate 创建 ext4 磁盘文件（稀疏）。name 不带后缀自动补 .ext4，size 如 800M。
-// mkfs=true 时顺手格式化为 ext4。
-func (a *AboxService) ImgCreate(name string, size string, out string, mkfs bool, force bool) Result {
-	if name == "" || size == "" {
-		return errResult("名称与大小不能为空")
+// RoofsRoot 是目录模式 rootfs 的解包区：容器安装把压缩包解到 RoofsRoot/<别名>/。
+// 标识符沿用旧名（这是对照用的旧版框架），取值与原生 App 的 Paths.ROOTFS_ROOT 对齐：
+// 目录本来叫 Roofs 是拼错的，0.2.1 起改成 Rootfs，两个 App 必须解到同一个地方。
+const RoofsRoot = "/data/local/Abox/Rootfs"
+
+// isArchivePath 认 tar 家族压缩包（与 abox rootfs 的口径一致）。
+func isArchivePath(p string) bool {
+	l := strings.ToLower(p)
+	for _, ext := range []string{".tar", ".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.zst", ".tzst"} {
+		if strings.HasSuffix(l, ext) {
+			return true
+		}
 	}
-	args := []string{"img", "create", name, size}
-	if out != "" {
-		args = append(args, "-o", out)
-	}
-	if mkfs {
-		args = append(args, "--mkfs")
-	}
-	if force {
-		args = append(args, "--force")
-	}
-	return a.runText(args...)
+	return false
 }
 
-// ImgMkfs 在磁盘文件上建立 ext4 文件系统。
-func (a *AboxService) ImgMkfs(disk string, label string) Result {
-	if disk == "" {
-		return errResult("磁盘路径不能为空")
+// validAliasName 只允许字母数字与 . _ -，杜绝路径穿越（解包目标由别名拼出）。
+func validAliasName(s string) bool {
+	if s == "" || strings.HasPrefix(s, ".") {
+		return false
 	}
-	args := []string{"img", "mkfs", disk}
-	if label != "" {
-		args = append(args, "--label", label)
+	for _, r := range s {
+		ok := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') ||
+			r == '.' || r == '_' || r == '-'
+		if !ok {
+			return false
+		}
 	}
-	return a.runText(args...)
+	return true
 }
 
-// ImgRootfs 把 rootfs（目录或压缩包）注入磁盘。out 为空则原地写。
-func (a *AboxService) ImgRootfs(source string, disk string, out string, reformat bool) Result {
-	if source == "" || disk == "" {
-		return errResult("rootfs 源与目标磁盘不能为空")
+// UnpackRootfs 把 rootfs 压缩包解到 RoofsRoot/<name>，Data 返回目标目录（目录模式来源）。
+// 源不是压缩包（.ext4 磁盘或已是目录）时原样返回，调用方无需分支判断。
+// 重复安装按覆盖处理（--force），大压缩包解包耗时较长。
+func (a *AboxService) UnpackRootfs(src, name string) Result {
+	if src == "" {
+		return errResult(a.r.T("abox.pick_source"))
 	}
-	args := []string{"img", "rootfs", source, disk}
-	if out != "" {
-		args = append(args, "-o", out)
+	if !isArchivePath(src) {
+		return okResult(src)
 	}
-	if reformat {
-		args = append(args, "--reformat")
+	if !validAliasName(name) {
+		return errResult(a.r.T("abox.alias_rule"))
 	}
-	// 注入可能较久（解包 + mke2fs -d）
-	stdout, stderr, code, err := a.r.run(300*time.Second, args...)
+	dst := RoofsRoot + "/" + name
+	// 选一个真的带 rootfs 子命令的 abox：设置里持久化的路径可能指向旧模块二进制
+	st := a.r.settings.load()
+	bin := a.r.detect()
+	if bin != "" && !a.r.aboxSupportsUnpack(bin) {
+		bin = ""
+		for _, c := range aboxCandidates {
+			if a.r.aboxSupportsUnpack(c) {
+				bin = c
+				break
+			}
+		}
+		if bin == "" {
+			return errResult(a.r.T("abox.rootfs_cmd_missing"))
+		}
+	}
+	if bin == "" {
+		return errResult(a.r.T("abox.bin_unavailable"))
+	}
+	name2, cmdArgs := a.r.shellCommand(st, aboxLine(bin, []string{"rootfs", src, dst, "--force"}))
+	_, stderr, code, err := a.r.execCmd(name2, cmdArgs, 40*time.Minute)
 	if err != nil {
-		return errResult(fmt.Sprintf("执行失败：%v", err))
-	}
-	msg := strings.TrimSpace(stdout)
-	if msg == "" {
-		msg = strings.TrimSpace(stderr)
+		return errResult(a.r.T("abox.abox_exec_failed", err))
 	}
 	if code != 0 {
-		return failResult(msg, code)
+		return failResult(firstLine(stderr), code)
 	}
-	return Result{OK: true, Message: msg}
-}
-
-// ImgResize 扩容磁盘（只增不减）。
-func (a *AboxService) ImgResize(disk string, newSize string) Result {
-	if disk == "" || newSize == "" {
-		return errResult("磁盘与新大小不能为空")
-	}
-	return a.runText("img", "resize", disk, newSize)
-}
-
-// ImgInfo 查看磁盘信息。
-func (a *AboxService) ImgInfo(disk string) Result {
-	if disk == "" {
-		return errResult("磁盘路径不能为空")
-	}
-	return a.runText("img", "info", disk)
+	return Result{OK: true, Data: dst, Message: a.r.T("abox.unpacked", dst)}
 }
 
 // runText 执行并返回纯文本输出。
 func (a *AboxService) runText(args ...string) Result {
 	stdout, stderr, code, err := a.r.run(120*time.Second, args...)
 	if err != nil {
-		return errResult(fmt.Sprintf("执行失败：%v", err))
+		return errResult(a.r.T("abox.exec_failed", err))
 	}
 	msg := strings.TrimSpace(stdout)
 	if msg == "" {
@@ -336,4 +320,3 @@ func (a *AboxService) runText(args ...string) Result {
 	}
 	return Result{OK: true, Message: msg}
 }
-

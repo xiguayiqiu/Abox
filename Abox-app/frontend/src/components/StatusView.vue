@@ -1,9 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import MIcon from "./MIcon.vue";
+import InlineError from "./InlineError.vue";
 import InstallCard from "./InstallCard.vue";
 import { AboxService } from "../../bindings/aboxapp";
-import { fmtTime, stateChip, stateLabel, toast, useDialogBack } from "../store";
+import { fmtTime, stateChip, stateLabel, useDialogBack, useMsg } from "../store";
+import { t } from "../i18n";
+
+const { msg, setErr, clear } = useMsg();
 
 const emit = defineEmits<{ (e: "goto", tab: string): void }>();
 
@@ -15,9 +19,9 @@ const versionShort = computed(() => {
 });
 
 const sourceLabel = (s: string) =>
-  ({ ext4: "ext4 磁盘", rootfs: "rootfs 目录", dir: "rootfs 目录", image: "ext4 磁盘" }[s] || s);
+  ({ ext4: t("status.source_ext4"), rootfs: t("status.source_rootfs"), dir: t("status.source_rootfs"), image: t("status.source_ext4") }[s] || s);
 const networkLabel = (n: string) =>
-  ({ none: "无网络（仅 lo）", shared: "共享 Android 网络", isolated: "已移除" }[n] || n);
+  ({ none: t("status.net_none"), shared: t("status.net_shared"), isolated: t("status.net_isolated") }[n] || n);
 
 const loading = ref(false);
 const info = ref<any>(null);
@@ -36,9 +40,9 @@ async function refresh() {
     instances.value = Array.isArray(psRes.data) ? psRes.data : [];
     const chk = await AboxService.Check();
     check.value = chk.data ?? null;
-    if (chk.error) toast(chk.error, "error");
+    if (chk.error) setErr(chk.error);
   } catch (e: any) {
-    toast(e?.message || "刷新失败", "error");
+    setErr(e?.message || t("status.refresh_failed"));
   } finally {
     loading.value = false;
   }
@@ -51,7 +55,7 @@ async function runDoctor() {
   try {
     const res = await AboxService.Doctor();
     doctor.value = res.data;
-    if (res.error) toast(res.error, "error");
+    if (res.error) setErr(res.error);
   } finally {
     doctorLoading.value = false;
   }
@@ -59,7 +63,7 @@ async function runDoctor() {
 
 async function stopAll() {
   const res = await AboxService.StopAll();
-  toast(res.ok ? res.message || "已停止全部实例" : res.error || "停止失败", res.ok ? "info" : "error");
+  if (!res.ok) setErr(res.error || t("status.stop_all_failed"));
   refresh();
 }
 
@@ -70,6 +74,7 @@ onMounted(refresh);
 
 <template>
   <div>
+    <InlineError v-if="msg" :text="msg.text" :kind="msg.kind" @dismiss="clear()" />
     <!-- 运行概览 -->
     <div class="hero">
       <div class="hero-head">
@@ -80,14 +85,14 @@ onMounted(refresh);
         <div class="stat">
           <div class="stat-num">{{ running().length }}</div>
           <div class="stat-cap">
-            <span class="stat-dot run"></span>运行中
+            <span class="stat-dot run"></span>{{ t("status.running") }}
           </div>
         </div>
         <div class="stat-sep"></div>
         <div class="stat">
           <div class="stat-num">{{ instances.length }}</div>
           <div class="stat-cap">
-            <span class="stat-dot reg"></span>已登记
+            <span class="stat-dot reg"></span>{{ t("status.registered") }}
           </div>
         </div>
         <div class="stat-sep"></div>
@@ -96,7 +101,7 @@ onMounted(refresh);
             {{ check ? (check.runnable ? "✓" : "!") : "–" }}
           </div>
           <div class="stat-cap">
-            <span class="stat-dot" :class="check?.runnable ? 'ok' : check ? 'warn' : 'na'"></span>可运行
+            <span class="stat-dot" :class="check?.runnable ? 'ok' : check ? 'warn' : 'na'"></span>{{ t("status.runnable") }}
           </div>
         </div>
       </div>
@@ -108,51 +113,51 @@ onMounted(refresh);
     <!-- 环境 -->
     <div class="card card-filled env-card">
       <div class="card-head">
-        <span class="title-md">环境</span>
+        <span class="title-md">{{ t("status.env_title") }}</span>
         <button class="icon-btn" @click="refresh" :disabled="loading"><MIcon name="refresh" /></button>
       </div>
-      <div v-if="loading" class="row" style="padding: 8px 0"><span class="spinner" /> 正在检查…</div>
+      <div v-if="loading" class="row" style="padding: 8px 0"><span class="spinner" /> {{ t("status.checking") }}</div>
       <template v-else>
         <div class="env-row">
-          <span class="env-k">二进制</span>
-          <span class="env-v mono">{{ info?.aboxPath || "未找到" }}</span>
+          <span class="env-k">{{ t("status.env_binary") }}</span>
+          <span class="env-v mono">{{ info?.aboxPath || t("status.env_not_found") }}</span>
         </div>
         <div class="env-row">
-          <span class="env-k">可运行性</span>
+          <span class="env-k">{{ t("status.env_runnable") }}</span>
           <span class="env-v">
-            <span v-if="check?.runnable" class="chip chip-running"><span class="dot" />可运行</span>
-            <span v-else-if="check" class="chip chip-error"><span class="dot" />不可运行</span>
-            <span v-else class="chip chip-stopped">未知</span>
+            <span v-if="check?.runnable" class="chip chip-running"><span class="dot" />{{ t("status.runnable") }}</span>
+            <span v-else-if="check" class="chip chip-error"><span class="dot" />{{ t("status.not_runnable") }}</span>
+            <span v-else class="chip chip-stopped">{{ t("status.unknown") }}</span>
           </span>
         </div>
         <div v-if="check?.sources?.length" class="env-row">
-          <span class="env-k">支持来源</span>
+          <span class="env-k">{{ t("status.env_sources") }}</span>
           <span class="env-v chip-row">
             <span v-for="s in check.sources" :key="s" class="chip">{{ sourceLabel(s) }}</span>
           </span>
         </div>
         <div v-if="check?.network?.length" class="env-row">
-          <span class="env-k">网络模式</span>
+          <span class="env-k">{{ t("status.env_network") }}</span>
           <span class="env-v chip-row">
             <span v-for="n in check.network" :key="n" class="chip">{{ networkLabel(n) }}</span>
           </span>
         </div>
         <div v-if="check?.suggest" class="env-suggest">
-          <div class="env-k">建议</div>
+          <div class="env-k">{{ t("status.env_suggest") }}</div>
           <code class="cmd mono">{{ check.suggest }}</code>
         </div>
-        <button class="btn btn-outlined btn-sm doctor-btn" @click="runDoctor"><MIcon name="search" :size="16" /> 详细自检 (doctor)</button>
+        <button class="btn btn-outlined btn-sm doctor-btn" @click="runDoctor"><MIcon name="search" :size="16" /> {{ t("status.doctor_btn") }}</button>
       </template>
     </div>
 
     <!-- 实例列表摘要 -->
-    <div class="section-title">实例</div>
+    <div class="section-title">{{ t("status.instances_title") }}</div>
     <div v-if="!instances.length" class="empty-card">
       <div class="empty-icon"><MIcon name="disk" :size="28" /></div>
-      <div class="title-sm">还没有容器实例</div>
-      <div class="body-sm muted">创建一个 ext4 磁盘或指定 rootfs 目录即可启动</div>
+      <div class="title-sm">{{ t("status.empty_title") }}</div>
+      <div class="body-sm muted">{{ t("status.empty_desc") }}</div>
       <button class="btn btn-filled" style="margin-top: 16px" @click="emit('goto', 'containers')">
-        <MIcon name="add" :size="18" /> 去创建一个
+        <MIcon name="add" :size="18" /> {{ t("status.empty_cta") }}
       </button>
     </div>
     <div v-else>
@@ -167,42 +172,37 @@ onMounted(refresh);
           <span class="chip" :class="stateChip(inst.state)"><span class="dot" />{{ stateLabel(inst.state) }}</span>
         </div>
         <div class="body-sm muted mono" style="margin-top: 4px">{{ inst.image }}</div>
-        <div class="body-sm muted" style="margin-top: 2px">创建 {{ fmtTime(inst.created_at) }}</div>
+        <div class="body-sm muted" style="margin-top: 2px">{{ t("status.created_at", { time: fmtTime(inst.created_at) }) }}</div>
       </div>
       <button v-if="instances.length > 3" class="btn btn-text" @click="emit('goto', 'containers')">
-        查看全部 {{ instances.length }} 个 <MIcon name="chevron" :size="16" />
+        {{ t("status.view_all", { count: instances.length }) }} <MIcon name="chevron" :size="16" />
       </button>
     </div>
 
     <!-- 快捷操作 -->
-    <div class="section-title">快捷操作</div>
+    <div class="section-title">{{ t("status.quick_title") }}</div>
     <div class="card card-filled quick">
       <button class="list-item qa-item" @click="emit('goto', 'containers')">
         <span class="li-graphic"><MIcon name="play" /></span>
-        <span class="li-text"><span class="li-title">管理容器</span><span class="li-support">新建、启动、停止实例</span></span>
-        <MIcon name="chevron" class="qa-chev" />
-      </button>
-      <button class="list-item qa-item" @click="emit('goto', 'terminal')">
-        <span class="li-graphic"><MIcon name="terminal" /></span>
-        <span class="li-text"><span class="li-title">打开终端</span><span class="li-support">进入容器执行命令</span></span>
+        <span class="li-text"><span class="li-title">{{ t("status.quick_manage") }}</span><span class="li-support">{{ t("status.quick_manage_desc") }}</span></span>
         <MIcon name="chevron" class="qa-chev" />
       </button>
       <button v-if="running().length" class="list-item qa-item danger" @click="stopAll">
         <span class="li-graphic"><MIcon name="power" /></span>
-        <span class="li-text"><span class="li-title">停止全部实例</span><span class="li-support">abox stop all</span></span>
+        <span class="li-text"><span class="li-title">{{ t("status.quick_stop_all") }}</span><span class="li-support">abox stop all</span></span>
       </button>
     </div>
 
     <!-- doctor 对话框 -->
     <div v-if="doctorOpen" class="dialog-scrim">
       <div class="m3-dialog">
-        <div class="dlg-headline">环境自检</div>
-        <div v-if="doctorLoading" class="row"><span class="spinner" /> abox doctor 执行中…</div>
+        <div class="dlg-headline">{{ t("status.doctor_title") }}</div>
+        <div v-if="doctorLoading" class="row"><span class="spinner" /> {{ t("status.doctor_running") }}</div>
         <template v-else-if="doctor">
           <div class="row" style="margin-bottom: 12px">
-            <span class="chip" :class="doctor.fail ? 'chip-error' : 'chip-running'"><span class="dot" />失败 {{ doctor.fail ?? 0 }}</span>
-            <span class="chip" :class="doctor.warn ? 'chip-stale' : 'chip-stopped'"><span class="dot" />警告 {{ doctor.warn ?? 0 }}</span>
-            <span class="chip chip-stopped">版本 {{ doctor.version || info?.version || "-" }}</span>
+            <span class="chip" :class="doctor.fail ? 'chip-error' : 'chip-running'"><span class="dot" />{{ t("status.doctor_fail_count", { count: doctor.fail ?? 0 }) }}</span>
+            <span class="chip" :class="doctor.warn ? 'chip-stale' : 'chip-stopped'"><span class="dot" />{{ t("status.doctor_warn_count", { count: doctor.warn ?? 0 }) }}</span>
+            <span class="chip chip-stopped">{{ t("status.doctor_version", { ver: doctor.version || info?.version || "-" }) }}</span>
           </div>
           <div v-for="(c, i) in doctor.checks" :key="i" class="check-row">
             <span class="check-icon" :class="c.level === 'ok' ? 'check-ok' : c.level === 'warn' ? 'check-warn' : 'check-fail'">
@@ -211,14 +211,14 @@ onMounted(refresh);
             <div style="min-width: 0">
               <div class="title-sm">{{ c.name }}</div>
               <div v-if="c.info" class="body-sm muted">{{ c.info }}</div>
-              <div v-if="c.fix" class="body-sm" style="color: var(--m3-primary)">修复：{{ c.fix }}</div>
+              <div v-if="c.fix" class="body-sm" style="color: var(--m3-primary)">{{ t("status.doctor_fix", { fix: c.fix }) }}</div>
             </div>
           </div>
         </template>
-        <div v-else class="dlg-body">无法获取自检结果</div>
+        <div v-else class="dlg-body">{{ t("status.doctor_empty") }}</div>
         <div class="dlg-actions">
-          <button class="btn btn-text" @click="doctor = null; runDoctor()">重新运行</button>
-          <button class="btn btn-filled" @click="doctorOpen = false">关闭</button>
+          <button class="btn btn-text" @click="doctor = null; runDoctor()">{{ t("status.doctor_rerun") }}</button>
+          <button class="btn btn-filled" @click="doctorOpen = false">{{ t("status.close") }}</button>
         </div>
       </div>
     </div>

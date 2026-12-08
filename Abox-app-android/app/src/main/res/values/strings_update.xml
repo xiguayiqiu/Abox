@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  检查更新失败诊断新增文案。
+  资源拆分说明：旧的 update_* 键（update_all_sources_failed / update_proxy_direct /
+  update_all_sources_dl_failed 等）定义在 strings_services.xml / strings_ui.xml /
+  strings_update_entry.xml 里，那些文件当前由其他改动占用，本模块的新键一律放这里；
+  AppUpdater 仍通过 R.string 复用旧键（仅引用，不修改定义）。
+-->
+<resources>
+    <!-- 15 秒预算耗尽（或每个源都超时）时的一行摘要，%1$s 是「源:原因」列表 -->
+    <string name="update_check_timeout_sources">Timed out after 15s: %1$s — use a proxy/VPN (科学上网) to continue~</string>
+    <!-- 单源失败的完整诊断行，进 LogBus update session（同 install 的 suProbeLog 路子）：%1$s 源名 %2$s 完整 URL %3$s 异常明细 -->
+    <string name="update_log_source_failed">[%1$s] %2$s -&gt; %3$s</string>
+    <!-- 全部源失败的日志抬头：%1$d 源总数 %2$d 实际尝试数（预算耗尽时可能小于总数） -->
+    <string name="update_log_all_failed">All update sources failed: tried %2$d of %1$d (see lines above for per-source status)</string>
+</resources>

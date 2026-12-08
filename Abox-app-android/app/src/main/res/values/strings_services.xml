@@ -1,0 +1,210 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 后端服务层文案（移植自 Abox-app/messages.go）。
+     资源名 = messages.go 键名的点换成下划线；占位符按出现顺序为 %1$s / %2$d …。
+     每条上方的注释标明 Go 调用点 r.T("key", …) 的参数顺序。 -->
+<resources>
+
+    <!-- AboxService：容器与宿主环境 -->
+    <!-- 1=err -->
+    <string name="abox_abox_exec_failed">Cannot run abox: %1$s</string>
+    <string name="abox_alias_rule">The alias may only contain letters, digits and . _ -, and must not start with a dot</string>
+    <string name="abox_bin_not_found">The abox binary was not found</string>
+    <string name="abox_bin_unavailable">No usable abox binary was found</string>
+    <!-- 1=err -->
+    <string name="abox_exec_failed">Command failed: %1$s</string>
+    <string name="abox_ext4_unsupported">The app no longer boots from ext4 disks: use a rootfs directory or an archive (archives are unpacked into the Roofs directory automatically)</string>
+    <!-- 1=err -->
+    <string name="abox_info_failed">Failed to get device info: %1$s</string>
+    <!-- 1=err/stdout -->
+    <string name="abox_listdir_failed">Failed to list the directory: %1$s</string>
+    <string name="abox_missing_alias">Alias is missing</string>
+    <string name="abox_remove_rootfs_empty">Nothing to delete: the profile records no source path</string>
+    <string name="abox_remove_rootfs_outside_home">%1$s is outside %2$s, so it is not touched — only paths abox extracted itself can be deleted</string>
+    <string name="abox_remove_rootfs_failed">Failed to delete %1$s</string>
+    <string name="abox_remove_rootfs_blocked">%1$s is still there after deletion (busy or not permitted)</string>
+    <string name="abox_name_command_required">The alias and the command cannot be empty</string>
+    <string name="abox_name_invalid_chars">The alias cannot contain spaces, slashes or quotes</string>
+    <string name="abox_name_source_required">The alias and the source path cannot be empty</string>
+    <string name="abox_pick_source">Choose a rootfs source first</string>
+    <string name="abox_rootfs_cmd_missing">Every abox on this device is too old to have the rootfs command: run Install in the Install card to refresh the bundled binary, then try again</string>
+    <!-- 1=dst -->
+    <string name="abox_unpacked">Unpacked to %1$s</string>
+
+    <!-- CloudService：镜像源浏览与下载 -->
+    <!-- 1=err -->
+    <string name="cloud_distro_list_failed">Failed to load the distro list: %1$s</string>
+    <string name="cloud_missing_distro">Distro is missing</string>
+    <string name="cloud_missing_distro_series">Distro or version is missing</string>
+    <string name="cloud_mkdir_failed">Failed to create the directory</string>
+    <string name="cloud_no_arm_image">This distro has no arm images</string>
+    <string name="cloud_no_builds">No builds are available</string>
+    <string name="cloud_parse_dl_url_failed">Could not resolve the download link</string>
+    <!-- 1=distro 2=err -->
+    <string name="cloud_series_list_failed">Failed to load versions for %1$s: %2$s</string>
+    <!-- 1=err -->
+    <string name="cloud_su_write_abnormal">The su writer process ended abnormally: %1$s</string>
+
+    <!-- 跨服务复用的相同文案 -->
+    <!-- 1=dest -->
+    <string name="common_downloaded">Downloaded %1$s</string>
+    <!-- 1=err -->
+    <string name="common_download_failed">Download failed: %1$s</string>
+    <!-- 1=path 2=suHint -->
+    <string name="common_mkdir_failed">Failed to create %1$s%2$s</string>
+    <!-- 1=err -->
+    <string name="common_save_failed">Failed to save: %1$s</string>
+    <!-- 1=err -->
+    <string name="common_stdin_failed">Failed to set up stdin: %1$s</string>
+    <!-- 1=err 2=suHint -->
+    <string name="common_su_start_failed">Failed to start su: %1$s%2$s</string>
+    <!-- 1=err -->
+    <string name="common_write_failed">Failed to write: %1$s</string>
+
+    <!-- InstallService：把内置二进制装到落点 /data/local/abox/bin/abox -->
+    <!-- 1=dst -->
+    <string name="install_abs_path_suffix">; call it with the absolute path %1$s (the in-app terminal works either way)</string>
+    <string name="install_bin_not_found">There was nothing to remove at the install location</string>
+    <!-- 1=dst -->
+    <string name="install_cleanup_done">Removed %1$s and the PATH links that pointed at it.</string>
+    <!-- 1=byteCount -->
+    <string name="install_embedded_binary_bytes">Bundled binary is %1$d bytes, staged into the app cache first</string>
+    <string name="install_embedded_binary_missing">binary not bundled</string>
+    <!-- 1=dst 2=version -->
+    <string name="install_installed_to">Installed to %1$s, version %2$s</string>
+    <!-- 1=err 2=suHint -->
+    <string name="install_legacy_cleanup_failed">Could not clean up the old module: %1$s%2$s</string>
+    <!-- 1=path -->
+    <string name="install_legacy_mount_view">%1$s is still mounted by the old module; the module directory is present, so we leave that mount alone</string>
+    <string name="install_legacy_mount_stuck">Unmounted %1$s but it is still there; a full reboot clears it</string>
+    <string name="install_legacy_none">No leftovers from the old module were found</string>
+    <!-- 1=item -->
+    <string name="install_legacy_removed_item">Removed: %1$s</string>
+    <!-- 1=items -->
+    <string name="install_legacy_summary">Cleaned up: %1$s</string>
+    <!-- 1=path -->
+    <string name="install_linked_suffix">; linked in %1$s (su -c abox now works)</string>
+    <!-- 1=path -->
+    <string name="install_linked_to_path">Linked in %1$s, so abox runs directly under su</string>
+    <string name="install_boot_script_ok">Boot script installed at %1$s, so the PATH links are re-created on every boot</string>
+    <string name="install_boot_script_failed">Could not install the boot script (%1$s); the links work now but may be missing after a reboot</string>
+    <!-- 1=path 2=stderr -->
+    <string name="install_mkdir_failed_detail">Failed to create %1$s: %2$s</string>
+    <!-- 1=detail -->
+    <string name="install_mv_fallback">Moving the staged binary into place failed (%1$s): root cannot read the app private directory here, so the bytes go through su stdin into a sibling temp file and are renamed onto the target instead</string>
+    <string name="install_no_embedded_binary">No abox binary is bundled in the app</string>
+    <string name="install_no_embedded_binary_hint">No abox binary is bundled in the app: run make app in the repository root (it embeds the latest build automatically)</string>
+    <string name="install_no_path_dir_log">Neither APatch nor KernelSU has a bin directory on this device (a Magisk-only setup), so use the in-app terminal or the absolute path</string>
+    <string name="install_no_root_grant">No root grant (id -u != 0). Please allow it in the Magisk/APatch/KernelSU prompt</string>
+    <!-- 1=detail -->
+    <string name="install_remove_blocked">Could not delete it: %1$s (still mounted, or not permitted)</string>
+    <string name="install_root_check_failed">Root check failed</string>
+    <!-- 1=stderr -->
+    <string name="install_root_check_failed_detail">Root check failed: %1$s</string>
+    <!-- 1=err 2=suHint -->
+    <string name="install_run_failed">Command failed: %1$s%2$s</string>
+    <string name="install_stage_failed">Could not stage the bundled binary into the app cache</string>
+    <!-- 1=srcLabel 2=dst -->
+    <string name="install_start">Installing the bundled abox (%1$s) to %2$s</string>
+    <!-- 1=err -->
+    <string name="install_su_exec_failed">Cannot run su: %1$s</string>
+    <!-- 1=err 2=suHint -->
+    <string name="install_su_exec_failed_detail">Cannot run su: %1$s%2$s (grant access in your Root manager, or set the su path in Settings)</string>
+    <!-- 1=probeLog -->
+    <string name="install_reboot_no_su">No usable su, so the reboot command was never sent. Grant this app access in your Root manager (probe log: %1$s)</string>
+    <!-- 1=step -->
+    <string name="install_reboot_hard_step_ok">Hardware reboot issued (`%1$s`)</string>
+    <!-- 1=step 2=why -->
+    <string name="install_reboot_hard_step_failed">Hardware reboot step failed (`%1$s`): %2$s — trying the next one</string>
+    <!-- 1=last -->
+    <string name="install_reboot_hard_failed">The device rejected every hardware reboot method (last: %1$s)</string>
+    <string name="install_reboot_bad_kind">Unknown reboot mode: %1$s</string>
+    <string name="install_reboot_hard_sent">Full reboot issued: any mount view left by an old module is gone, but temporary root is lost and must be re-patched</string>
+    <!-- 1=lastErr -->
+    <string name="install_reboot_soft_failed">All three soft-reboot methods were rejected by the device (last: %1$s); use a hardware reboot this time</string>
+    <string name="install_reboot_soft_sent">Issuing a soft reboot (Android framework only): the kernel is untouched so temporary root survives; it does not unmount an old module\'s /system/bin view</string>
+    <!-- 1=step 2=lastErr -->
+    <string name="install_reboot_soft_step_failed">Soft reboot step failed (`%1$s`): %2$s — trying the next one</string>
+    <!-- 1=step -->
+    <string name="install_reboot_soft_step_ok">Soft reboot issued (`%1$s`)</string>
+    <!-- 1=err 2=suHint -->
+    <string name="install_uninstall_failed">Removal failed: %1$s%2$s</string>
+    <!-- 1=stdout -->
+    <string name="install_uninstall_failed_detail">Removal failed: %1$s</string>
+    <string name="install_uninstall_residual_suffix">"
+
+Instances and disks under /data/adb/abox are left untouched. The legacy module's bind-mounted copy at /system/bin/abox is unmounted and removed during cleanup; if it could not be removed, a full reboot clears it."</string>
+    <!-- 1=stdout 2=stderr -->
+    <string name="install_version_check_failed_detail">Version check failed: %1$s%2$s</string>
+    <!-- 1=exitCode 2=stderr -->
+    <string name="install_write_failed_exit">Failed to write (exit code %1$d): %2$s</string>
+    <!-- 1=dst -->
+    <string name="install_written_but_exec_failed">The binary was written but cannot run (%1$s): probably an SELinux context issue on this ROM</string>
+    <!-- 1=dst -->
+    <string name="install_written_verify">Wrote %1$s, verifying the version</string>
+
+    <!-- main.go -->
+    <string name="main_app_description">Abox container manager</string>
+
+    <!-- ProfileService：启动方案 -->
+    <!-- 1=err -->
+    <string name="profile_delete_failed">Failed to delete: %1$s</string>
+    <!-- 1=name -->
+    <string name="profile_missing_profile">Profile %1$s not found</string>
+    <string name="profile_name_source_required">The alias and the source cannot be empty</string>
+    <string name="profile_not_found">No such profile</string>
+
+    <!-- runner：提权与 abox 调用的底座文案 -->
+    <!-- 1=err 2=suHint -->
+    <string name="runner_abox_exec_failed">Cannot run abox: %1$s%2$s (check the binary path in Settings and the su grant)</string>
+    <!-- 1=suPath -->
+    <string name="runner_su_hint_config_path">" (the configured su path %1$s is not usable)"</string>
+    <!-- 1=probeLog -->
+    <string name="runner_su_hint_probe_log">" (probe log: %1$s)"</string>
+    <!-- 1=candidate 2=uid -->
+    <string name="runner_su_probe_not_root">%1$s → not root (uid=%2$s)</string>
+
+    <!-- SettingsService：设置校验与探测 -->
+    <!-- 1=err -->
+    <string name="settings_abox_unavailable">abox is not usable: %1$s</string>
+    <string name="settings_bin_not_detected">abox was not found in the usual locations. Use one-tap \"Abox install\", or set the path manually</string>
+    <!-- 1=probeLog -->
+    <string name="settings_su_all_unavailable">None of the su entry points work: %1$s (please grant access for this app in Magisk/APatch/KernelSU)</string>
+    <string name="settings_su_disabled">su is disabled, so abox runs with the app\'s own permissions</string>
+    <!-- 1=suPath -->
+    <string name="settings_su_ok">su is available: %1$s</string>
+    <!-- 1=skipped -->
+    <string name="settings_su_skipped">" (skipped: %1$s)"</string>
+
+    <!-- UpdateService：GitHub Releases -->
+    <!-- 1=lastErr -->
+    <string name="update_all_sources_dl_failed">All sources failed to download: %1$s</string>
+    <!-- 1=lastErr -->
+    <string name="update_all_sources_failed">All sources failed to fetch: %1$s</string>
+    <!-- 1=err -->
+    <string name="update_changelog_failed">Failed to load the changelog: %1$s</string>
+    <!-- 1=tag -->
+    <string name="update_changelog_not_found">No release notes found for version %1$s</string>
+    <!-- 1=err -->
+    <string name="update_check_failed">Update check failed: %1$s</string>
+    <!-- 1=err -->
+    <string name="update_download_interrupted">Download interrupted: %1$s</string>
+    <!-- 1=tag 2=assetName 3=byteCount -->
+    <string name="update_download_start">Downloading %1$s (%2$s, %3$d bytes)</string>
+    <!-- 1=dest -->
+    <string name="update_downloaded_to">Downloaded to %1$s</string>
+    <string name="update_empty_changelog">(this release has no notes)</string>
+    <string name="update_mkdir_dl_failed">Failed to create the download directory</string>
+    <string name="update_no_assets">This release has no downloadable assets</string>
+    <string name="update_no_app_apk">This release has no Aboxapp-&lt;version&gt;.apk asset, so there is nothing to update this app from</string>
+    <!-- 1=err -->
+    <string name="update_parse_failed">Failed to parse the response: %1$s</string>
+    <string name="update_proxy_direct">direct</string>
+    <!-- 1=err -->
+    <string name="update_read_failed">Failed to read: %1$s</string>
+    <!-- 1=err -->
+    <string name="update_release_fetch_failed">Failed to load release info: %1$s</string>
+    <!-- 1=tag -->
+    <string name="update_tag_not_found">Version %1$s not found</string>
+    <!-- 1=err -->
+    <string name="update_write_proc_abnormal">The writer process ended abnormally: %1$s</string>
+</resources>

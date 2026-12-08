@@ -20,13 +20,23 @@ func (s *SettingsService) Set(st Settings) Result {
 	default:
 		st.Theme = "system"
 	}
+	switch st.Language {
+	case "system", "zh", "en":
+	default:
+		st.Language = "system"
+	}
+	switch st.UiLang {
+	case "zh", "en":
+	default:
+		st.UiLang = ""
+	}
 	if st.AboxPath != "" {
 		if err := s.probe(st.AboxPath, st); err != nil {
-			return errResult("abox 不可用：" + err.Error())
+			return errResult(s.r.T("settings.abox_unavailable", err))
 		}
 	}
 	if err := s.r.settings.save(st); err != nil {
-		return errResult("保存失败: " + err.Error())
+		return errResult(s.r.T("common.save_failed", err))
 	}
 	s.r.ResetSuCache()
 	return okResult(st)
@@ -36,7 +46,7 @@ func (s *SettingsService) Set(st Settings) Result {
 func (s *SettingsService) DetectBinary() Result {
 	path := s.r.detect()
 	if path == "" {
-		return errResult("未在常见位置找到 abox，可用「Abox 安装」一键安装，或手动指定路径")
+		return errResult(s.r.T("settings.bin_not_detected"))
 	}
 	return okResult(path)
 }
@@ -45,16 +55,16 @@ func (s *SettingsService) DetectBinary() Result {
 func (s *SettingsService) CheckSu() Result {
 	st := s.r.settings.load()
 	if !st.UseSu {
-		return okResult("未启用 su，abox 将以应用权限直接执行")
+		return okResult(s.r.T("settings.su_disabled"))
 	}
 	su, log := s.r.su(st)
 	if su == "" {
-		return errResult("所有 su 入口都不可用：" + log + "（请在 Magisk/APatch/KernelSU 中授权本应用）")
+		return errResult(s.r.T("settings.su_all_unavailable", log))
 	}
 	// 成功只报生效路径；前面失败的候选用简短名单带过，不倾倒原始 Go 报错串。
-	msg := "su 可用：" + su
+	msg := s.r.T("settings.su_ok", su)
 	if skipped := failedNames(log); skipped != "" {
-		msg += "（已跳过 " + skipped + "）"
+		msg += s.r.T("settings.su_skipped", skipped)
 	}
 	return okResult(msg)
 }

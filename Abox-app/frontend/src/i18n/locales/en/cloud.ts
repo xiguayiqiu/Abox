@@ -1,0 +1,25 @@
+// cloud 命名空间的英文文案。键名与另一语言保持一致。
+export default {
+  "cloud.title": "Cloud repo",
+  "cloud.loading": "Loading…",
+  "cloud.empty_distros": "No list (check your network)",
+  "cloud.empty_series": "No versions",
+  "cloud.k_arch": "Architecture",
+  "cloud.k_variant": "Variant",
+  "cloud.k_build": "Build",
+  "cloud.k_size": "Size",
+  "cloud.no_arm_rootfs": "No arm rootfs is available for this distribution/version.",
+  "cloud.phase_done": "Done",
+  "cloud.phase_failed": "Failed",
+  "cloud.phase_downloading": "Downloading",
+  "cloud.use_as_rootfs": "Use as rootfs",
+  "cloud.download_rootfs": "Download rootfs",
+  "cloud.close": "Close",
+  "cloud.download_hint":
+    "Downloads go to /sdcard/Download/Abox/rootfs/, and the first one asks for Root access. The file can be used as the install source in 'New container'.",
+  "cloud.load_distros_failed": "Failed to load distributions (network required)",
+  "cloud.no_arm_image": "This distribution has no arm image available",
+  "cloud.parse_failed": "Failed to resolve the image list",
+  "cloud.download_failed": "Download failed",
+  "cloud.downloaded": "rootfs downloaded: {path}",
+} as Record<string, string>;

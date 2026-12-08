@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  欢迎流程 / 同意许可两个 Activity 新增的键。
+  流程本身已有的文案（welcome_step_* / welcome_consent_* / welcome_env_* / welcome_install_* /
+  welcome_steps_*）沿用 strings_ui.xml，这里不重复定义——同名资源在合并时会直接报错。
+-->
+<resources>
+    <!-- MainActivity 把条件成立的那一屏空白（正在拉起欢迎流程，主界面还不能渲染） -->
+    <string name="welcome_activity_pending">Opening the welcome flow…</string>
+    <string name="welcome_activity_need_consent">Waiting for your agreement before probing the device.</string>
+    <!-- 1=agreedAt 时间戳 -->
+    <string name="welcome_agreed_at">Agreement already recorded: %1$s</string>
+    <!-- GPL 自身的标题，不译 -->
+    <string name="consent_license_dialog_title">GNU GENERAL PUBLIC LICENSE v3</string>
+
+    <!-- settings.json 读写异常：同意状态被静默重置时，这几条是唯一线索 -->
+    <string name="settings_issue_title">Settings could not be read</string>
+    <string name="settings_issue_corrupt">settings.json exists but could not be parsed, so the app fell back to defaults. The original file was left untouched and will be copied to settings.json.bak before the next write.</string>
+    <string name="settings_issue_unreadable">settings.json exists but could not be read, so the app fell back to defaults. Nothing on disk was changed.</string>
+    <string name="settings_issue_missing">Settings were saved on this device before, but settings.json is gone. The app fell back to defaults, so the license agreement may have to be confirmed again.</string>
+    <string name="settings_issue_recovered">settings.json was unusable; the previous version was restored from settings.json.bak.</string>
+    <string name="settings_issue_save_failed">Settings could not be written to disk. This session still works, but a restart will lose these values.</string>
+    <string name="settings_issue_dismiss">Got it</string>
+</resources>

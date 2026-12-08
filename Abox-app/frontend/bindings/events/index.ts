@@ -19,16 +19,6 @@ export const CloudProgress = "cloud:progress";
 export const InstallLog = "install:log";
 
 /**
- * Name of the custom event "terminal:data".
- */
-export const TerminalData = "terminal:data";
-
-/**
- * Name of the custom event "terminal:exit".
- */
-export const TerminalExit = "terminal:exit";
-
-/**
  * Name of the custom event "update:log".
  */
 export const UpdateLog = "update:log";

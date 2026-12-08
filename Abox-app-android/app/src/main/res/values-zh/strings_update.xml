@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 检查更新失败诊断新增文案（中文），键清单与 values/strings_update.xml 一致。 -->
+<resources>
+    <string name="update_check_timeout_sources">超时（15 秒预算）：%1$s —— 请科学上网后继续~</string>
+    <string name="update_log_source_failed">【%1$s】%2$s → %3$s</string>
+    <string name="update_log_all_failed">所有更新源均失败：已尝试 %2$d/%1$d 个源（各源状态见上方日志行）</string>
+</resources>

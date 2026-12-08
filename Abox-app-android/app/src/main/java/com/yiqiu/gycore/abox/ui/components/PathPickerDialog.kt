@@ -1,0 +1,147 @@
+package com.yiqiu.gycore.abox.ui.components
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.yiqiu.gycore.abox.R
+import com.yiqiu.gycore.abox.abox.DirEntry
+import com.yiqiu.gycore.abox.ui.AboxViewModel
+import kotlinx.coroutines.launch
+
+/**
+ * 设备目录浏览器：给「新建容器」的来源字段挑 rootfs 目录或压缩包。
+ *
+ * 浏览走 `ls -p`（经 su），所以能看见 /data 下应用自己读不到的东西；
+ * 返回手势先退一层目录，退到根才关对话框——半途关掉等于白挑。
+ */
+@Composable
+fun PathPickerDialog(
+    vm: AboxViewModel,
+    startPath: String,
+    title: String = stringResource(R.string.common_picker_title),
+    onDismiss: () -> Unit,
+    onPick: (String) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    // 起始位置：已填的来源往上退一级，空则从共享下载目录开始
+    var path by remember {
+        mutableStateOf(
+            startPath.substringBeforeLast('/').ifEmpty { "/sdcard/Download" }
+        )
+    }
+    var entries by remember { mutableStateOf<List<DirEntry>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf("") }
+
+    suspend fun load(p: String) {
+        loading = true
+        val res = vm.container.cli.listDir(p)
+        entries = res.data?.entries ?: emptyList()
+        error = res.error ?: ""
+        loading = false
+    }
+
+    LaunchedEffect(path) { load(path) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        // 点外面不关；返回先退一级目录，退到 / 才关（见下面挂在对话框内容里的 BackHandler）
+        properties = dialogStayOpen(backHandledInside = true),
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (path != "/") {
+                    IconButton(
+                        onClick = {
+                            path = path.substringBeforeLast('/').ifEmpty { "/" }
+                        }
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.common_back),
+                        )
+                    }
+                }
+                Text(title, style = MaterialTheme.typography.titleMedium)
+            }
+        },
+        text = {
+            // 返回先退一级，退到根目录才关。必须挂在对话框内容里：外面的 BackHandler
+            // 注册的是 Activity 的分发器，而返回事件进的是对话框窗口自己那层。
+            BackHandler {
+                val parent = path.substringBeforeLast('/').ifEmpty { "/" }
+                if (parent != path) path = parent else onDismiss()
+            }
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Mono(path, Modifier.padding(bottom = 4.dp))
+                if (error.isNotEmpty()) {
+                    Text(
+                        error.ifEmpty { stringResource(R.string.common_picker_read_dir_failed) },
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                if (!loading && entries.isEmpty()) {
+                    Text(stringResource(R.string.common_picker_empty_dir), style = MaterialTheme.typography.bodySmall)
+                }
+                // 目录排在前面：挑来源基本都是先进目录再选文件
+                entries.sortedWith(compareBy({ !it.isDir }, { it.name.lowercase() })).forEach { e ->
+                    val full = (if (path.endsWith("/")) path else "$path/") + e.name
+                    if (e.isDir) {
+                        Row(
+                            Modifier.fillMaxWidth().clickable { path = full }.padding(vertical = 10.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text("▸", color = MaterialTheme.colorScheme.primary)
+                            Text(e.name, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    } else {
+                        Row(
+                            Modifier.fillMaxWidth().clickable { onPick(full) }.padding(vertical = 10.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text("·", color = MaterialTheme.colorScheme.outline)
+                            Text(e.name, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            // 目录模式是合法来源，所以「选当前目录」必须给出来，不能只能选文件
+            Button(onClick = { onPick(path) }) { Text(stringResource(R.string.common_picker_choose_dir)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_close)) } },
+    )
+}

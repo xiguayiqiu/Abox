@@ -1,0 +1,21 @@
+// common namespace, English: bottom navigation, shared buttons and phrases.
+export default {
+  "nav.status": "Status",
+  "nav.containers": "Containers",
+  "nav.settings": "Settings",
+  "common.save": "Save",
+  "common.discard": "Discard",
+  "common.fallback_error": "Operation failed",
+  "common.no_system_confirm": "A native confirm dialog should not be used here: {msg}",
+  "common.no_system_prompt": "A native prompt dialog should not be used here: {msg}",
+  "common.binding_failed": "Operation failed. Retry or check root authorization.",
+  "common.close": "Close",
+  "common.retry": "Retry",
+  "common.loading": "Loading…",
+  "common.dismiss": "Dismiss notification",
+  "common.picker_title": "Select path",
+  "common.picker_read_dir_failed": "Unable to read the directory",
+  "common.picker_not_selectable": "This item cannot be selected",
+  "common.picker_empty_dir": "(empty directory)",
+  "common.picker_choose_dir": "Choose current directory",
+} as Record<string, string>;

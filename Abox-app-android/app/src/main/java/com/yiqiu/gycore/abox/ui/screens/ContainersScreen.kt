@@ -1,0 +1,381 @@
+package com.yiqiu.gycore.abox.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.yiqiu.gycore.abox.R
+import com.yiqiu.gycore.abox.abox.InstanceRow
+import com.yiqiu.gycore.abox.abox.StartRequest
+import com.yiqiu.gycore.abox.ui.AboxViewModel
+import com.yiqiu.gycore.abox.ui.components.CloudRepoDialog
+import androidx.compose.ui.res.painterResource
+import com.yiqiu.gycore.abox.ui.components.dialogStayOpen
+import com.yiqiu.gycore.abox.ui.components.MCard
+import com.yiqiu.gycore.abox.ui.components.PathPickerDialog
+import com.yiqiu.gycore.abox.ui.components.Mono
+import com.yiqiu.gycore.abox.ui.components.StatusChip
+import com.yiqiu.gycore.abox.ui.components.Tone
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** 解包输出留最后这么多行：只留尾部足够看出跑到哪一步，又不会把对话框撑爆。 */
+
+@Composable
+private fun stateLabel(state: String): String = when (state) {
+    "running" -> stringResource(R.string.labels_state_running)
+    "stale" -> stringResource(R.string.labels_state_stale)
+    "error" -> stringResource(R.string.labels_state_error)
+    else -> stringResource(R.string.labels_state_stopped)
+}
+
+private fun toneFor(state: String): Tone = when (state) {
+    "running" -> Tone.RUNNING
+    "stale" -> Tone.STALE
+    "stopped", "" -> Tone.STOPPED
+    else -> Tone.STALE
+}
+
+/** 容器页：实例列表 + 启停 + 新建（目录模式，压缩包先解包），对应 Vue 版 ContainersView。 */
+@Composable
+fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
+    var rows by remember { mutableStateOf<List<InstanceRow>>(emptyList()) }
+    var showAll by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf("") }
+    var createOpen by remember { mutableStateOf(false) }
+    var cloudOpen by remember { mutableStateOf(false) }
+    var presetSource by remember { mutableStateOf("") }
+    // 已存的启动方案：建容器时勾了「存为方案」就一直写盘，但这一版原生界面从没把列表画出来过，
+    // 于是「保存成功」之后用户在哪儿都看不到它（guide 里甚至写着「容器 → 已存方案 → 启动」）。
+    var profiles by remember { mutableStateOf<List<StartRequest>>(emptyList()) }
+    var editing by remember { mutableStateOf<StartRequest?>(null) }
+    // 删除方案要先问清楚：只删记录，还是连解出来的 rootfs 目录一起删
+    var deleting by remember { mutableStateOf<StartRequest?>(null) }
+    val scope = rememberCoroutineScope()
+    val c = vm.container
+    val stopFailedText = stringResource(R.string.containers_stop_failed)
+    val startFailedText = stringResource(R.string.containers_start_failed)
+    // 协程里不能调 stringResource，先把 context 拿到手，删除失败时再拼出带别名的整句
+    val uiContext = LocalContext.current
+
+    suspend fun refresh() {
+        val res = c.cli.instances(showAll)
+        rows = res.data ?: emptyList()
+        if (res.error != null) vm.setMessage(res.error)
+        // 方案是本地 JSON，不碰设备；跟实例列表一起刷，删完才会立刻从界面消失
+        profiles = withContext(Dispatchers.IO) { c.profiles.list() }
+    }
+
+    LaunchedEffect(showAll) { refresh() }
+
+    /**
+     * 按选择删方案：记录一定要删，rootfs 目录只在「彻底删除」时删。
+     * 还在被实例用的时候不碰目录——那等于把跑着的容器根目录抽掉。
+     */
+    fun deleteProfile(pr: StartRequest, deleteRootfs: Boolean) {
+        scope.launch {
+            val d = withContext(Dispatchers.IO) { c.profiles.delete(pr.name) }
+            if (!d.ok) {
+                vm.setMessage(d.error ?: uiContext.getString(R.string.containers_delete_profile_failed, pr.name))
+                refresh()
+                return@launch
+            }
+            if (deleteRootfs && pr.source.isNotEmpty()) {
+                val holder = rows.firstOrNull { it.image == pr.source }
+                if (holder != null) {
+                    vm.setMessage(
+                        uiContext.getString(R.string.containers_delete_profile_rootfs_in_use, pr.source, holder.name),
+                    )
+                } else {
+                    val rm = c.cli.removeRootfs(pr.source)
+                    if (!rm.ok) vm.setMessage(rm.error ?: "")
+                }
+            }
+            refresh()
+        }
+    }
+
+    // 用 Box 而不是再套一层 Scaffold：Scaffold 默认会把系统栏 insets 再算一遍，
+    // 父层已经减掉状态栏与底部导航，这里就会凭空多出一大段空白。
+    // 必须用传进来的 modifier（带父层的 insets 内边距）：直接 fillMaxSize 会铺到导航栏底下，
+    // 右下角的 FAB 就被底部栏挡住，看起来像「按钮没了」。
+    androidx.compose.foundation.layout.Box(modifier.fillMaxSize()) {
+        Column(
+            Modifier.fillMaxSize().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                // 两个 tab 永远可点，当前所在的那个用主色标出来。
+                // 之前是「当前项 disabled 置灰」，用户读到的是「这个按钮坏了」——
+                // 启动实例之后想切回运行中列表，看见灰的就不敢点（就是这么报上来的）。
+                TabButton(stringResource(R.string.containers_tab_active), selected = !showAll) { showAll = false }
+                TabButton(stringResource(R.string.containers_tab_all), selected = showAll) { showAll = true }
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = { cloudOpen = true }) {
+                    Icon(painterResource(R.drawable.ic_cloud), contentDescription = stringResource(R.string.containers_cloud_repo))
+                }
+                IconButton(onClick = { scope.launch { refresh() } }) {
+                    Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.containers_refresh))
+                }
+            }
+
+            if (rows.isEmpty() && profiles.isEmpty()) {
+                // 只留标题与提示：新建的入口就是右下角那个 FAB，卡片里再放一个同义按钮是重复
+                MCard(title = stringResource(R.string.containers_empty_title)) {
+                    Text(stringResource(R.string.containers_empty_hint), style = MaterialTheme.typography.bodyMedium)
+                }
+            } else {
+                // 列表自己滚动，外层 Column 不再套 verticalScroll（嵌套滚动会互相抢事件）
+                LazyColumn(
+                    Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(rows, key = { it.name }) { row ->
+                        MCard {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(row.name, style = MaterialTheme.typography.titleMedium)
+                                StatusChip(stateLabel(row.state), toneFor(row.state))
+                            }
+                            Mono(row.image)
+                            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (row.state == "running") {
+                                    Button(
+                                        onClick = {
+                                            busy = row.name
+                                            scope.launch {
+                                                val r = c.cli.stop(row.name)
+                                                if (!r.ok) vm.setMessage(r.error ?: stopFailedText)
+                                                busy = ""
+                                                refresh()
+                                            }
+                                        },
+                                        enabled = busy.isEmpty(),
+                                    ) { Text(stringResource(R.string.containers_stop)) }
+                                }
+                                // 运行中的行只留「停止」：摆一个灰的「启动」只会让人以为点不动是按钮坏了
+                                if (row.state != "running") {
+                                    TextButton(
+                                        onClick = {
+                                            busy = row.name
+                                            scope.launch {
+                                                val r = c.cli.start(StartRequest(name = row.name, source = row.image, net = row.net == "shared"))
+                                                if (!r.ok) vm.setMessage(r.error ?: startFailedText)
+                                                busy = ""
+                                                refresh()
+                                            }
+                                        },
+                                        enabled = busy.isEmpty(),
+                                    ) { Text(stringResource(R.string.containers_start)) }
+                                }
+                                // 进容器敲命令：终端已经内置在同一个 APK 里，不再跳外部应用
+                                TextButton(
+                                    onClick = {
+                                        vm.openTerminal(row.name, 0)
+                                    },
+                                    enabled = busy.isEmpty(),
+                                ) { Text(stringResource(R.string.containers_open_terminal)) }
+                            }
+                        }
+                    }
+
+                    if (profiles.isNotEmpty()) {
+                        item {
+                            Text(
+                                stringResource(R.string.containers_profiles_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 8.dp),
+                            )
+                        }
+                        items(profiles, key = { "profile-" + it.name }) { pr ->
+                            // 方案自己不带状态，靠同名实例那一行查；没有同名实例就是没启动过
+                            val st = rows.firstOrNull { r -> r.name == pr.name }?.state ?: ""
+                            MCard {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(pr.name, style = MaterialTheme.typography.titleMedium)
+                                    if (st.isNotEmpty()) StatusChip(stateLabel(st), toneFor(st))
+                                }
+                                Mono(pr.source)
+                                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(
+                                        onClick = {
+                                            busy = pr.name
+                                            scope.launch {
+                                                val r = c.cli.start(pr)
+                                                if (!r.ok) vm.setMessage(r.error ?: startFailedText)
+                                                busy = ""
+                                                refresh()
+                                            }
+                                        },
+                                        enabled = busy.isEmpty() && st != "running",
+                                    ) { Text(stringResource(R.string.containers_start)) }
+                                    // 方案正在被同名实例跑着：改记录和删记录都会把跑着的容器连根抽掉，
+                                    // 所以这两项在运行中直接禁用，先停实例再动方案。
+                                    TextButton(
+                                        onClick = { editing = pr },
+                                        enabled = busy.isEmpty() && st != "running",
+                                    ) { Text(stringResource(R.string.containers_edit)) }
+                                    TextButton(
+                                        onClick = { deleting = pr },
+                                        enabled = busy.isEmpty() && st != "running",
+                                    ) { Text(stringResource(R.string.containers_delete_profile)) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        FloatingActionButton(
+            onClick = { presetSource = ""; createOpen = true },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+        ) {
+            Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.containers_create_container))
+        }
+    }
+
+    if (cloudOpen) {
+        CloudRepoDialog(
+            vm = vm,
+            onDismiss = { cloudOpen = false },
+            onDownloaded = { path ->
+                // 下完直接回填到新建容器表单：压缩包会在建容器时交给 abox rootfs 解包
+                presetSource = path
+                createOpen = true
+            },
+        )
+    }
+
+    if (createOpen) {
+        CreateProfileDialog(
+            vm = vm,
+            initialSource = presetSource,
+            onDismiss = { createOpen = false },
+            onDone = { scope.launch { refresh() } },
+        )
+    }
+
+    editing?.let { target ->
+        EditProfileDialog(
+            vm = vm,
+            original = target,
+            onDismiss = { editing = null },
+            onDone = { scope.launch { refresh() } },
+        )
+    }
+
+    // 删除方案先问一句：只删记录，还是连解出来的 rootfs 目录一起删。
+    // 以前没有这一步，代码里写着「顺带删 rootfs」，但那条路被路径白名单挡死（BADPATH），
+    // 于是既没问也没删干净——几 GB 的孤儿目录就这么留下。
+    deleting?.let { pr ->
+        val holder = rows.firstOrNull { it.image == pr.source }
+        val canDeleteRootfs = pr.source.isNotEmpty() && holder == null && busy.isEmpty()
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            properties = dialogStayOpen(),
+            title = { Text(stringResource(R.string.containers_delete_profile_title, pr.name)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (pr.source.isNotEmpty()) {
+                        Text(
+                            stringResource(R.string.containers_delete_profile_source),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Mono(pr.source)
+                    }
+                    if (pr.source.isNotEmpty() && holder != null) {
+                        Text(
+                            stringResource(R.string.containers_delete_profile_in_use, holder.name),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            },
+            // 三个动作整宽竖排：横排会被挤出对话框（和「需要重启」那个弹窗同一个理由）
+            confirmButton = {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    TextButton(
+                        onClick = {
+                            deleting = null
+                            deleteProfile(pr, deleteRootfs = true)
+                        },
+                        enabled = canDeleteRootfs,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(stringResource(R.string.containers_delete_profile_full)) }
+                    TextButton(
+                        onClick = {
+                            deleting = null
+                            deleteProfile(pr, deleteRootfs = false)
+                        },
+                        enabled = busy.isEmpty(),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(stringResource(R.string.containers_delete_profile_only)) }
+                    TextButton(
+                        onClick = { deleting = null },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(stringResource(R.string.containers_cancel)) }
+                }
+            },
+        )
+    }
+}
+
+/**
+ * 列表过滤 tab：永远可点，当前项用主色 + 加粗标出来。
+ *
+ * 不用 `enabled = 当前项` 那种「把已选中的禁用掉」的写法：置灰在用户眼里就是坏了，
+ * 而这里没有任何东西需要被禁用——切换本身是无害的。
+ */
+@Composable
+private fun TabButton(label: String, selected: Boolean, onClick: () -> Unit) {
+    TextButton(onClick = onClick) {
+        Text(
+            label,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+        )
+    }
+}

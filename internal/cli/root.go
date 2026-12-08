@@ -61,19 +61,16 @@ func newRoot() *cobra.Command {
 
 单个静态二进制同时是 CLI、实例守护进程和容器会话进程，push 到设备就能用。
 
-  # 1. PC 上制作发行版磁盘（不需要 root，也不需要 loop 挂载）
-  abox img create ubuntu 4G -o ~/
-  abox img rootfs ubuntu-rootfs.tar.gz ~/ubuntu.ext4 -o .
+  # 1. 制作 rootfs 目录（纯 Go 解包，不需要 root，也不需要 loop 挂载）
+  abox rootfs ubuntu.tar.gz /data/adb/abox/ubuntu-rootfs
+  abox start -r /data/adb/abox/ubuntu-rootfs -n ubuntu --net
 
-  # 2. 推到设备并启动（/data/local/tmp 只当中转：Android 11+ 开机就清）
+  # 2. 推到设备（/data/local/tmp 只当中转：Android 11+ 开机就清）
   adb push dist/abox-android-arm64 /data/local/tmp/abox.new
-  adb shell su -c 'mkdir -p /data/adb/abox/bin && mv /data/local/tmp/abox.new /data/adb/abox/bin/abox && chmod 755 /data/adb/abox/bin/abox'
-  adb push ~/ubuntu.ext4 /data/local/tmp/
-  adb shell su -c 'mv /data/local/tmp/ubuntu.ext4 /data/adb/abox/'
-  abox start /data/adb/abox/ubuntu.ext4 -n ubuntu -net
+  adb shell su -c 'mkdir -p /data/local/abox/bin && mv /data/local/tmp/abox.new /data/local/abox/bin/abox && chmod 755 /data/local/abox/bin/abox'
 
-  #    装成 Magisk 模块更省事：/system/bin/abox 直接进 PATH（make module）
-  #    不想做磁盘就直接用解包好的目录（不占 loop 设备）
+  #    make push 会原子写到 /data/local/abox/bin/abox，并把软链接补进 root shell 的 PATH
+  #    来源只有一个：解包好的 rootfs 目录，直接 chroot，不占 loop 设备
   abox start -r /data/adb/abox/ubuntu-rootfs -n ubuntu -net
 
   # 3. 用起来
@@ -88,7 +85,7 @@ func newRoot() *cobra.Command {
 ColorOS/OxygenOS 设备在 eBPF 层丢掉容器 netns 的流量，做出来也用不了。
 
 状态目录：$ABOX_HOME，Android 默认 /data/adb/abox（/data/local/tmp 会被开机清理，
-别把状态与磁盘放那儿），PC 默认 ~/.abox。`,
+别把状态放那儿），PC 默认 ~/.abox。`,
 		Version:       Version,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -110,7 +107,7 @@ ColorOS/OxygenOS 设备在 eBPF 层丢掉容器 netns 的流量，做出来也�
 	})
 
 	root.AddGroup(
-		&cobra.Group{ID: "image", Title: "磁盘与 rootfs（可在 PC 做完再 push 到设备）"},
+		&cobra.Group{ID: "image", Title: "rootfs 制作（可在 PC 做完再 push 到设备）"},
 		&cobra.Group{ID: "instance", Title: "实例生命周期（需要 root）"},
 		&cobra.Group{ID: "use", Title: "进入已启动的实例"},
 		&cobra.Group{ID: "misc", Title: "其它"},
@@ -118,10 +115,9 @@ ColorOS/OxygenOS 设备在 eBPF 层丢掉容器 netns 的流量，做出来也�
 
 	// 自动生成的 completion / help 也归到「其它」分组，避免出现英文的 Additional Commands
 	root.AddCommand(
-		newImgCmd(),
+		withGroup(newRootfsCmd(), "image"),
 		withGroup(newStartCmd(), "instance"),
 		withGroup(newStopCmd(), "instance"),
-		withGroup(newUmountCmd(), "instance"),
 		withGroup(newPsCmd(), "instance"),
 		withGroup(newStatusCmd(), "instance"),
 		withGroup(newExecCmd(), "use"),

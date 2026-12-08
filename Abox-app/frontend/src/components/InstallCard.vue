@@ -2,16 +2,23 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { Events } from "@wailsio/runtime";
 import MIcon from "./MIcon.vue";
+import InlineError from "./InlineError.vue";
 import { InstallService } from "../../bindings/aboxapp";
-import { toast, useDialogBack, ver } from "../store";
+import { useDialogBack, useMsg } from "../store";
+import { t } from "../i18n";
+
+const { msg, setErr, setInfo, clear } = useMsg();
+
+// abox 二进制在设备上的唯一落点，与 runner.go 的 aboxBin 一致。
+const BIN = "/data/local/abox/bin/abox";
 
 const status = ref<any>(null);
-const e2fs = ref<any>(null);
 const lastError = ref("");
 const showProbe = ref(false);
 const loading = ref(false);
 const busy = ref("");
 const confirmReboot = ref(false);
+const rebooting = ref(false);
 useDialogBack(confirmReboot, () => (confirmReboot.value = false));
 
 // 实时安装日志（install:log 事件）
@@ -46,89 +53,70 @@ function eventPayload(ev: any) {
   return Array.isArray(d) ? d[0] : d;
 }
 
-const moduleInstalled = computed(() => (status.value?.modulePaths?.length ?? 0) > 0);
-const versionMismatch = computed(() => {
-  const s = status.value;
-  return s?.moduleVersion && s?.embeddedVersion && s.moduleVersion !== s.embeddedVersion;
-});
+const hasLegacy = computed(() => !!status.value?.legacyModulePresent || !!status.value?.systemBinPresent);
+const nothingToClean = computed(
+  () => !status.value?.installed && !status.value?.staleLinkDirs?.length && !hasLegacy.value
+);
 
 async function refresh() {
   loading.value = true;
   try {
-    const [res, e2] = await Promise.all([InstallService.Status(), InstallService.E2fsStatus()]);
+    const res = await InstallService.Status();
     status.value = res.data;
-    e2fs.value = e2.data;
     lastError.value = res.error || "";
-    if (res.error) toast(res.error, "error");
+    if (res.error) setErr(res.error);
   } catch (e: any) {
-    toast(e?.message || "检查安装状态失败", "error");
+    setErr(e?.message || t("install.status_check_failed"));
   } finally {
     loading.value = false;
   }
 }
 
-async function installE2fs() {
-  busy.value = "e2fs";
-  startLog("e2fs", "安装 e2fsprogs 工具集");
+// 落点和 PATH 链接都在 /data 上，装完当场可用：安装流程不再弹重启。
+async function install() {
+  busy.value = "install";
+  startLog("install", t("install.log_install"));
   try {
-    const res = await InstallService.InstallE2fs();
-    toast(res.ok ? res.message || "e2fsprogs 已安装" : res.error || "安装失败", res.ok ? "info" : "error");
-    if (res.ok) emit("changed");
+    const res = await InstallService.Install();
+    if (!res.ok) setErr(res.error || t("install.install_failed"));
+    else if (res.message) setInfo(res.message);
+    emit("changed");
     refresh();
   } finally {
     busy.value = "";
   }
 }
 
-async function uninstallE2fs() {
-  busy.value = "e2fs";
-  startLog("e2fs", "卸载 e2fsprogs 工具集");
+// 清理后才需要追问重启：旧模块被 magic mount 挂出来的 /system/bin/abox
+// 在本次开机内摘不掉，只有完整重启才彻底消失。
+async function cleanup() {
+  const mountViewLeft = !!status.value?.systemBinPresent;
+  busy.value = "cleanup";
+  startLog("cleanup", t("install.log_cleanup"));
   try {
-    const res = await InstallService.UninstallE2fs();
-    toast(res.ok ? res.message || "e2fsprogs 已卸载" : res.error || "卸载失败", res.ok ? "info" : "error");
+    const res = await InstallService.Cleanup();
+    if (!res.ok) setErr(res.error || t("install.cleanup_failed"));
+    else if (res.message) setInfo(res.message);
+    if (res.ok && mountViewLeft) confirmReboot.value = true;
+    emit("changed");
     refresh();
   } finally {
     busy.value = "";
   }
 }
 
-async function quickInstall() {
-  busy.value = "quick";
-  startLog("quick", "快速安装 abox 到 /data/adb/abox/bin");
+// 发出重启后 App 自己会随框架一起被带走，正常路径看不到返回；只有失败才需要报出来。
+// 失败时不关弹窗：软重启在这台机器上被拒（Magisk / KernelSU 给的上下文不同），
+// 让用户当场改选硬件级重启，而不是回到卡片里再走一遍流程。
+async function chooseReboot(kind: "soft" | "hard") {
+  if (rebooting.value) return;
+  rebooting.value = true;
   try {
-    const res = await InstallService.QuickInstall();
-    toast(res.ok ? res.message || "已安装" : res.error || "安装失败", res.ok ? "info" : "error");
-    if (res.ok) emit("changed");
-    refresh();
+    const res = await InstallService.Reboot(kind);
+    if (res.ok) confirmReboot.value = false;
+    else setErr(res.error || t("install.reboot_send_failed"));
   } finally {
-    busy.value = "";
-  }
-}
-
-async function installModule() {
-  busy.value = "module";
-  startLog("module", "安装 Magisk 模块（需 root 授权）");
-  try {
-    const res = await InstallService.InstallModule();
-    toast(res.ok ? res.message || "模块已安装，请重启生效" : res.error || "安装失败", res.ok ? "info" : "error");
-    if (res.ok) {
-      confirmReboot.value = true;
-      emit("changed");
-    }
-    refresh();
-  } finally {
-    busy.value = "";
-  }
-}
-
-async function uninstallModule() {
-  busy.value = "uninstall";
-  try {
-    const res = await InstallService.UninstallModule();
-    toast(res.ok ? res.message || "已移除" : res.error || "卸载失败", res.ok ? "info" : "error");
-    refresh();
-  } finally {
-    busy.value = "";
+    rebooting.value = false;
   }
 }
 
@@ -149,101 +137,67 @@ defineExpose({ refresh });
 <template>
   <div class="card card-filled">
     <div class="row-between">
-      <span class="title-md">Abox 安装</span>
+      <span class="title-md">{{ t("install.title") }}</span>
       <button class="icon-btn" @click="refresh" :disabled="loading"><MIcon name="refresh" /></button>
     </div>
-    <div v-if="loading && !status" class="row" style="padding: 8px 0"><span class="spinner" /> 正在检查设备状态…</div>
+    <div v-if="loading && !status" class="row" style="padding: 8px 0"><span class="spinner" /> {{ t("install.checking_device") }}</div>
     <template v-else-if="status">
       <div v-if="!status.suOk" class="body-sm" style="color: var(--m3-error); margin: 8px 0">
-        未获得 Root：{{ lastError || "su 不可用或未授权" }}
-        <button class="btn btn-text btn-sm" @click="showProbe = !showProbe">{{ showProbe ? "收起诊断" : "查看诊断" }}</button>
+        {{ t("install.no_root", { detail: lastError || t("install.su_unavailable") }) }}
+        <button class="btn btn-text btn-sm" @click="showProbe = !showProbe">{{ showProbe ? t("install.diagnostics_hide") : t("install.diagnostics_show") }}</button>
       </div>
       <div v-else class="kv"><span class="k">Root</span><span class="v">
-        <span class="chip chip-running"><span class="dot" />已授权</span>
+        <span class="chip chip-running"><span class="dot" />{{ t("install.root_granted") }}</span>
         <span v-if="status.suResolved" class="mono muted" style="margin-left: 6px">{{ status.suResolved }}</span>
       </span></div>
-      <div v-if="showProbe" class="probe mono">{{ status.suProbeLog || lastError || "（无探测记录：su 已就绪或使用了手动配置的路径）" }}</div>
-      <div class="kv"><span class="k">Magisk 模块</span><span class="v">
-        <template v-if="moduleInstalled">
-          <span class="chip" :class="status.moduleDisabled ? 'chip-stale' : 'chip-running'">
-            <span class="dot" />{{ status.moduleDisabled ? "已禁用/待移除" : "已安装" }}
-          </span>
-          <span v-if="status.moduleVersion" class="mono muted"> {{ ver(status.moduleVersion) }}</span>
-          <span v-if="versionMismatch" class="chip chip-stale" style="margin-left: 6px"><span class="dot" />App 内置 {{ ver(status.embeddedVersion) }}</span>
-        </template>
-        <span v-else class="chip chip-stopped"><span class="dot" />未安装</span>
-        <span v-if="!moduleInstalled && status.embeddedVersion" class="muted mono"> App 内置 {{ ver(status.embeddedVersion) }}</span>
+      <div v-if="showProbe" class="probe mono">{{ status.suProbeLog || lastError || t("install.probe_empty") }}</div>
+      <div class="kv"><span class="k">{{ t("install.bin_landing") }}</span><span class="v">
+        <span v-if="status.installed" class="chip chip-running"><span class="dot" />{{ t("install.bin_exists") }}</span>
+        <span v-else class="chip chip-stopped"><span class="dot" />{{ t("install.bin_absent") }}</span>
+        <div class="mono muted">{{ BIN }}</div>
       </span></div>
-      <div class="kv"><span class="k">/system/bin/abox</span><span class="v">
-        <span v-if="status.systemInstalled" class="chip chip-running"><span class="dot" />存在</span>
-        <span v-else class="chip chip-stopped">不存在</span>
+      <div v-if="status.aboxVersion" class="kv"><span class="k">{{ t("install.installed_version") }}</span><span class="v mono">{{ status.aboxVersion }}</span></div>
+      <div class="kv"><span class="k">{{ t("install.path_links") }}</span><span class="v">
+        <span v-if="status.linkDirs?.length" class="chip chip-running"><span class="dot" />{{ status.linkDirs.join(", ") }}</span>
+        <span v-else class="chip chip-stopped"><span class="dot" />{{ t("install.path_links_none") }}</span>
+        <span v-if="status.staleLinkDirs?.length" class="chip chip-stale" style="margin-left: 6px"><span class="dot" />{{ t("install.path_links_stale") }}</span>
       </span></div>
-      <div class="kv"><span class="k">/data/adb/abox/bin/abox</span><span class="v">
-        <span v-if="status.persistentInstalled" class="chip chip-running"><span class="dot" />存在</span>
-        <span v-else class="chip chip-stopped">不存在</span>
+      <!-- 旧模块只读探测：项目不再提供模块，装过就该清一次，不然管理器列表里多一个空转模块。 -->
+      <div class="kv"><span class="k">{{ t("install.legacy_module") }}</span><span class="v">
+        <span v-if="status.legacyModulePresent" class="chip chip-stale"><span class="dot" />{{ t("install.legacy_present") }}</span>
+        <span v-else class="chip chip-running"><span class="dot" />{{ t("install.legacy_absent") }}</span>
+        <span v-if="status.systemBinPresent" class="chip chip-stale" style="margin-left: 6px"><span class="dot" />{{ t("install.systembin_view") }} · {{ t("install.systembin_present") }}</span>
       </span></div>
-      <div class="kv"><span class="k">/data/local/tmp/abox<span class="muted">（旧位置）</span></span><span class="v">
-        <span v-if="status.tmpInstalled" class="chip chip-stale"><span class="dot" />重启会被清</span>
-        <span v-else class="chip chip-stopped">不存在</span>
-      </span></div>
-      <div v-if="status.systemVersion" class="kv"><span class="k">已装版本</span><span class="v mono">{{ status.systemVersion }}</span></div>
-      <div v-if="status.managers?.length" class="kv"><span class="k">Root 管理器</span><span class="v mono">{{ status.managers.join(", ") }}</span></div>
+      <div v-if="status.managers?.length" class="kv"><span class="k">{{ t("install.root_managers") }}</span><span class="v mono">{{ status.managers.join(", ") }}</span></div>
+      <div v-if="!status.hasEmbedded" class="body-sm" style="color: var(--m3-error); margin: 8px 0">
+        {{ t("install.embedded_missing") }}
+      </div>
+
+      <InlineError v-if="msg" :text="msg.text" :kind="msg.kind" @dismiss="clear()" />
 
       <div class="row" style="margin-top: 12px; flex-wrap: wrap; gap: 8px">
-        <button class="btn btn-filled btn-sm" :disabled="busy !== '' || !status.suOk" @click="quickInstall">
-          <span v-if="busy === 'quick'" class="spinner" /><MIcon v-else name="play" :size="16" />
-          {{ status.persistentInstalled ? "重新安装到 /data/adb/abox" : "快速安装 (root)" }}
+        <button class="btn btn-filled btn-sm" :disabled="busy !== '' || !status.suOk || !status.hasEmbedded" @click="install">
+          <span v-if="busy === 'install'" class="spinner" /><MIcon v-else name="box" :size="16" />
+          {{ status.installed ? t("install.reinstall") : t("install.install") }}
         </button>
-        <button class="btn btn-tonal btn-sm" :disabled="busy !== '' || !status.suOk || !status.hasEmbedded" @click="installModule">
-          <span v-if="busy === 'module'" class="spinner" /><MIcon v-else name="box" :size="16" />
-          {{ moduleInstalled ? (versionMismatch ? "更新 Magisk 模块" : "重装 Magisk 模块") : "安装 Magisk 模块 (root)" }}
-        </button>
-        <button v-if="moduleInstalled" class="btn btn-text btn-sm" style="color: var(--m3-error)" :disabled="busy !== ''" @click="uninstallModule">
-          <MIcon name="delete" :size="16" /> 卸载模块
+        <button v-if="!nothingToClean" class="btn btn-text btn-sm" style="color: var(--m3-error)" :disabled="busy !== ''" @click="cleanup">
+          <MIcon name="delete" :size="16" /> {{ t("install.cleanup") }}
         </button>
         <button v-if="logLines.length" class="btn btn-text btn-sm" @click="logOpen = true">
-          <MIcon name="terminal" :size="16" /> 安装日志
+          <MIcon name="terminal" :size="16" /> {{ t("install.log_title") }}
         </button>
       </div>
       <p class="body-sm muted" style="margin-top: 8px">
-        快速安装免重启立即可用；模块安装把 abox 放进 /system/bin（进 PATH），需要重启。
-      </p>
-
-      <div class="divider"></div>
-
-      <div class="row-between">
-        <span class="title-sm">e2fsprogs 工具集</span>
-        <span class="chip" :class="e2fs?.installed ? 'chip-running' : 'chip-stopped'">
-          <span class="dot" />{{ e2fs?.installed ? "已安装" : "未安装" }}
-        </span>
-      </div>
-      <div class="kv"><span class="k">版本</span><span class="v mono">
-        {{ e2fs?.version || e2fs?.embeddedVersion || "-" }}
-        <span v-if="e2fs?.embeddedVersion" class="muted">（内置 {{ ver(e2fs.embeddedVersion) }}）</span>
-      </span></div>
-      <div v-if="e2fs?.found?.length" class="kv"><span class="k">已检测到</span><span class="v mono">{{ e2fs.found.join(", ") }}</span></div>
-      <div class="row" style="margin-top: 8px; flex-wrap: wrap; gap: 8px">
-        <button class="btn btn-tonal btn-sm" :disabled="busy !== '' || !status.suOk || !e2fs?.hasEmbedded" @click="installE2fs">
-          <span v-if="busy === 'e2fs'" class="spinner" /><MIcon v-else name="box" :size="16" />
-          {{ e2fs?.installed ? "更新 e2fsprogs" : "安装 e2fsprogs (root)" }}
-        </button>
-        <button v-if="e2fs?.installed" class="btn btn-text btn-sm" style="color: var(--m3-error)" :disabled="busy !== '' || !status.suOk" @click="uninstallE2fs">
-          <MIcon name="delete" :size="16" /> 卸载 e2fsprogs
-        </button>
-      </div>
-      <p class="body-sm muted" style="margin-top: 6px">
-        新版 abox 已内置 mke2fs/e2fsck/resize2fs/debugfs/dumpe2fs/tune2fs（首次用到时解包到
-        ABOX_HOME/e2fs），磁盘工具不再依赖本行；这里只用于设备上还是旧版 abox，
-        或希望容器内也能直接调用这些工具的场景。装到
-        {{ e2fs?.dir || "/data/adb/abox/bin" }}。
+        {{ t("install.hint_pre") }}<span class="mono">{{ BIN }}</span>{{ t("install.hint_post") }}
+        {{ t("install.hint_rootfs") }}
       </p>
     </template>
     <template v-else>
       <div class="body-sm" style="margin: 8px 0">
-        {{ lastError || "无法读取设备状态" }}
+        {{ lastError || t("install.state_unavailable") }}
       </div>
       <button class="btn btn-outlined btn-sm" @click="refresh" :disabled="loading">
-        <MIcon name="refresh" :size="16" /> 重新检查
+        <MIcon name="refresh" :size="16" /> {{ t("install.recheck") }}
       </button>
     </template>
 
@@ -251,28 +205,30 @@ defineExpose({ refresh });
     <div v-if="logOpen" class="dialog-scrim">
       <div class="m3-dialog">
         <div class="dlg-headline">
-          安装日志
+          {{ t("install.log_title") }}
           <span v-if="busy !== ''" class="spinner" style="margin-left: 8px; vertical-align: middle" />
         </div>
         <div ref="logBox" class="logbox mono">
           <div v-for="(l, idx) in logLines" :key="idx" class="log-line" :class="'k-' + l.kind">
             <span class="log-ts">{{ l.ts }}</span> {{ l.line }}
           </div>
-          <div v-if="busy !== ''" class="muted" style="padding: 6px 0">执行中…（首次会弹 Root 授权，请允许）</div>
+          <div v-if="busy !== ''" class="muted" style="padding: 6px 0">{{ t("install.running_hint") }}</div>
         </div>
         <div class="dlg-actions">
-          <button v-if="busy === ''" class="btn btn-text" @click="refresh(); startLog(logSession, '重新检查后再次尝试')">重试</button>
-          <button class="btn btn-filled" @click="logOpen = false">关闭</button>
+          <button v-if="busy === ''" class="btn btn-text" @click="refresh(); startLog(logSession, t('install.retry_after_recheck'))">{{ t("common.retry") }}</button>
+          <button class="btn btn-filled" @click="logOpen = false">{{ t("common.close") }}</button>
         </div>
       </div>
     </div>
 
+    <!-- 仅清理旧模块残留后弹出：挂载视图只有完整重启才消失，所以不给「稍后再说」 -->
     <div v-if="confirmReboot" class="dialog-scrim">
       <div class="m3-dialog">
-        <div class="dlg-headline">模块已安装</div>
-        <div class="dlg-body">重启手机后 <span class="mono">/system/bin/abox</span> 才会生效。也可以先用“快速安装”免重启使用。</div>
-        <div class="dlg-actions">
-          <button class="btn btn-filled" @click="confirmReboot = false">知道了</button>
+        <div class="dlg-headline">{{ t("install.reboot_title") }}</div>
+        <div class="dlg-body">{{ t("install.reboot_body") }}</div>
+        <div class="dlg-actions reboot-actions">
+          <button class="btn btn-outlined" :disabled="rebooting" @click="chooseReboot('soft')">{{ t("install.reboot_soft") }}</button>
+          <button class="btn btn-filled" :disabled="rebooting" @click="chooseReboot('hard')">{{ t("install.reboot_hard") }}</button>
         </div>
       </div>
     </div>
@@ -280,7 +236,16 @@ defineExpose({ refresh });
 </template>
 
 <style scoped>
-.divider { height: 1px; background: var(--m3-outline-variant); margin: 16px 0 12px; }
+/* 重启方式两个按钮都带取舍说明，横排会把左边挤到对话框外面；改成整宽竖排 */
+.reboot-actions {
+  flex-direction: column;
+  align-items: stretch;
+}
+.reboot-actions .btn {
+  width: 100%;
+  justify-content: center;
+  white-space: normal;
+}
 .logbox {
   background: var(--m3-surface-container-lowest);
   border: 1px solid var(--m3-outline-variant);

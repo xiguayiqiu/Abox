@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 内置终端场景默认深色；跟随系统单独给一个主题，在 Activity 里按偏好 setTheme。
+         加 .Embedded 后缀是为了不和宿主可能自带的 Theme.AboxTerminal 撞名。 -->
+    <style name="Theme.AboxTerminal.Embedded" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:statusBarColor">@color/term_bg</item>
+        <item name="android:navigationBarColor">@color/term_bg</item>
+    </style>
+
+    <style name="Theme.AboxTerminal.Embedded.Light" parent="Theme.Material3.Light.NoActionBar" />
+
+    <style name="Theme.AboxTerminal.Embedded.DayNight" parent="Theme.Material3.DayNight.NoActionBar" />
+
+    <!-- 以下两个样式供 activity_terminal 使用，取值来自 Abox-terminal -->
+    <style name="TermActionIcon">
+        <item name="android:layout_width">36dp</item>
+        <item name="android:layout_height">36dp</item>
+        <item name="android:layout_marginStart">2dp</item>
+        <item name="android:padding">7dp</item>
+        <item name="android:scaleType">fitCenter</item>
+        <item name="android:tint">@color/term_action_fg</item>
+        <item name="android:background">?attr/selectableItemBackgroundBorderless</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+    </style>
+
+    <style name="ExtraKey">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_margin">2dp</item>
+        <item name="android:background">@drawable/key_bg</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:singleLine">true</item>
+        <item name="android:paddingHorizontal">4dp</item>
+        <item name="android:paddingVertical">8dp</item>
+        <item name="android:textColor">@color/key_fg</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+    </style>
+</resources>

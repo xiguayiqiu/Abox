@@ -1,0 +1,401 @@
+package com.yiqiu.gycore.abox.terminal
+
+import android.content.ClipboardManager
+import android.content.ClipData
+import android.content.Context
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
+import android.view.inputmethod.InputMethodManager
+import android.widget.ImageButton
+import android.widget.TextView
+import androidx.activity.addCallback
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import com.termux.terminal.KeyHandler
+import com.termux.terminal.PipeTerminalSession
+import com.termux.terminal.TerminalSession
+import com.termux.terminal.TerminalSessionClient
+import com.termux.view.TerminalView
+import com.termux.view.TerminalViewClient
+
+class TerminalActivity : AppCompatActivity() {
+
+    companion object {
+        const val EXTRA_NAME = "instance"
+        const val EXTRA_SESSION = "session"
+    }
+
+    private lateinit var prefs: TermPrefs
+    private lateinit var terminalView: TerminalView
+    private lateinit var titleText: TextView
+    private lateinit var statusText: TextView
+    private var session: PipeTerminalSession? = null
+    private var instanceName = ""
+    private var sessionNo = 0
+
+    // Termux 同款粘键：点亮后下一个按键带修饰，发完自动熄灭
+    private var ctrlDown = false
+    private var altDown = false
+    private var shiftDown = false
+
+    private val main = Handler(Looper.getMainLooper())
+    private var pendingStty: Runnable? = null
+    private var lastSttyCols = -1
+    // 本页创建时用的主题；偏好被外部改掉后返回本页时整页重建换肤
+    private var appliedTheme = ""
+
+    /** TerminalRenderer 收的是像素；偏好按 sp 存，调用前换算。 */
+    private fun fontPx(sp: Int): Int =
+        (sp * resources.displayMetrics.scaledDensity).toInt()
+
+    private val bridge = Bridge()
+
+    /** PipeTerminalSession + TerminalView 的回调集合（一个对象同时实现两套接口）。 */
+    inner class Bridge : TerminalSessionClient, TerminalViewClient {
+
+        // ---- TerminalSessionClient ----
+        override fun onTextChanged(changedSession: TerminalSession) {
+            if (statusText.text == getString(R.string.connecting)) statusText.text = getString(R.string.connected)
+            terminalView.onScreenUpdated()
+        }
+
+        override fun onTitleChanged(changedSession: TerminalSession) {
+            changedSession.title?.let { titleText.text = "$instanceName · $it" }
+        }
+
+        override fun onSessionFinished(finishedSession: TerminalSession) {
+            statusText.text = getString(R.string.disconnected)
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+            imm.hideSoftInputFromWindow(terminalView.windowToken, 0)
+        }
+
+        override fun onCopyTextToClipboard(session: TerminalSession, text: String) {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("Abox-Terminal", text))
+        }
+
+        override fun onPasteTextFromClipboard(session: TerminalSession) {
+            pasteFromClipboard()
+        }
+
+        override fun onBell(session: TerminalSession) {
+            when (prefs.bell) {
+                // 响铃只是反馈，不能因为它把整个会话带走：缺 VIBRATE 或系统振动服务出问题时
+                // vibrate() 会抛 SecurityException/其他异常，而这里是主线程上的消息回调。
+                "vibrate" -> runCatching {
+                    getSystemService(android.os.Vibrator::class.java)?.vibrate(60)
+                }
+                "sound" -> runCatching {
+                    android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION)
+                        ?.let { android.media.RingtoneManager.getRingtone(this@TerminalActivity, it)?.play() }
+                }
+                // silent：什么都不做
+            }
+        }
+        override fun onColorsChanged(session: TerminalSession) {}
+        override fun onTerminalCursorStateChange(state: Boolean) {}
+        override fun getTerminalCursorStyle(): Int = prefs.cursorStyle
+
+        override fun logError(tag: String, message: String) {}
+        override fun logWarn(tag: String, message: String) {}
+        override fun logInfo(tag: String, message: String) {}
+        override fun logDebug(tag: String, message: String) {}
+        override fun logVerbose(tag: String, message: String) {}
+        override fun logStackTraceWithMessage(tag: String, message: String, e: Exception) {}
+        override fun logStackTrace(tag: String, e: Exception) {}
+
+        // ---- TerminalViewClient ----
+        // 阈值缩放：识别器把逐帧增量累积成 mScaleFactor 传进来，越过阈值才变一档字号并把累积复位（返回 1f）。
+        // 两个方向按对数对称（1 / 1.1），否则往回缩要比放大捏得更远，手感一边轻一边重。
+        // 累积器归零在 TerminalView 的手势结束处做——留着上一次的残值，下一次就会一碰就跳档。
+        override fun onScale(scale: Float): Float {
+            val step = when {
+                scale > 1.1f -> 1
+                scale < 1f / 1.1f -> -1
+                else -> 0
+            }
+            if (step == 0) return scale
+            val next = (prefs.fontSizeSp + step).coerceIn(TermPrefs.MIN_FONT, TermPrefs.MAX_FONT)
+            if (next != prefs.fontSizeSp) {
+                prefs.fontSizeSp = next
+                terminalView.setTextSize(fontPx(next))
+            }
+            return 1.0f
+        }
+
+        override fun onSingleTapUp(e: MotionEvent) {
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+            imm.showSoftInput(terminalView, InputMethodManager.SHOW_IMPLICIT)
+        }
+
+        override fun shouldBackButtonBeMappedToEscape() = false
+        override fun shouldEnforceCharBasedInput() = false
+        override fun shouldUseCtrlSpaceWorkaround() = false
+        override fun isTerminalViewSelected() = terminalView.isFocused
+
+        override fun copyModeChanged(copyMode: Boolean) {}
+
+        override fun onKeyDown(keyCode: Int, e: KeyEvent, session: TerminalSession): Boolean = false
+
+        override fun onKeyUp(keyCode: Int, e: KeyEvent) = false
+
+        override fun onLongPress(event: MotionEvent): Boolean {
+            // 长按交给 TerminalView 自带的选择手柄，但选择模式下先落一笔粘贴入口
+            return false
+        }
+
+        override fun readControlKey() = ctrlDown
+        override fun readAltKey() = altDown
+        override fun readShiftKey() = shiftDown
+        override fun readFnKey() = false
+
+        override fun onCodePoint(codePoint: Int, ctrlDownFromEvent: Boolean, session: TerminalSession): Boolean {
+            if (!hasSticky() || ctrlDownFromEvent) return false
+            // 粘键生效：对输入法来的下一个字符套用修饰后吞掉这次输入
+            val sb = StringBuilder()
+            if (altDown) sb.append('\u001b')
+            var cp = codePoint
+            if (shiftDown && cp in 'a'.code..'z'.code) cp -= 32
+            if (ctrlDown) cp = cp and 0x1f
+            sb.appendCodePoint(cp)
+            writeString(sb.toString())
+            clearSticky()
+            return true
+        }
+
+        override fun onEmulatorSet() {
+            terminalView.setTopRow(0)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        prefs = TermPrefs(this)
+        applyTheme()
+        appliedTheme = prefs.theme
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_terminal)
+
+        instanceName = intent.getStringExtra(EXTRA_NAME).orEmpty()
+        sessionNo = intent.getIntExtra(EXTRA_SESSION, 0)
+
+        titleText = findViewById(R.id.term_title)
+        statusText = findViewById(R.id.term_status)
+        terminalView = findViewById(R.id.terminal_view)
+        // setTextSize 传 mRenderer==null 时默认用 MONOSPACE 字体；字体族随后由 applyAppearance 套用
+        terminalView.setTerminalViewClient(bridge)
+        applyAppearance()
+
+        titleText.text = getString(R.string.session_title, instanceName, sessionNo)
+        findViewById<View>(R.id.term_header).padTopForStatusBars()
+        findViewById<View>(R.id.key_rows).padBottomForBars()
+        // 终端面恒为深色，状态栏图标不跟主题翻转
+        window.setLightStatusBar(false)
+        wireBack()
+        action(R.id.btn_close, R.string.close) { finish() }
+        action(R.id.btn_fit, R.string.fit) { sendStty(true) }
+        action(R.id.btn_paste, R.string.paste) { pasteFromClipboard() }
+        action(R.id.btn_reconnect, R.string.reconnect) { reconnect() }
+
+        // Termux 同款按键：功能键走 handleKeyCode（带粘键修饰、跟随 cursor-app 模式），
+        // 字面键直接写文本，「—」长按弹「|」。
+        findViewById<TextView>(R.id.key_esc).setOnClickListener { dispatchKey(KeyEvent.KEYCODE_ESCAPE) }
+        findViewById<TextView>(R.id.key_tab).setOnClickListener { dispatchKey(KeyEvent.KEYCODE_TAB) }
+        findViewById<TextView>(R.id.key_ins).setOnClickListener { dispatchKey(KeyEvent.KEYCODE_INSERT) }
+        findViewById<TextView>(R.id.key_end).setOnClickListener { dispatchKey(KeyEvent.KEYCODE_MOVE_END) }
+        findViewById<TextView>(R.id.key_up).setOnClickListener { dispatchKey(KeyEvent.KEYCODE_DPAD_UP) }
+        findViewById<TextView>(R.id.key_down).setOnClickListener { dispatchKey(KeyEvent.KEYCODE_DPAD_DOWN) }
+        findViewById<TextView>(R.id.key_down2).setOnClickListener { dispatchKey(KeyEvent.KEYCODE_DPAD_DOWN) }
+        findViewById<TextView>(R.id.key_left).setOnClickListener { dispatchKey(KeyEvent.KEYCODE_DPAD_LEFT) }
+        findViewById<TextView>(R.id.key_right).setOnClickListener { dispatchKey(KeyEvent.KEYCODE_DPAD_RIGHT) }
+        findViewById<TextView>(R.id.key_colon).setOnClickListener { writeString(":") }
+        findViewById<TextView>(R.id.key_dash).setOnClickListener { writeString("-") }
+        findViewById<TextView>(R.id.key_dash).setOnLongClickListener { writeString("|"); true }
+        findViewById<TextView>(R.id.key_ctrl).setOnClickListener { toggleSticky(Sticky.CTRL) }
+        findViewById<TextView>(R.id.key_alt).setOnClickListener { toggleSticky(Sticky.ALT) }
+        findViewById<TextView>(R.id.key_shift).setOnClickListener { toggleSticky(Sticky.SHIFT) }
+
+        terminalView.post { startSession() }
+    }
+
+    /** 顶部图标动作：点击与长按提示共用同一份文案，图标才不会靠猜。 */
+    private fun action(id: Int, label: Int, onClick: () -> Unit) {
+        val v = findViewById<ImageButton>(id)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) v.tooltipText = getString(label)
+        v.setOnClickListener { onClick() }
+    }
+
+    /** 套用字号、字体族与光标闪烁。 */
+    private fun applyAppearance() {
+        terminalView.setTextSize(fontPx(prefs.fontSizeSp))
+        terminalView.setTypeface(prefs.typeface)
+        terminalView.updateSize()
+        applyCursorBlink()
+    }
+
+    private fun applyCursorBlink() {
+        val rate = if (prefs.cursorBlink) TermPrefs.CURSOR_BLINK_RATE_MS else 0
+        terminalView.setTerminalCursorBlinkerRate(rate)
+        terminalView.setTerminalCursorBlinkerState(prefs.cursorBlink, true)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 主题存在共享偏好里，宿主侧改过回到本页就整页重建换肤（会话会重连接回主会话）
+        if (prefs.theme != appliedTheme) {
+            recreate()
+            return
+        }
+        // 字号/字体/光标即时生效
+        if (session?.emulator != null) applyAppearance()
+    }
+
+    private enum class Sticky { CTRL, ALT, SHIFT }
+
+    private fun hasSticky() = ctrlDown || altDown || shiftDown
+
+    private fun clearSticky() {
+        ctrlDown = false
+        altDown = false
+        shiftDown = false
+        refreshSticky()
+    }
+
+    private fun toggleSticky(which: Sticky) {
+        when (which) {
+            Sticky.CTRL -> ctrlDown = !ctrlDown
+            Sticky.ALT -> altDown = !altDown
+            Sticky.SHIFT -> shiftDown = !shiftDown
+        }
+        refreshSticky()
+    }
+
+    private fun refreshSticky() {
+        findViewById<TextView>(R.id.key_ctrl).isSelected = ctrlDown
+        findViewById<TextView>(R.id.key_alt).isSelected = altDown
+        findViewById<TextView>(R.id.key_shift).isSelected = shiftDown
+    }
+
+    private fun modMask(): Int =
+        (if (shiftDown) KeyHandler.KEYMOD_SHIFT else 0) or
+            (if (ctrlDown) KeyHandler.KEYMOD_CTRL else 0) or
+            (if (altDown) KeyHandler.KEYMOD_ALT else 0)
+
+    /** 把功能键连同当前粘键修饰交给 TerminalView，发完熄灭粘键（Termux 行为）。 */
+    private fun dispatchKey(keyCode: Int) {
+        val s = session ?: return
+        if (s.emulator == null) return
+        terminalView.handleKeyCode(keyCode, modMask())
+        if (hasSticky()) clearSticky()
+    }
+
+    private fun applyTheme() {
+        when (prefs.theme) {
+            "light" -> setTheme(R.style.Theme_AboxTerminal_Embedded_Light)
+            "dark" -> setTheme(R.style.Theme_AboxTerminal_Embedded)
+            else -> setTheme(R.style.Theme_AboxTerminal_Embedded_DayNight)
+        }
+    }
+
+    private fun startSession() {
+        val su = AboxEnv.resolveSu()
+        if (su == null) {
+            statusText.text = getString(R.string.no_root)
+            return
+        }
+        statusText.text = getString(R.string.connecting)
+        val cmd = AboxEnv.shellCommandFor(instanceName, sessionNo)
+        if (cmd == null) {
+            statusText.text = getString(R.string.no_abox)
+            return
+        }
+        val argv = arrayOf(su, "-c", cmd)
+        val env = HashMap<String, String>()
+        env["TERM"] = "xterm-256color"
+        env["LANG"] = "C.UTF-8"
+        val s = PipeTerminalSession(
+            argv, env, prefs.scrollback, bridge,
+            { main.post { /* 退出提示走 onSessionFinished，这里只留扩展位 */ } },
+            { cols, _ ->
+                if (prefs.sttyOnResize && cols != lastSttyCols) sendStty(false)
+            },
+        )
+        session = s
+        lastSttyCols = -1
+        terminalView.attachSession(s)
+        terminalView.requestFocus()
+    }
+
+    private fun reconnect() {
+        session?.finishIfRunning()
+        session = null
+        // attachSession 对同一实例直接短路，重新起一个更省事：重建 Activity
+        recreate()
+    }
+
+    private fun writeString(text: String) {
+        val s = session ?: return
+        val bytes = text.toByteArray()
+        s.write(bytes, 0, bytes.size)
+        terminalView.setTopRow(0)
+    }
+
+    /**
+     * 本地侧是裸管道，abox 进程没有控制终端、收不到 SIGWINCH，容器里的会话 PTY 一直是
+     * 建会话时的 80x24；靠往会话里写一行 stty 纠正，随后 \f（Ctrl-L）重画屏幕。
+     * 与旧 Abox-app 终端的「适配」同款。
+     */
+    private fun sendStty(force: Boolean) {
+        val s = session ?: return
+        if (!s.isRunning) return
+        val emu = s.emulator ?: return
+        lastSttyCols = emu.mColumns
+        val seq = "stty rows ${emu.mRows} cols ${emu.mColumns} 2>/dev/null\r\u000c"
+        if (!force && pendingStty != null) main.removeCallbacks(pendingStty!!)
+        val r = Runnable {
+            pendingStty = null
+            writeString(seq)
+        }
+        pendingStty = r
+        main.postDelayed(r, if (force) 0L else 700L)
+    }
+
+    private fun pasteFromClipboard() {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val clip = cm.primaryClip
+        if (clip == null || clip.itemCount == 0) return
+        val text = clip.getItemAt(0).coerceToText(this).toString()
+        if (text.isNotEmpty()) writeString(text)
+    }
+
+    /**
+     * 返回手势：targetSdk 35 起系统默认走预测式返回（OnBackInvokedCallback），
+     * `onBackPressed()` 已经不再被调用，挂在这里才会收键盘 / 弹断开确认。
+     */
+    private fun wireBack() {
+        onBackPressedDispatcher.addCallback(this) {
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+            if (imm.isAcceptingText()) {
+                imm.hideSoftInputFromWindow(terminalView.windowToken, 0)
+                return@addCallback
+            }
+            AlertDialog.Builder(this@TerminalActivity)
+                .setMessage(R.string.confirm_exit)
+                .setPositiveButton(R.string.exit) { _, _ ->
+                    session?.finishIfRunning()
+                    finish()
+                }
+                .setNegativeButton(R.string.cancel, null)
+                .show()
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        session?.finishIfRunning()
+    }
+}

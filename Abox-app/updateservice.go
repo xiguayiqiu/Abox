@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -18,6 +19,16 @@ import (
 const repoSlug = "xiguayiqiu/Abox"
 const releasesAPI = "https://api.github.com/repos/" + repoSlug + "/releases"
 
+// appApkPrefix 是本 App 的 APK 资产名前缀：Aboxapp-<版本号>.apk。
+// 同一 release 里还有别的产物（含已废弃方案留下的模块 zip），更新流程只认这个前缀的 .apk，
+// 找不到就报错，绝不退而去下 zip——那装不上，用户只会看到「下载成功但版本没变」。
+const appApkPrefix = "aboxapp"
+
+func isAppApk(name string) bool {
+	n := strings.ToLower(name)
+	return strings.HasPrefix(n, appApkPrefix) && strings.HasSuffix(n, ".apk")
+}
+
 // ghProxies：GitHub 直连不稳时走加速站；对 api 与下载 URL 均加前缀尝试。
 var ghProxies = []string{
 	"https://gh-proxy.com/",
@@ -26,7 +37,7 @@ var ghProxies = []string{
 	"", // 最后直连
 }
 
-// UpdateService 基于 GitHub Releases 检查更新、读发布说明、下载资产（APK/模块）。
+// UpdateService 基于 GitHub Releases 检查更新、读发布说明、下载 APK 资产。
 type UpdateService struct {
 	r      *runner
 	app    *application.App
@@ -71,13 +82,6 @@ type Release struct {
 	Assets []Asset `json:"assets"`
 }
 
-func orDash(s string) string {
-	if s == "" {
-		return "直连"
-	}
-	return s
-}
-
 func firstN(s string, n int) string {
 	if len(s) < n {
 		return s
@@ -101,7 +105,11 @@ func (u *UpdateService) fetchReleases() ([]Release, string, error) {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 		resp.Body.Close()
 		if resp.StatusCode != 200 {
-			lastErr = fmt.Sprintf("HTTP %d (%s)", resp.StatusCode, orDash(p))
+			proxyLabel := p
+			if proxyLabel == "" {
+				proxyLabel = u.r.T("update.proxy_direct")
+			}
+			lastErr = fmt.Sprintf("HTTP %d (%s)", resp.StatusCode, proxyLabel)
 			continue
 		}
 		var raw []struct {
@@ -116,7 +124,7 @@ func (u *UpdateService) fetchReleases() ([]Release, string, error) {
 			} `json:"assets"`
 		}
 		if err := json.Unmarshal(body, &raw); err != nil {
-			lastErr = "解析失败: " + err.Error()
+			lastErr = u.r.T("update.parse_failed", err)
 			continue
 		}
 		var out []Release
@@ -129,7 +137,19 @@ func (u *UpdateService) fetchReleases() ([]Release, string, error) {
 		}
 		return out, url, nil
 	}
-	return nil, "", fmt.Errorf("所有源都拉取失败：%s", lastErr)
+	return nil, "", errors.New(u.r.T("update.all_sources_failed", lastErr))
+}
+
+// versionRe 从 `abox version v0.2-beta (2026-12-07T08:42:54Z)` 这类输出里取出版本号。
+// 不这么做的话，时间戳里的 2026 会被当成补丁号，比较结果直接失真（界面上永远「已最新」）。
+var versionRe = regexp.MustCompile(`v?\d+(?:\.\d+)*(?:-[0-9A-Za-z.\-]+)?`)
+
+// parseVersion 取出版本号；识别不了就原样返回，界面至少还有内容可显示。
+func parseVersion(line string) string {
+	if m := versionRe.FindString(line); m != "" {
+		return m
+	}
+	return strings.TrimSpace(line)
 }
 
 func verParts(v string) []int {
@@ -167,12 +187,12 @@ func (u *UpdateService) Check() Result {
 		bin = "abox"
 	}
 	current := ""
-	if out, _, _, err := u.r.runShell(withE2fsPath(aboxLine(bin, []string{"version"})), 15*time.Second); err == nil {
-		current = firstLine(out)
+	if out, _, _, err := u.r.runShell(aboxLine(bin, []string{"version"}), 15*time.Second); err == nil {
+		current = parseVersion(firstLine(out))
 	}
 	releases, src, err := u.fetchReleases()
 	if err != nil {
-		return errResult("检查更新失败：" + err.Error())
+		return errResult(u.r.T("update.check_failed", err))
 	}
 	latest := ""
 	if len(releases) > 0 {
@@ -191,7 +211,7 @@ func (u *UpdateService) Check() Result {
 	for _, r := range releases {
 		hasApk := false
 		for _, a := range r.Assets {
-			if strings.HasSuffix(strings.ToLower(a.Name), ".apk") {
+			if isAppApk(a.Name) {
 				hasApk = true
 			}
 		}
@@ -207,21 +227,22 @@ func (u *UpdateService) Check() Result {
 func (u *UpdateService) Changelog(tag string) Result {
 	releases, _, err := u.fetchReleases()
 	if err != nil {
-		return errResult("获取更新日志失败：" + err.Error())
+		return errResult(u.r.T("update.changelog_failed", err))
 	}
 	for _, r := range releases {
 		if r.Tag == tag {
 			body := strings.TrimSpace(r.Body)
 			if body == "" {
-				body = "（该版本发布说明为空）"
+				body = u.r.T("update.empty_changelog")
 			}
 			return okResult(map[string]any{"version": r.Tag, "date": r.Date, "content": body})
 		}
 	}
-	return errResult("没有找到版本 " + tag + " 的发布说明")
+	return errResult(u.r.T("update.changelog_not_found", tag))
 }
 
-// pickAsset 选资产：显式名优先，否则 .apk → .zip → arm64。
+// pickAsset 选资产：显式名优先，否则只取 Aboxapp-<版本号>.apk。
+// 没有匹配的 APK 就返回 nil，由调用方给出「该版本没有本应用 APK」的提示。
 func pickAsset(rel *Release, assetName string) *Asset {
 	if assetName != "" {
 		for i := range rel.Assets {
@@ -231,16 +252,10 @@ func pickAsset(rel *Release, assetName string) *Asset {
 		}
 		return nil
 	}
-	suffixes := []string{".apk", ".zip", "arm64"}
-	for _, s := range suffixes {
-		for i := range rel.Assets {
-			if strings.HasSuffix(strings.ToLower(rel.Assets[i].Name), s) {
-				return &rel.Assets[i]
-			}
+	for i := range rel.Assets {
+		if isAppApk(rel.Assets[i].Name) {
+			return &rel.Assets[i]
 		}
-	}
-	if len(rel.Assets) > 0 {
-		return &rel.Assets[0]
 	}
 	return nil
 }
@@ -249,7 +264,7 @@ func pickAsset(rel *Release, assetName string) *Asset {
 func (u *UpdateService) Download(tag string, assetName string) Result {
 	releases, _, err := u.fetchReleases()
 	if err != nil {
-		return errResult("获取发布信息失败：" + err.Error())
+		return errResult(u.r.T("update.release_fetch_failed", err))
 	}
 	var rel *Release
 	for i := range releases {
@@ -259,19 +274,22 @@ func (u *UpdateService) Download(tag string, assetName string) Result {
 		}
 	}
 	if rel == nil {
-		return errResult("找不到版本 " + tag)
+		return errResult(u.r.T("update.tag_not_found", tag))
 	}
 	asset := pickAsset(rel, assetName)
 	if asset == nil {
-		return errResult("该版本没有可下载的资产")
+		if len(rel.Assets) == 0 {
+			return errResult(u.r.T("update.no_assets"))
+		}
+		return errResult(u.r.T("update.no_app_apk"))
 	}
 
 	const dlDir = "/storage/emulated/0/Download/Abox"
 	dest := dlDir + "/" + asset.Name
-	u.logf("info", fmt.Sprintf("下载 %s（%s，%d 字节）", tag, asset.Name, asset.Size))
+	u.logf("info", u.r.T("update.download_start", tag, asset.Name, asset.Size))
 	if _, _, mc, me := u.r.runShell("mkdir -p "+shellQuote(dlDir), 15*time.Second); me != nil || mc != 0 {
-		u.logf("fail", "创建下载目录失败")
-		return errResult("创建 " + dlDir + " 失败" + u.r.suErrHint(u.r.settings.load()))
+		u.logf("fail", u.r.T("update.mkdir_dl_failed"))
+		return errResult(u.r.T("common.mkdir_failed", dlDir, u.r.suErrHint(u.r.settings.load())))
 	}
 
 	// 依次尝试代理拼下载 URL
@@ -297,8 +315,8 @@ func (u *UpdateService) Download(tag string, assetName string) Result {
 		break
 	}
 	if resp == nil {
-		u.logf("fail", "所有源下载失败: "+lastErr)
-		return errResult("下载失败：" + lastErr)
+		u.logf("fail", u.r.T("update.all_sources_dl_failed", lastErr))
+		return errResult(u.r.T("common.download_failed", lastErr))
 	}
 	defer resp.Body.Close()
 	total := resp.ContentLength
@@ -314,10 +332,10 @@ func (u *UpdateService) Download(tag string, assetName string) Result {
 	cmd.Env = u.r.env(st)
 	stdin, perr := cmd.StdinPipe()
 	if perr != nil {
-		return errResult("stdin 失败：" + perr.Error())
+		return errResult(u.r.T("common.stdin_failed", perr))
 	}
 	if err := cmd.Start(); err != nil {
-		return errResult("启动 su 失败：" + err.Error()+u.r.suErrHint(st))
+		return errResult(u.r.T("common.su_start_failed", err, u.r.suErrHint(st)))
 	}
 	done := int64(0)
 	last := time.Now()
@@ -332,8 +350,8 @@ func (u *UpdateService) Download(tag string, assetName string) Result {
 		if n > 0 {
 			if _, werr := stdin.Write(buf[:n]); werr != nil {
 				_ = cmd.Process.Kill()
-				u.logf("fail", "写入失败: "+werr.Error())
-				return errResult("写入失败: " + werr.Error())
+				u.logf("fail", u.r.T("common.write_failed", werr))
+				return errResult(u.r.T("common.write_failed", werr))
 			}
 			done += int64(n)
 			if time.Since(last) > 300*time.Millisecond {
@@ -346,16 +364,16 @@ func (u *UpdateService) Download(tag string, assetName string) Result {
 		}
 		if rerr != nil {
 			_ = cmd.Process.Kill()
-			u.logf("fail", "读取失败: "+rerr.Error())
-			return errResult("下载中断: " + rerr.Error())
+			u.logf("fail", u.r.T("update.read_failed", rerr))
+			return errResult(u.r.T("update.download_interrupted", rerr))
 		}
 	}
 	_ = stdin.Close()
 	if err := cmd.Wait(); err != nil {
-		u.logf("fail", "写入进程结束异常: "+err.Error())
-		return errResult("写入失败: " + err.Error())
+		u.logf("fail", u.r.T("update.write_proc_abnormal", err))
+		return errResult(u.r.T("common.write_failed", err))
 	}
 	emitProgress()
-	u.logf("ok", "已下载 "+dest)
-	return Result{OK: true, Message: "已下载到 " + dest, Data: map[string]any{"path": dest, "size": done, "name": asset.Name, "isApk": strings.HasSuffix(strings.ToLower(asset.Name), ".apk")}}
+	u.logf("ok", u.r.T("common.downloaded", dest))
+	return Result{OK: true, Message: u.r.T("update.downloaded_to", dest), Data: map[string]any{"path": dest, "size": done, "name": asset.Name, "isApk": strings.HasSuffix(strings.ToLower(asset.Name), ".apk")}}
 }

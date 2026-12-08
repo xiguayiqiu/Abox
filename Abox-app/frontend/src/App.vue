@@ -1,89 +1,58 @@
 <script setup lang="ts">
-import { computed, onMounted, provide, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import MIcon from "./components/MIcon.vue";
 import WelcomeView from "./components/WelcomeView.vue";
 import StatusView from "./components/StatusView.vue";
 import ContainersView from "./components/ContainersView.vue";
-import TerminalView from "./components/TerminalView.vue";
 import SettingsView from "./components/SettingsView.vue";
-import { state, snack, loadSettings, useDialogBack } from "./store";
+import { state, loadSettings, useDialogBack, keyboardOpen, watchKeyboard } from "./store";
+import { t } from "./i18n";
 
-type Tab = "status" | "containers" | "terminal" | "settings";
+type Tab = "status" | "containers" | "settings";
 const tab = ref<Tab>("status");
 // 页面级返回手势：不在「状态」页时，返回先回到状态页（与弹窗共用同一 history 栈，LIFO）
 useDialogBack(computed(() => tab.value !== "status"), () => (tab.value = "status"));
 
-const titles: Record<Tab, string> = {
-  status: "状态",
-  containers: "容器",
-  terminal: "终端",
-  settings: "设置",
-};
+// 欢迎流程包含「同意协议」这一关：没同意过就必须回到欢迎页（哪怕 welcomeDone 已经为真，
+// 老版本升级上来的用户也补一次同意），同意前不会探测设备、不会执行任何 abox / su 调用。
+const showWelcome = computed(() => state.loaded && (!state.settings.welcomeDone || !state.settings.agreedAt));
 
-// 跨页面跳转：容器详情 → 终端
-const terminalTarget = ref<string>("");
-function openTerminal(name: string) {
-  terminalTarget.value = name;
-  tab.value = "terminal";
-}
-provide("openTerminal", openTerminal);
-provide("terminalTarget", terminalTarget);
-
-const showWelcome = computed(() => state.loaded && !state.settings.welcomeDone);
-
-onMounted(loadSettings);
+onMounted(() => {
+  loadSettings();
+  watchKeyboard();
+});
 </script>
 
 <template>
   <!-- 欢迎页（完成设置前全屏） -->
   <WelcomeView v-if="showWelcome" />
 
-  <div v-else-if="state.loaded" class="app-shell">
+  <div v-else-if="state.loaded" class="app-shell" :class="{ 'kb-open': keyboardOpen }">
+    <!-- 紧凑品牌条：只留 logo + 名字，没有副标题、没有额外上下留白 -->
     <header class="m3-appbar">
-      <div class="appbar-brand">
-        <img src="/logo.svg" alt="" class="appbar-logo" />
-        <div class="appbar-titles">
-          <span class="appbar-title">Abox</span>
-          <span class="appbar-sub">{{ titles[tab] }}</span>
-        </div>
-      </div>
+      <img src="/logo.svg" alt="" class="appbar-logo" />
+      <span class="appbar-title">Abox</span>
     </header>
 
-    <main class="m3-content">
+    <main class="m3-content" :class="{ 'content-settings': tab === 'settings' }">
       <StatusView v-if="tab === 'status'" @goto="tab = $event as Tab" />
       <ContainersView v-else-if="tab === 'containers'" />
-      <TerminalView v-else-if="tab === 'terminal'" />
       <SettingsView v-else-if="tab === 'settings'" />
     </main>
 
     <nav class="m3-navbar">
       <button class="nav-item" :class="{ active: tab === 'status' }" @click="tab = 'status'">
         <span class="nav-icon"><MIcon name="dashboard" /></span>
-        <span class="nav-label">状态</span>
+        <span class="nav-label">{{ t("nav.status") }}</span>
       </button>
       <button class="nav-item" :class="{ active: tab === 'containers' }" @click="tab = 'containers'">
         <span class="nav-icon"><MIcon name="box" /></span>
-        <span class="nav-label">容器</span>
-      </button>
-      <button class="nav-item" :class="{ active: tab === 'terminal' }" @click="tab = 'terminal'">
-        <span class="nav-icon"><MIcon name="terminal" /></span>
-        <span class="nav-label">终端</span>
+        <span class="nav-label">{{ t("nav.containers") }}</span>
       </button>
       <button class="nav-item" :class="{ active: tab === 'settings' }" @click="tab = 'settings'">
         <span class="nav-icon"><MIcon name="settings" /></span>
-        <span class="nav-label">设置</span>
+        <span class="nav-label">{{ t("nav.settings") }}</span>
       </button>
     </nav>
-
-    <transition>
-      <div
-        v-if="snack"
-        class="snackbar"
-        :style="{ background: snack.kind === 'error' ? 'var(--m3-error-container)' : 'var(--m3-inverse-surface)', color: snack.kind === 'error' ? 'var(--m3-on-error-container)' : 'var(--m3-inverse-on-surface)' }"
-      >
-        <MIcon :name="snack.kind === 'error' ? 'error' : 'info'" :size="20" />
-        <span>{{ snack.text }}</span>
-      </div>
-    </transition>
   </div>
 </template>

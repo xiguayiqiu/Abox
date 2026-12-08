@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Strings for the device check page (DoctorActivity), English. Keys match values-zh/strings_doctor.xml. -->
+<resources>
+    <string name="doctor_title">Device check</string>
+    <string name="doctor_rerun">Re-run</string>
+    <string name="doctor_running">Checking…</string>
+
+    <string name="doctor_overview">Overview</string>
+    <string name="doctor_result">Result</string>
+    <string name="doctor_abox_version">abox version</string>
+    <string name="doctor_all_ok">All passed</string>
+    <!-- Three tiers: Pass / Ignorable / Missing. warn and info both fold into Ignorable -->
+    <string name="doctor_missing_count">%1$d missing</string>
+    <string name="doctor_ignorable_count">%1$d ignorable</string>
+
+    <string name="doctor_items_title">Per-item self check (abox doctor)</string>
+    <string name="doctor_check_title">Start capability (abox check)</string>
+    <string name="doctor_check_runnable">Runnable</string>
+    <string name="doctor_check_not_runnable">Not runnable</string>
+    <string name="doctor_suggest">Suggestion</string>
+    <!-- 1=fix text as reported by abox -->
+    <string name="doctor_fix">What to do: %1$s</string>
+
+    <string name="doctor_level_ok">Pass</string>
+    <string name="doctor_level_ignorable">Ignorable</string>
+    <string name="doctor_level_missing">Missing</string>
+
+    <!-- 1=reason -->
+    <string name="doctor_error">Check did not run: %1$s</string>
+</resources>

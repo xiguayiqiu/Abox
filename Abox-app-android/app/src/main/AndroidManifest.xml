@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- 终端入口的「没有实例」强提示走系统通知；Android 13+ 不给这个权限通知会被静默丢掉 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!--
+      「其它终端里用 abox」体检要判断这些终端装没装、拿它们的 uid 去对授权表。
+      Android 11+ 的包可见性默认让应用看不见其它包，getPackageInfo 直接抛
+      NameNotFoundException（实测四个终端全被报成未安装），所以必须逐个列出来——
+      用 QUERY_ALL_PACKAGES 是为了一个体检卡片向系统要全部包清单，不给。
+    -->
+    <queries>
+        <package android:name="com.termux" />
+        <package android:name="bin.mt.termex" />
+        <package android:name="bin.mt.plus" />
+        <package android:name="jackpal.androidterm" />
+    </queries>
+
+    <application
+        android:name=".AboxApplication"
+        android:allowBackup="false"
+        android:enableOnBackInvokedCallback="true"
+        android:icon="@drawable/abox_logo"
+        android:label="@string/app_name"
+        android:localeConfig="@xml/locales_config"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Abox">
+
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density|locale|layoutDirection"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!--
+          欢迎流程与同意许可各自一个 Activity：
+          ConsentActivity 是流程的第一关，不 exported——它只在流程内部被拉起，
+          且被外部直接调起就等于绕过「没同意不进主界面」这条判定。
+        -->
+        <activity
+            android:name=".WelcomeActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density|locale|layoutDirection"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".ConsentActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density|locale|layoutDirection"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- 内置终端的设置页：整页而不是主界面里的弹窗，从设置页 startActivity 进来。 -->
+        <activity
+            android:name=".TerminalSettingsActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density|locale|layoutDirection"
+            android:exported="false"
+            android:label="@string/terminal_settings_title"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- 帮助页：首页工具栏的问号进这里。纯静态文案，不探测设备。 -->
+        <activity
+            android:name=".HelpActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density|locale|layoutDirection"
+            android:exported="false"
+            android:label="@string/help_title"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- 关于页：版本、许可与协议状态。只读 APK 自身与 settings，不探测设备。 -->
+        <activity
+            android:name=".AboutActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density|locale|layoutDirection"
+            android:exported="false"
+            android:label="@string/about_title"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- 设备检测页：跑 abox doctor / abox check，会发 su 调用；入口只在主界面工具栏。 -->
+        <activity
+            android:name=".DoctorActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density|locale|layoutDirection"
+            android:exported="false"
+            android:label="@string/doctor_title"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!--
+          内置终端的统一入口：桌面快捷方式与深链 abox://terminal 都落这里。
+          exported 是必须的——快捷方式由 launcher 进程拉起、深链来自别的 App 或 adb。
+        -->
+        <activity
+            android:name=".TerminalShortcutActivity"
+            android:exported="true"
+            android:excludeFromRecents="false"
+            android:icon="@mipmap/ic_launcher_terminal"
+            android:label="@string/terminal_entry_label"
+            android:taskAffinity="">
+            <!--
+              第二个 launcher 入口：一个 APK 在抽屉/桌面上就是两个图标。
+              之前只有 requestPinShortcut 那条路，用户不主动点「钉到桌面」就永远看不到终端入口，
+              而 launcher 的抽屉只列 MAIN/LAUNCHER 的 Activity，快捷方式替代不了它。
+            -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="abox" android:host="terminal" />
+            </intent-filter>
+        </activity>
+
+        <!-- 语言选择交给 AppCompat 自己存（per-app locales），系统重启后仍生效。 -->
+        <service
+            android:name="androidx.appcompat.app.AppLocalesMetadataHolderService"
+            android:enabled="false"
+            android:exported="false">
+            <meta-data
+                android:name="autoStoreLocales"
+                android:value="true" />
+        </service>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+    </application>
+</manifest>

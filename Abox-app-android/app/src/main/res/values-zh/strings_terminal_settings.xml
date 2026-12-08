@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 内置终端设置面板文案（中文）。键与 values/strings_terminal_settings.xml 一一对应。 -->
+<resources>
+    <string name="terminal_settings_title">终端设置</string>
+
+    <string name="terminal_settings_group_appearance">外观</string>
+    <string name="terminal_settings_group_cursor">光标</string>
+    <string name="terminal_settings_group_feedback">反馈与缓冲</string>
+    <string name="terminal_settings_group_behavior">行为</string>
+
+    <string name="terminal_settings_theme">主题</string>
+    <string name="terminal_settings_theme_auto">跟随系统</string>
+    <string name="terminal_settings_theme_dark">深色</string>
+    <string name="terminal_settings_theme_light">浅色</string>
+    <string name="terminal_settings_theme_hint">主题在切回终端时生效：那页会重建，会话重新连接。</string>
+
+    <string name="terminal_settings_font">字体</string>
+    <string name="terminal_settings_font_mono">等宽（monospace）</string>
+    <string name="terminal_settings_font_sans">无衬线（sans）</string>
+    <string name="terminal_settings_font_serif">衬线（serif）</string>
+    <string name="terminal_settings_font_0xproto">0xProto Nerd Font</string>
+    <string name="terminal_settings_font_jetbrains">JetBrains Mono Nerd Font</string>
+
+    <string name="terminal_settings_font_size">字号</string>
+    <string name="terminal_settings_font_size_value">%1$d sp</string>
+    <string name="terminal_settings_appearance_hint">字号、字体、光标闪烁在切回终端时即时套用。</string>
+
+    <string name="terminal_settings_cursor_style">光标样式</string>
+    <string name="terminal_settings_cursor_block">块</string>
+    <string name="terminal_settings_cursor_underline">下划线</string>
+    <string name="terminal_settings_cursor_bar">竖线</string>
+    <string name="terminal_settings_cursor_style_hint">光标样式在屏幕 reset 时才重新读取，改完请重连终端（或转屏）；会话内的程序也能把它改走。</string>
+
+    <string name="terminal_settings_cursor_blink">光标闪烁</string>
+    <string name="terminal_settings_cursor_blink_sub">按固定节奏闪灭光标</string>
+
+    <string name="terminal_settings_bell">响铃</string>
+    <string name="terminal_settings_bell_silent">静音</string>
+    <string name="terminal_settings_bell_vibrate">振动</string>
+    <string name="terminal_settings_bell_sound">声音</string>
+
+    <string name="terminal_settings_scrollback">滚动行上限</string>
+    <string name="terminal_settings_scrollback_value">%1$d 行</string>
+    <string name="terminal_settings_scrollback_sub">回滚缓冲保留的最大行数，超出后最早的历史会被丢掉。</string>
+    <string name="terminal_settings_scrollback_hint">上限在建会话时定下，改完要重连终端才生效。</string>
+
+    <string name="terminal_settings_stty">转屏后自动 stty</string>
+    <string name="terminal_settings_stty_sub">列数变化时向会话写入 stty + 重画（同「适配」按钮）。</string>
+    <string name="terminal_settings_applies_hint">响铃与 stty 开关是用的时候现读，改完立即生效。</string>
+</resources>

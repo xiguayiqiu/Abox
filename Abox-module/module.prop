@@ -1,8 +1,0 @@
-# Magisk 模块元信息。version / versionCode 由 `make module` 从
-# internal/cli/root.go 的 Version 常量生成，不要手改这两行。
-id=abox
-name=abox-类Chroot工具
-version=v0.2-beta
-versionCode=0
-author=弈秋啊
-description=在已 Root 的 Android 上跑标准 Linux 发行版（类 chroot）；abox 装进 /system/bin（状态与磁盘放 /data/adb/abox，重启保留），内置 e2fsprogs，任何 root shell 与应用都能直接调用

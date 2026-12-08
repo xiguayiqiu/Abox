@@ -1,0 +1,85 @@
+--------- beginning of main
+12-08 10:33:30.715 10278 10278 I libprocessgroup: Created cgroup /sys/fs/cgroup/apps/uid_10206/pid_10278
+12-08 10:33:30.721 10278 10278 I Zygote  : Process 10278 created for com.yiqiu.gycore.abox
+12-08 10:33:30.722 10278 10278 I qiu.gycore.abox: Using generational CollectorTypeCMC GC.
+12-08 10:33:30.725 10278 10278 D nativeloader: Load libframework-connectivity-tiramisu-jni.so using APEX ns com_android_tethering for caller /apex/com.android.tethering/javalib/framework-connectivity-t.jar: ok
+12-08 10:33:30.742 10278 10278 D nativeloader: Configuring clns-9 for other apk /data/app/~~GpUUNbh88yXM8Cq1SeSLZw==/com.yiqiu.gycore.abox-y_zRF-nkDaL69owjByUMZQ==/base.apk. target_sdk_version=35, uses_libraries=, library_path=/data/app/~~GpUUNbh88yXM8Cq1SeSLZw==/com.yiqiu.gycore.abox-y_zRF-nkDaL69owjByUMZQ==/lib/arm64:/data/app/~~GpUUNbh88yXM8Cq1SeSLZw==/com.yiqiu.gycore.abox-y_zRF-nkDaL69owjByUMZQ==/base.apk!/lib/arm64-v8a, permitted_path=/data:/mnt/expand:/data/user/0/com.yiqiu.gycore.abox
+12-08 10:33:30.743 10278 10278 D CompatChangeReporter: Compat change id reported: 202956589; UID 10206; state: ENABLED
+12-08 10:33:30.745 10278 10278 V GraphicsEnvironment: Currently set values for:
+12-08 10:33:30.745 10278 10278 V GraphicsEnvironment:   angle_gl_driver_selection_pkgs=[]
+12-08 10:33:30.745 10278 10278 V GraphicsEnvironment:   angle_gl_driver_selection_values=[]
+12-08 10:33:30.745 10278 10278 V GraphicsEnvironment: com.yiqiu.gycore.abox is not listed in per-application setting
+12-08 10:33:30.745 10278 10278 V GraphicsEnvironment: No special selections for ANGLE, returning default driver choice
+12-08 10:33:30.746 10278 10278 V GraphicsEnvironment: Neither updatable production driver nor prerelease driver is supported.
+--------- beginning of system
+12-08 10:33:30.756 10278 10292 I DisplayManager: Choreographer implicitly registered for the refresh rate.
+12-08 10:33:30.758 10278 10292 I AdrenoGLES-0: QUALCOMM build                   : a1cf8ab5e3, I428bf45773
+12-08 10:33:30.758 10278 10292 I AdrenoGLES-0: Build Date                       : 11/09/23
+12-08 10:33:30.758 10278 10292 I AdrenoGLES-0: OpenGL ES Shader Compiler Version: EV031.35.01.12
+12-08 10:33:30.758 10278 10292 I AdrenoGLES-0: Local Branch                     : 
+12-08 10:33:30.758 10278 10292 I AdrenoGLES-0: Remote Branch                    : refs/tags/AU_LINUX_ANDROID_LA.UM.9.14.11.00.00.571.148
+12-08 10:33:30.758 10278 10292 I AdrenoGLES-0: Remote Branch                    : NONE
+12-08 10:33:30.758 10278 10292 I AdrenoGLES-0: Reconstruct Branch               : NOTHING
+12-08 10:33:30.758 10278 10292 I AdrenoGLES-0: Build Config                     : S P 10.0.7 AArch64
+12-08 10:33:30.758 10278 10292 I AdrenoGLES-0: Driver Path                      : /vendor/lib64/egl/libGLESv2_adreno.so
+12-08 10:33:30.758 10278 10278 D DesktopExperienceFlags: Toggle override initialized to: false
+12-08 10:33:30.760 10278 10292 I AdrenoGLES-0: PFP: 0x016dc094, ME: 0x00000000
+12-08 10:33:30.763 10278 10278 D CompatChangeReporter: Compat change id reported: 309578419; UID 10206; state: ENABLED
+12-08 10:33:30.771 10278 10278 D CompatChangeReporter: Compat change id reported: 349153669; UID 10206; state: ENABLED
+12-08 10:33:30.777 10278 10278 D WindowOnBackDispatcher: setTopOnBackInvokedCallback (unwrapped): android.app.Activity$$ExternalSyntheticLambda0@18a2c8f
+12-08 10:33:30.788 10278 10278 D VRI[MainActivity]: WindowInsets changed: 1080x2412 statusBars:[0,114,0,0] navigationBars:[0,0,0,61] mandatorySystemGestures:[0,144,0,81] 
+12-08 10:33:30.792 10278 10278 I HWUI    : Using FreeType backend (prop=Auto)
+12-08 10:33:30.822 10278 10278 I Surface : Creating surface for consumer unnamed-10278-0 with slotExpansion=1 for 64 slots
+12-08 10:33:30.822 10278 10278 I Surface : Creating surface for consumer VRI[MainActivity]#0(BLAST Consumer)0 with slotExpansion=1 for 64 slots
+12-08 10:33:30.824 10278 10300 I Gralloc4: Adding additional valid usage bits: 0x8202000
+12-08 10:33:30.976 10278 10278 D InsetsController: hide(ime())
+12-08 10:33:30.976 10278 10278 I ImeTracker: com.yiqiu.gycore.abox:37c77d3a: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-08 10:33:31.311 10278 10278 D CompatChangeReporter: Compat change id reported: 270674727; UID 10206; state: ENABLED
+12-08 10:33:36.301 10278 10435 D ProfileInstaller: Installing profile for com.yiqiu.gycore.abox
+12-08 10:33:37.201 10278 10278 D WindowOnBackDispatcher: setTopOnBackInvokedCallback (unwrapped): androidx.activity.OnBackPressedDispatcher$Api34Impl$createOnBackAnimationCallback$1@47a8987
+12-08 10:33:41.901 10278 10278 D WindowOnBackDispatcher: setTopOnBackInvokedCallback (unwrapped): android.app.Activity$$ExternalSyntheticLambda0@2dcd189
+12-08 10:33:41.902 10278 10278 D WindowOnBackDispatcher: setTopOnBackInvokedCallback (unwrapped): androidx.activity.OnBackPressedDispatcher$Api34Impl$createOnBackAnimationCallback$1@12c71af
+12-08 10:33:41.903 10278 10278 D VRI[TerminalActivity]: WindowInsets changed: 1080x2412 statusBars:[0,114,0,0] navigationBars:[0,0,0,61] mandatorySystemGestures:[0,144,0,81] 
+12-08 10:33:41.920 10278 10278 I Surface : Creating surface for consumer unnamed-10278-1 with slotExpansion=1 for 64 slots
+12-08 10:33:41.920 10278 10278 I Surface : Creating surface for consumer VRI[TerminalActivity]#1(BLAST Consumer)1 with slotExpansion=1 for 64 slots
+12-08 10:33:42.245 10278 10278 D InsetsController: show(ime())
+12-08 10:33:42.246 10278 10278 D InsetsController: Setting requestedVisibleTypes to 511 (was 503)
+12-08 10:33:42.253 10278 10278 D AndroidRuntime: Shutting down VM
+--------- beginning of crash
+12-08 10:33:42.253 10278 10278 E AndroidRuntime: FATAL EXCEPTION: main
+12-08 10:33:42.253 10278 10278 E AndroidRuntime: Process: com.yiqiu.gycore.abox, PID: 10278
+12-08 10:33:42.253 10278 10278 E AndroidRuntime: java.lang.SecurityException: vibrate: Neither user 10206 nor current process has android.permission.VIBRATE.
+12-08 10:33:42.253 10278 10278 E AndroidRuntime: 	at android.os.Parcel.createExceptionOrNull(Parcel.java:3392)
+12-08 10:33:42.253 10278 10278 E AndroidRuntime: 	at android.os.Parcel.createException(Parcel.java:3376)
+12-08 10:33:42.253 10278 10278 E AndroidRuntime: 	at android.os.Parcel.readException(Parcel.java:3359)
+12-08 10:33:42.253 10278 10278 E AndroidRuntime: 	at android.os.Parcel.readException(Parcel.java:3301)
+12-08 10:33:42.253 10278 10278 E AndroidRuntime: 	at android.os.IVibratorManagerService$Stub$Proxy.vibrate(IVibratorManagerService.java:543)
+12-08 10:33:42.253 10278 10278 E AndroidRuntime: 	at android.os.SystemVibratorManager.vibrate(SystemVibratorManager.java:159)
+12-08 10:33:42.253 10278 10278 E AndroidRuntime: 	at android.os.SystemVibrator.vibrate(SystemVibrator.java:226)
+12-08 10:33:42.253 10278 10278 E AndroidRuntime: 	at android.os.Vibrator.vibrate(Vibrator.java:625)
+12-08 10:33:42.253 10278 10278 E AndroidRuntime: 	at android.os.Vibrator.vibrate(Vibrator.java:605)
+12-08 10:33:42.253 10278 10278 E AndroidRuntime: 	at android.os.Vibrator.vibrate(Vibrator.java:585)
+12-08 10:33:42.253 10278 10278 E AndroidRuntime: 	at android.os.Vibrator.vibrate(Vibrator.java:481)
+12-08 10:33:42.253 10278 10278 E AndroidRuntime: 	at android.os.Vibrator.vibrate(Vibrator.java:458)
+12-08 10:33:42.253 10278 10278 E AndroidRuntime: 	at com.yiqiu.gycore.abox.terminal.TerminalActivity$Bridge.onBell(TerminalActivity.kt:89)
+12-08 10:33:42.253 10278 10278 E AndroidRuntime: 	at com.termux.terminal.TerminalSession.onBell(TerminalSession.java:283)
+12-08 10:33:42.253 10278 10278 E AndroidRuntime: 	at com.termux.terminal.TerminalEmulator.processCodePoint(TerminalEmulator.java:584)
+12-08 10:33:42.253 10278 10278 E AndroidRuntime: 	at com.termux.terminal.TerminalEmulator.processByte(TerminalEmulator.java:550)
+12-08 10:33:42.253 10278 10278 E AndroidRuntime: 	at com.termux.terminal.TerminalEmulator.append(TerminalEmulator.java:499)
+12-08 10:33:42.253 10278 10278 E AndroidRuntime: 	at com.termux.terminal.TerminalSession$MainThreadHandler.handleMessage(TerminalSession.java:344)
+12-08 10:33:42.253 10278 10278 E AndroidRuntime: 	at android.os.Handler.dispatchMessageImpl(Handler.java:142)
+12-08 10:33:42.253 10278 10278 E AndroidRuntime: 	at android.os.Handler.dispatchMessage(Handler.java:125)
+12-08 10:33:42.253 10278 10278 E AndroidRuntime: 	at android.os.Looper.loopOnce(Looper.java:296)
+12-08 10:33:42.253 10278 10278 E AndroidRuntime: 	at android.os.Looper.loop(Looper.java:397)
+12-08 10:33:42.253 10278 10278 E AndroidRuntime: 	at android.app.ActivityThread.main(ActivityThread.java:9523)
+12-08 10:33:42.253 10278 10278 E AndroidRuntime: 	at java.lang.reflect.Method.invoke(Native Method)
+12-08 10:33:42.253 10278 10278 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:575)
+12-08 10:33:42.253 10278 10278 E AndroidRuntime: 	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:939)
+12-08 10:33:42.253 10278 10278 E AndroidRuntime: Caused by: android.os.RemoteException: Remote stack trace:
+12-08 10:33:42.253 10278 10278 E AndroidRuntime: 	at android.app.ContextImpl.enforce(ContextImpl.java:2581)
+12-08 10:33:42.253 10278 10278 E AndroidRuntime: 	at android.app.ContextImpl.enforceCallingOrSelfPermission(ContextImpl.java:2612)
+12-08 10:33:42.253 10278 10278 E AndroidRuntime: 	at com.android.server.vibrator.VibratorManagerService.vibrateWithPermissionCheck(VibratorManagerService.java:669)
+12-08 10:33:42.253 10278 10278 E AndroidRuntime: 	at com.android.server.vibrator.VibratorManagerService.vibrate(VibratorManagerService.java:556)
+12-08 10:33:42.253 10278 10278 E AndroidRuntime: 	at android.os.IVibratorManagerService$Stub.onTransact(IVibratorManagerService.java:281)
+12-08 10:33:42.253 10278 10278 E AndroidRuntime: 
+12-08 10:33:42.279 10278 10278 I Process : Sending signal. PID: 10278 SIG: 9

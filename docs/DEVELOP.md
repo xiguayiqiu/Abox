@@ -7,7 +7,7 @@
 - [构建](#构建)
 - [两个必须成立的前提](#两个必须成立的前提)
 - [测试体系](#测试体系)
-- [Magisk 模块打包](#magisk-模块打包)
+- [装到设备](#装到设备)
 - [实现结构](#实现结构)
 - [loop 分配：loop-control 优先](#loop-分配loop-control-优先)
 - [状态目录与 meta.json](#状态目录与-metajson)
@@ -25,18 +25,25 @@ make host               # PC 本机二进制 → bin/abox，只用于 make test 
 make test               # 单元测试（自动先编 host）
 make vet / fmt / lint   # gofmt + go vet + go test
 sudo make e2e           # 本机 root 端到端验证（210 项检查）
-make push               # 按设备 ABI 选产物，rename 覆盖 + md5 校验
+make push               # 按设备 ABI 选产物，推到唯一落点 /data/local/abox/bin/abox（rename 覆盖 + md5 校验 + 补 PATH 软链接）
 make push-check         # 只检查设备 ABI 与本地产物是否匹配，不推送
 make dist               # arm64 + arm32 全部 Android 产物
 make e2fsprogs          # NDK 交叉编译内置 e2fsprogs（arm64 + armv7）→ internal/e2fs/data/
-make module             # Magisk 模块 zip → dist/abox-magisk-v<版本>.zip
-make module-install     # 推到设备并 magisk --install-module（之后重启）
+make install-device     # 推 arm64 产物到唯一落点并补 PATH 软链接，顺带清掉旧模块目录
 make clean              # 清掉 bin/ 与 dist/
 ```
+
+> `make push` 的默认目标目录 `/data/local/abox/bin` 就是二进制的唯一落点，不存在就直接建——
+> 它不是管理器的模块目录，建出来不会在管理器列表里多出一个假「模块」。
+> 要推到别处直接调脚本：`scripts/push.sh --dir DIR`。
 
 产物一律进 `bin/` 与 `dist/`，两者都在 `.gitignore` 里；`git add -An` 应该只列出源码文件。
 
 ## 内置 e2fsprogs（`internal/e2fs`）
+
+> 现状：`abox img` 命令组与 `start -i` 已移除，用户不再做盘；`internal/e2fs` 与守护进程里
+> 的 ext4 挂载分支暂留作兼容（不再有 CLI 入口触达）。e2fsprogs 的交叉编译链路保留，
+> 万一将来要恢复磁盘能力不必重搭。
 
 `abox img` 走 `mke2fs -d`，需要真 e2fsprogs：stock Android 没有，busybox 的 `mke2fs`
 不支持 `-d`，而「在发行版里 `apt install e2fsprogs`」要求容器已经起得来——循环依赖。
@@ -54,8 +61,8 @@ make e2fsprogs          # NDK 交叉编译 arm64 + armv7 → internal/e2fs/data/
   解包用「临时文件 + rename」，多个 abox 并发也不会写出半个二进制；`.ready` 里记
   `架构/版本`，升级后自动重解。
 - **改了 `internal/e2fs/data/` 必须重编 abox**：`make e2fsprogs android-arm64` 这样连着跑，
-  单跑 `make android-arm64` 不会察觉内置数据变了。`make module` / `make dist` 已经把
-  `e2fsprogs` 排在前面，`build-module.sh` 还会在打包前确认二进制里真的带上了工具。
+  单跑 `make android-arm64` 不会察觉内置数据变了。`make dist` / `make push` / `make app` 已经把
+  `e2fsprogs` 排在前面。
 - **`make clean` 不动 `internal/e2fs/data/`**：重编一次要几分钟，日常迭代没必要。
   真要换 e2fsprogs 版本，删掉对应架构目录再 `make e2fsprogs`。
 - **两个对齐要求**（不满足就是「编着看着没事，刷进设备 SIGABRT」），脚本构建完逐个校验：
@@ -84,8 +91,8 @@ make e2fsprogs          # NDK 交叉编译 arm64 + armv7 → internal/e2fs/data/
 
 | 层级 | 命令 | 覆盖 |
 | --- | --- | --- |
-| 单元测试 | `make test` | 9 个包：来源解析（`-r`/`-i`/位置参数）、别名与共享目录校验、loop 预检结论与文案、loop-control 的僵尸判据与上限、命名空间阶梯与退让说明、`check` 结论层、`umount`/`stop` 残留判定、DNS 内容与拼写校验、`-j` 帧协议。`internal/loopdev/loop_root_test.go` 要 root（真建/真删 loop 设备），普通环境自动 skip，真机上 `GOARCH=arm64 go test -c` 交叉编译后跑 |
-| PC 端到端 | `sudo make e2e` | 210 项：磁盘四步、三种启动形态、`exec`/`-j`/大量输出不截断、`enter`/`shell` 复用与回放、共享目录读写穿透、共享网络与 DNS、`kill -9` 自愈、双实例与单来源互斥、`-r` 目录模式、loop 预检、命名空间被拒的诊断、`umount`/`stop all`/`--keep`/`ps -a`、`check` 各结论分支（含非 root 与坏来源）、误写纠正、旧隔离网络残留的迁移清理 |
+| 单元测试 | `make test` | 9 个包：来源解析（`-r`/`-i`/位置参数）、别名与共享目录校验、loop 预检结论与文案、loop-control 的僵尸判据与上限、命名空间阶梯与退让说明、`check` 结论层、`stop` 残留判定、DNS 内容与拼写校验、`-j` 帧协议。`internal/loopdev/loop_root_test.go` 要 root（真建/真删 loop 设备），普通环境自动 skip，真机上 `GOARCH=arm64 go test -c` 交叉编译后跑 |
+| PC 端到端 | `sudo make e2e` | 210 项：磁盘四步、三种启动形态、`exec`/`-j`/大量输出不截断、`enter`/`shell` 复用与回放、共享目录读写穿透、共享网络与 DNS、`kill -9` 自愈、双实例与单来源互斥、`-r` 目录模式、loop 预检、命名空间被拒的诊断、`stop all`/`--keep`/`ps -a`、`check` 各结论分支（含非 root 与坏来源）、误写纠正、旧隔离网络残留的迁移清理 |
 | 设备端 | `scripts/device-check.sh` | 真机验证（只依赖 toybox/mksh，不用 bash 扩展），失败项归类为 SKIP 并注明是 ROM 限制还是 abox 问题 |
 | 设备兜底 | `scripts/device-reset.sh` | 崩溃 / 断电后手工清场 |
 
@@ -93,7 +100,7 @@ make e2fsprogs          # NDK 交叉编译 arm64 + armv7 → internal/e2fs/data/
 adb push scripts/device-check.sh /data/local/tmp/
 adb shell su -c sh /data/local/tmp/device-check.sh      # 日志落 $ABOX_HOME/check-*.log
 
-# 涉及全局的命令（不带 -n 的 umount、stop all）只在「运行中的实例全部属于本脚本」时才试，
+# 涉及全局的命令（stop all）只在「运行中的实例全部属于本脚本」时才试，
 # 避免把用户自己的实例停掉。
 ```
 
@@ -103,27 +110,34 @@ adb shell su -c sh /data/local/tmp/device-check.sh      # 日志落 $ABOX_HOME/c
 - `kill -9 "$pid"` 里 pid 取空或为 `0` 会打中**整个进程组**（脚本自己就被杀了）→
   一律走 `killhard`，非纯数字或 ≤1 直接不动。
 
-## Magisk 模块打包
+## 装到设备
 
-源码在 `Abox-module/`，细节见 [Abox-module/README.md](../Abox-module/README.md)。
+本项目不再提供 Magisk / APatch / KernelSU 模块：`Abox-module/`、`scripts/build-module.sh`、
+`scripts/install-module.sh` 与 `make module` / `make module-install` 已删除。原因是内核 root
+管理器的安装通道会被第三方 metamodule 拦住——只要 `/data/adb/modules/*/module.prop` 里有
+`metamodule=1` 且那个模块处于停用或有待重启的改动，`apd`/`ksud` 就在解包之前拒绝**任何**模块安装
+（`Metamodule installation blocked`）。而 abox 本来就不需要挂载：它只要一个能执行的二进制
+和一个能进 PATH 的软链接。
 
-- 产物名带 `magisk` 段：`dist/abox-magisk-v<版本>.zip`（一眼看出是给 Magisk 类管理器刷的）。
-- `make module` 调 `scripts/build-module.sh`：把 `Abox-module/` 复制到
-  `dist/module-stage/`，放入 `dist/abox-android-arm64 → system/bin/abox`、
-  `dist/abox-android-arm → system/bin/abox.armv7`，从 `cmd/abox/main.go` 的
-  `VERSION` 注入 `module.prop` 的 `version` / `versionCode`（`0.2.10 → 20010`），
-  删掉 `.gitkeep`，再 `zip -r9`（没有 `zip` 命令时退回 python 打包，保证最小环境能出包）。
-- 打包前会确认这两个 abox 里真的 embed 进了 e2fsprogs（查二进制里的 `data/arm64/mke2fs`
-  元数据，而不是只看 `internal/e2fs/data/` 存不存在——先编 abox 再补工具的话，目录是新的、
-  二进制是空的）。确需打包不带工具的版本：`ABOX_ALLOW_NO_E2FS=1 make module`。
-- `customize.sh` 按 `ro.product.cpu.abi` 只保留匹配的二进制；认不出 ABI 时保留 arm64 并提示验证命令。
-- `update-binary` 解压优先用管理器注入的 `BB`（内建 busybox），再退 `unzip` / `busybox unzip`。
-  实测一加设备的 `toybox` **没有 unzip**，所以顺序不能反；都没有时明确报错而不是静默失败。
-- `service.sh` 开机执行：只在 root shell 里 `command -v abox` 拿不到、而
-  `/data/adb/abox/bin/abox` 存在时才补 symlink（/sbin、/debug_ramdisk 是 tmpfs，
-  每次开机都得重补）。magic mount 正常工作时它什么都不做，避免两套版本互相覆盖。
-- `sepolicy.rule` 默认全是注释：`abox start` 需要的是 root 域的 mount/unshare，
-  Magisk/APatch/KernelSU 的 su 域本来就允许，额外规则容易把设备策略搞乱。
+- **唯一落点** `/data/local/abox/bin/abox`；状态目录仍是 `/data/adb/abox`（`ABOX_HOME`）。
+  位置对齐 Droidspaces-OSS 的做法：二进制与状态分开放，落点归安装方（App / `make push`）全权维护，
+  状态目录归 abox 自己。
+- **写入必须是 rename**：`mv` 换的是目录项，正在跑的 daemon 继续持有老 inode；`cp` 原地覆盖会让
+  `/proc/self/exe` 变成 `(deleted)`，daemon 再 fork 就 ENOENT（见 `internal/daemon/holder.go` 的
+  `selfPath`）。所以 `scripts/push.sh` 先写同目录 `.abox.new` 再 `mv -f`，App 则从自己的 cacheDir 搬过去。
+- **PATH 软链接只写 /data 上的持久目录**：`/data/adb/ap/bin`（APatch）与 `/data/adb/ksu/bin`（KernelSU），
+  重启不丢，所以不再需要开机脚本。`/sbin` 是 tmpfs、`/debug_ramdisk` 会被 SELinux 拒，都不再尝试。
+  Magisk-only 设备这两个目录都不存在——那种情况用 App 内置终端（它自己拼 PATH）或绝对路径。
+- **旧模块必须清掉**：`/data/adb/modules/abox` 留着会在管理器列表里挂一个空转模块，它的 `service.sh`
+  每次开机还会把 PATH 软链接指回旧落点。App 安装时和 `make push` 之后都会 `rm -rf` 它，并删掉
+  指向旧落点的 `abox` 软链接。
+- **`/system/bin/abox` 必须一起摘掉**：APatch 11289 实测有 magic mount，做法是把模块的每个文件
+  **逐个 bind mount** 到 `/system/bin`（`/proc/mounts` 里能看到 `dm-45 /system/bin/abox f2fs`）。
+  直接 `rm` 报 `Device or resource busy`；`umount` 之后露出 tmpfs 里的 0 字节占位文件，再 `rm` 才真没有。
+  它排在 root shell PATH 的最前面，不摘就永远敲到旧副本、新落点反被挡住。模块目录还在时不动它
+  （那是本次开机挂的，归管理器自己管）。
+- **e2fsprogs 仍然内置在 abox 本体里**（`make e2fsprogs` → `go:embed`），换落点不影响：
+  磁盘工具能力跟着二进制走，stock Android 没有 `mke2fs`。
 
 ## 实现结构
 
@@ -136,7 +150,7 @@ internal/cli/               命令分发、参数解析（-net / exec=cmd 这类
   root.go                   Cobra 命令树、分组帮助、版本、退出码传递
   compat.go                 PRD 老写法 -> 规范子命令的映射层（含单横线长开关）
   misuse.go                 误写识别（start -n X enter / -n X entert / abox X enter）
-  start.go / img.go / instance.go / lifecycle.go / doctor.go / check.go / umount.go
+  start.go / img.go / instance.go / lifecycle.go / doctor.go / check.go
 internal/img/               ext4 磁盘创建/格式化/扩容、rootfs 解包与 mke2fs -d 灌盘（全程保持稀疏）
 internal/e2fs/              定位 ext4 工具：go:embed 的内置静态二进制解包 + PATH 兜底
 internal/inst/              实例状态：目录布局、meta.json、排他锁、别名与共享目录校验
@@ -154,7 +168,7 @@ internal/daemon/
   entry.go                  __entry：setsid + TIOCSCTTY + chroot + 按容器内 PATH 解析命令
   reaper.go                 SIGCHLD 批量回收，避免僵尸与状态竞争
   nsprobe.go                命名空间阶梯与诊断（unshare 被拒时逐项探测 + 可照抄的出路）
-  umount.go                 只卸载挂载与解绑 loop：残留归属判定、stray 扫描、安全清场
+  umount.go                 挂载树回收与登记清除（Forget / umountAndList），由 stop 收尾调用
   netlegacy.go              旧版本隔离网络（veth + NAT 链）残留的迁移清理
 ```
 
@@ -270,9 +284,19 @@ sysfs 与 `losetup -a` 都正常，但每个 bio 都回 EIO——随机内容与
 
 ## 状态目录与 meta.json
 
+> **状态目录会随执行者变，这是「实例找不到」的头号根因。** `inst.Home()` 用
+> `os.Stat("/data/adb")` 判断在不在 Android 上，而 `/data/adb` 是 `0700 root:root`：
+> 非 root 探测失败就退到 `/data/local/tmp/abox`。真机实测同一份二进制（不管它在
+> `/data/local/abox/bin/abox` 还是旧版模块的 `/data/adb/modules/abox/system/bin/abox`），
+> `uid=2000` 给出 `/data/local/tmp/abox`、`su -c` 给出
+> `/data/adb/abox`，于是 App（一切经 `su -c`）显示运行中，人手敲的 `abox ps`
+> 却说没有实例。语义保持现状（不让只读命令强制要 root），但 `ps` 的空列表和
+> `enter/exec/shell/status/stop` 的「没有实例」都会补一行目录/uid/二进制/版本
+> 诊断（`internal/cli/envhint.go`，只走人类可读输出，别把它塞进 `-j`）。
+> 排查时先 `su -c 'abox ps'`，再怀疑别的。
+
 ```
 $ABOX_HOME/                     # Android 默认 /data/adb/abox，PC 默认 ~/.abox
-  bin/abox                      # App 快速安装的落点（模块安装走 /system/bin/abox）
   e2fs/                         # 内置 e2fsprogs 首次使用时的解包目录
   instances/<别名>/
     meta.json                   # 镜像、来源类型、网络、pid、状态、上次失败原因、退让说明
@@ -300,14 +324,15 @@ Android 上不要把状态与磁盘放在 `/data/local/tmp`：Android 11+ 会在
 | PRD 目标 | 实现 |
 | --- | --- |
 | ~~网络空间隔离 + Net 技术做地址转换~~ | **0.2.0 移除**（`--net mode=nwic`：veth + iptables/nft MASQUERADE + DNS 中继）。实测 ROM 的 eBPF 丢掉容器 netns 的流量，做出来也用不了；现在只有「共享 Android 网络」与「只有 lo」 |
-| ext4 虚拟磁盘管理（创建、扩容） | `abox img create` / `mkfs` / `resize`（稀疏文件 + `resize2fs`） |
-| Ext4 磁盘 + Rootfs → 发行版磁盘 | `abox img rootfs`，走 `mke2fs -d`，不需要 loop、不需要 root |
-| 基于共享内核的极简启动 | `mount/ext4` 或 `rootfs 目录` + `chroot` + `unshare(NEWNS|NEWUTS|NEWIPC[|NEWNET])`，不引入 init 系统 |
+| ~~ext4 虚拟磁盘管理（创建、扩容）~~ | **已移除**：`abox img` 命令组整体下线（create/mkfs/rootfs/resize/info） |
+| ~~Ext4 磁盘 + Rootfs → 发行版磁盘~~ | **已移除**：`start -i` 与 loop 挂载不再是用户可见能力 |
+| 发行版来源 → rootfs 目录 | `abox rootfs <压缩包或目录> <解压路径>`，纯 Go 解包，不需要 root/loop/e2fsprogs |
+| 基于共享内核的极简启动 | `rootfs 目录` + `chroot` + `unshare(NEWNS|NEWUTS|NEWIPC[|NEWNET])`，不引入 init 系统 |
 | 启动后被外部程序调用并收发 shell 信息 | `abox -n <别名> exec=<命令> [-j]`，unix socket + 帧协议 |
 | 直接进入已启动发行版的 Shell 提示符 | `abox -n <别名> enter` / `shell [会话号]`，支持分离后接回并回放历史 |
 
 PRD 之外补的能力：`-r` rootfs 目录模式（不占 loop）、`abox check` 结论层、
-`abox umount` / `stop all` / `--keep` 与登记清理、Magisk 模块打包、误写纠正。
+`stop all` / `--keep` 与登记清理、误写纠正。
 
 ## 实测记录
 
@@ -352,6 +377,6 @@ for s in 16 24 32 48; do rsvg-convert -w $s -h $s Abox-app/logo-flat.svg -o /tmp
 - 版本号只有一个来源：`internal/cli/root.go` 的 `const Version`，与 `LOG.md` 保持同步。
 - `LOG.md` 按 Keep a Changelog 分「新增 / 变更 / 修复 / 移除 / 验证」，只写用户可感知的变化
   与影响使用/构建的决策；实现细节看代码。
-- `make module` 与 `make version` 都从这个常量派生，改版本不需要动别处。
+- `make version`、APK 产物名与 App 显示的内置版本都从这个常量派生，改版本不需要动别处。
 - 报障时先分清三类：**bug**（abox 该做到没做到）/ **设计如此**（如共享模式看到宿主网卡）/
   **环境限制**（ROM eBPF 丢包、内核没编某命名空间）。

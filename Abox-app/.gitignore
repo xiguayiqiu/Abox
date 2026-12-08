@@ -13,7 +13,5 @@ build/android/app/src/main/jniLibs/**/*.so
 # 生成绑定（如需入库可删除本行）
 # frontend/bindings/
 
-# make app 自动嵌入的 abox 产物（不入库）
+# make app 自动嵌入的 abox 二进制（不入库；模块 zip 已随模块方案一起废弃）
 embed/abox
-embed/abox-module.zip
-embed/e2fs/

@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 中文文案；条目与 values/strings.xml 一一对应。 -->
+<resources>
+    <string name="app_name">Abox-Terminal</string>
+    <string name="shortcut_label">Abox 会话</string>
+
+    <string name="probing">探测设备环境…</string>
+    <string name="empty_probing_t">正在探测</string>
+    <string name="empty_no_root_t">未检测到 Root</string>
+    <string name="empty_no_abox_t">未找到 abox</string>
+    <string name="empty_none_t">暂无实例</string>
+    <string name="no_root">本应用需要 Root 才能进入 ABox 实例，请先安装并授权 Magisk / APatch / KernelSU。</string>
+    <string name="no_abox">设备上还没有 abox 二进制，请先在 Abox 里完成安装。</string>
+    <string name="no_instances">还没有运行或登记的实例。打开 Abox 启动一个发行版后回来。</string>
+    <string name="refresh">刷新</string>
+    <string name="retry">重新探测</string>
+    <string name="list_hint">点按进入主会话，长按指定会话号</string>
+
+    <string name="session_for">%1$s · 会话号</string>
+    <string name="session_hint">0 是主会话；填 1、2… 会另开新会话</string>
+    <string name="connect">连接</string>
+    <string name="cancel">取消</string>
+    <string name="ok">好</string>
+
+    <string name="session_title">%1$s · 会话 %2$d</string>
+    <string name="connecting">连接中…</string>
+    <string name="connected">已连接</string>
+    <string name="disconnected">已断开</string>
+    <string name="fit">适配</string>
+    <string name="paste">粘贴</string>
+    <string name="reconnect">重连</string>
+    <string name="close">关闭</string>
+    <string name="settings">设置</string>
+    <string name="group_appearance">外观</string>
+    <string name="group_feedback">反馈与缓冲</string>
+    <string name="settings_font">字体</string>
+    <string name="settings_font_size">默认字号</string>
+    <string name="font_size_value">%1$d sp</string>
+    <string name="settings_theme">主题</string>
+    <string name="theme_dark">深色</string>
+    <string name="theme_light">浅色</string>
+    <string name="theme_auto">跟随系统</string>
+    <string name="theme_restart_hint">主题将在下个终端页生效</string>
+    <string name="setting_stty">转屏后自动 stty</string>
+    <string name="setting_stty_sub">列数变化时向会话写入 stty + 重画（旧 App「适配」同款）</string>
+
+    <string name="font_mono">等宽（monospace）</string>
+    <string name="font_sans">无衬线（sans）</string>
+    <string name="font_serif">衬线（serif）</string>
+
+    <string name="settings_cursor">光标</string>
+    <string name="cursor_style">光标样式</string>
+    <string name="cursor_block">块</string>
+    <string name="cursor_underline">下划线</string>
+    <string name="cursor_bar">竖线</string>
+    <string name="cursor_blink">光标闪烁</string>
+    <string name="cursor_blink_sub">按固定节奏闪灭光标</string>
+
+    <string name="settings_bell">响铃</string>
+    <string name="bell_silent">静音</string>
+    <string name="bell_vibrate">振动</string>
+    <string name="bell_sound">声音</string>
+
+    <string name="settings_scrollback">滚动行上限</string>
+    <string name="scrollback_sub">回滚缓冲保留的最大行数，超出后最早的历史会被丢掉</string>
+    <string name="settings_behavior">行为</string>
+    <string name="confirm_exit">断开并退出该会话？</string>
+    <string name="exit">退出</string>
+
+    <string name="state_running">运行中</string>
+    <string name="state_stale">残留</string>
+    <string name="state_error">错误</string>
+    <string name="state_stopped">已停止</string>
+    <string name="net_shared">共享网络</string>
+    <string name="net_loopback">仅回环</string>
+
+    <string name="settings_language">语言</string>
+    <string name="lang_system">跟随系统</string>
+
+    <string name="group_update">版本更新</string>
+    <string name="update_current">当前版本</string>
+    <string name="update_latest">最新版本</string>
+    <string name="update_source_sub">github.com/xiguayiqiu/Abox · Releases</string>
+    <string name="update_check">检查更新</string>
+    <string name="update_checking">检查中…</string>
+    <string name="update_up_to_date">已是最新</string>
+    <string name="update_available">发现新版本</string>
+    <string name="update_download">下载并安装</string>
+    <string name="update_downloading">下载中… %1$d%%</string>
+    <string name="update_launch_installer">打开安装页</string>
+    <string name="update_check_failed">检查更新失败：%1$s</string>
+    <string name="update_no_apk">最新 release 里没有 Abox-Terminal 的 APK</string>
+    <string name="update_download_failed">下载失败：%1$s</string>
+    <string name="update_install_hint">如果系统没有自动弹出安装页，请先在系统设置里允许本应用安装未知应用，再点「打开安装页」。</string>
+    <string name="update_no_installer">无法打开系统安装页</string>
+</resources>

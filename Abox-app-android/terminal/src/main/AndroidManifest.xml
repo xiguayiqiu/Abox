@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!--
+      响铃=振动时 TerminalActivity 要用 Vibrator。VIBRATE 是安装期授予的 normal 权限，
+      不声明的话终端里来一个 BEL 就抛 SecurityException，直接把主线程打死（实测崩在 onBell）。
+      声明在这个模块而不是主应用：谁调用谁声明，合并时自动进最终 APK。
+    -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!--
+      终端界面作为内置能力：只暴露 TerminalActivity（exported=false，由主应用直接启动）。
+      桌面快捷方式与深链 abox://terminal 的入口 Activity 在主应用模块里，
+      因为「没给实例名要先挑一个」需要主应用的容器状态，终端模块反向依赖主应用会成环。
+    -->
+    <application>
+        <activity
+            android:name="com.yiqiu.gycore.abox.terminal.TerminalActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density|locale|layoutDirection"
+            android:label="@string/terminal_label"
+            android:theme="@style/Theme.AboxTerminal.Embedded"
+            android:windowSoftInputMode="adjustResize" />
+    </application>
+</manifest>

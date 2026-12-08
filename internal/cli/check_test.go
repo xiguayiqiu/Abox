@@ -10,8 +10,7 @@ func allNS() map[string]bool {
 }
 
 func goodFacts() facts {
-	return facts{rootOK: true, nsOK: allNS(), homeOK: true, homeInfo: "/data/local/tmp/abox（f2fs，可写）",
-		loopOK: true, loopInfo: "20 空闲 / 69 存在", ext4OK: true}
+	return facts{rootOK: true, nsOK: allNS(), homeOK: true, homeInfo: "/data/adb/abox（f2fs，可写）"}
 }
 
 func TestDecideAllGreen(t *testing.T) {
@@ -19,37 +18,20 @@ func TestDecideAllGreen(t *testing.T) {
 	if !v.Runnable {
 		t.Fatalf("条件齐备时应判定可运行: %+v", v.Blocked)
 	}
-	if strings.Join(v.Sources, "|") != "ext4|rootfs 目录" {
-		t.Errorf("两种来源都该可用: %v", v.Sources)
+	if strings.Join(v.Sources, "|") != "rootfs 目录" {
+		t.Errorf("来源只有 rootfs 目录: %v", v.Sources)
 	}
 	if strings.Join(v.Network, "|") != "无网络（仅 lo）|共享 Android 网络" {
 		t.Errorf("网络方式该只有两种: %v", v.Network)
 	}
 	// 照抄命令优先推荐共享网络：隔离模式还取决于 ROM 是否放行转发。
-	if !strings.Contains(v.Suggest, "abox start <rootfs.ext4 或 rootfs 目录> -n <别名> -net") {
+	if !strings.Contains(v.Suggest, "abox start -r <rootfs 目录> -n <别名> -net") {
 		t.Errorf("照抄命令不对: %s", v.Suggest)
 	}
 	for _, it := range v.Items {
 		if it.OK && it.Fix != "" {
 			t.Errorf("通过的项不该带建议: %+v", it)
 		}
-	}
-}
-
-// loop 不可用只挡住磁盘方式，目录方式必须还能跑——这正是 -r 的意义。
-func TestDecideNoLoopKeepsDirMode(t *testing.T) {
-	f := goodFacts()
-	f.loopOK = false
-	f.loopInfo = "49 个全部被占用，内核也不允许动态新建"
-	v := decide(f, sourceCheck{})
-	if !v.Runnable {
-		t.Error("没有可用 loop 时目录方式也该判定可运行")
-	}
-	if strings.Join(v.Sources, "|") != "rootfs 目录" {
-		t.Errorf("磁盘方式该被排除: %v", v.Sources)
-	}
-	if !strings.Contains(v.Suggest, "-r <rootfs 目录>") {
-		t.Errorf("照抄命令该直接给目录写法: %s", v.Suggest)
 	}
 }
 
@@ -91,30 +73,20 @@ func TestDecideNotRoot(t *testing.T) {
 	}
 }
 
-// 指定来源不合格时，只排除对应那一种方式。
+// 指定来源不合格时，唯一的一种来源也就没了。
 func TestDecideSourceChecks(t *testing.T) {
 	dirBad := sourceCheck{given: true, dir: true, ok: false, info: "/data/rootfs 里不像装了发行版"}
 	v := decide(goodFacts(), dirBad)
 	if contains(v.Sources, "rootfs 目录") {
 		t.Errorf("空目录不该算可用来源: %v", v.Sources)
 	}
-	if !contains(v.Sources, "ext4") {
-		t.Errorf("磁盘方式不受影响: %v", v.Sources)
-	}
-	imgBad := sourceCheck{given: true, dir: false, ok: false, info: "/data/alpine.ext4 是块空盘"}
-	v = decide(goodFacts(), imgBad)
-	if contains(v.Sources, "ext4") || !contains(v.Sources, "rootfs 目录") {
-		t.Errorf("空盘该只挡住磁盘方式: %v", v.Sources)
-	}
-	imgOK := sourceCheck{given: true, dir: false, ok: true, info: "/data/alpine.ext4  大小 500.0M  ext4"}
-	v = decide(goodFacts(), imgOK)
-	if !strings.Contains(v.Suggest, "/data/alpine.ext4") {
-		t.Errorf("照抄命令要直接用给定的来源: %s", v.Suggest)
+	if v.Runnable {
+		t.Errorf("唯一来源不合格时应判定起不来: %+v", v.Sources)
 	}
 	dirOK := sourceCheck{given: true, dir: true, ok: true, info: "/data/alpine-rootfs  Alpine Linux"}
 	v = decide(goodFacts(), dirOK)
 	if !strings.Contains(v.Suggest, "-r /data/alpine-rootfs") {
-		t.Errorf("目录来源要带 -r: %s", v.Suggest)
+		t.Errorf("目录来源要带 -r 且直接用给定路径: %s", v.Suggest)
 	}
 }
 

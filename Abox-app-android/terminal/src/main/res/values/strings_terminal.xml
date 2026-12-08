@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 终端界面用到的文案，默认（英文）；措辞逐字来自 Abox-terminal，勿改写。中文在 values-zh。 -->
+<resources>
+    <string name="terminal_label">Abox Terminal</string>
+
+    <string name="session_title">%1$s · session %2$d</string>
+    <string name="connecting">Connecting…</string>
+    <string name="connected">Connected</string>
+    <string name="disconnected">Disconnected</string>
+    <string name="no_root">This app needs root to reach ABox instances. Install Magisk / APatch / KernelSU and grant access first.</string>
+    <string name="no_abox">There is no abox binary on this device yet. Finish the installation in Abox first.</string>
+    <string name="fit">Fit</string>
+    <string name="paste">Paste</string>
+    <string name="reconnect">Reconnect</string>
+    <string name="close">Close</string>
+    <string name="confirm_exit">Disconnect and leave this session?</string>
+    <string name="exit">Leave</string>
+    <string name="cancel">Cancel</string>
+</resources>

@@ -17,13 +17,11 @@ var operationForms = map[string]string{
 	"ps":     "abox ps",
 	"status": "abox status -n %s",
 	"stop":   "abox stop -n %s",
-	"umount": "abox umount -n %s",
 	"check":  "abox check",
 	"doctor": "abox doctor",
-	"img":    "abox img --help",
 }
 
-var operationOrder = []string{"enter", "shell", "exec", "status", "stop", "umount", "ps", "check", "doctor", "img"}
+var operationOrder = []string{"enter", "shell", "exec", "status", "stop", "ps", "check", "doctor"}
 
 // misuseHint 判断这个「不是路径」的参数是不是某个操作名（含误写）。
 func misuseHint(word, alias string) string {
@@ -121,7 +119,7 @@ func unknownOperationMessage(args []string) (string, bool) {
 			word, best, useForm(operationForms[best], alias)), true
 	}
 	return fmt.Sprintf("%q 不是已知操作。实例级操作有：exec=<命令>、enter、shell [会话号]，"+
-		"生命周期用 abox start / stop / ps / status / umount（abox --help 看全部）", word), true
+		"生命周期用 abox start / stop / ps / status（abox --help 看全部）", word), true
 }
 
 // looksLikeAlias 判断 `abox <词> enter` 里那个词是不是别名（而不是路径或开关）。

@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 默认（英文）文案；中文在 values-zh/strings.xml。新增条目请两边同步。 -->
+<resources>
+    <string name="app_name">Abox-Terminal</string>
+    <string name="shortcut_label">Abox session</string>
+
+    <string name="probing">Checking device environment…</string>
+    <string name="empty_probing_t">Checking</string>
+    <string name="empty_no_root_t">No root detected</string>
+    <string name="empty_no_abox_t">abox not found</string>
+    <string name="empty_none_t">No instances</string>
+    <string name="no_root">This app needs root to reach ABox instances. Install Magisk / APatch / KernelSU and grant access first.</string>
+    <string name="no_abox">There is no abox binary on this device yet. Finish the installation in Abox first.</string>
+    <string name="no_instances">No running or registered instances yet. Start a distro in Abox and come back.</string>
+    <string name="refresh">Refresh</string>
+    <string name="retry">Check again</string>
+    <string name="list_hint">Tap to open the main session, long-press to pick a session number</string>
+
+    <string name="session_for">%1$s · session</string>
+    <string name="session_hint">0 is the main session; 1, 2… start a new one</string>
+    <string name="connect">Connect</string>
+    <string name="cancel">Cancel</string>
+    <string name="ok">OK</string>
+
+    <string name="session_title">%1$s · session %2$d</string>
+    <string name="connecting">Connecting…</string>
+    <string name="connected">Connected</string>
+    <string name="disconnected">Disconnected</string>
+    <string name="fit">Fit</string>
+    <string name="paste">Paste</string>
+    <string name="reconnect">Reconnect</string>
+    <string name="close">Close</string>
+    <string name="settings">Settings</string>
+    <string name="group_appearance">Appearance</string>
+    <string name="group_feedback">Feedback and buffer</string>
+    <string name="settings_font">Font</string>
+    <string name="settings_font_size">Default size</string>
+    <string name="font_size_value">%1$d sp</string>
+    <string name="settings_theme">Theme</string>
+    <string name="theme_dark">Dark</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_auto">System default</string>
+    <string name="theme_restart_hint">The theme applies to the next terminal screen</string>
+    <string name="setting_stty">Re-run stty after rotation</string>
+    <string name="setting_stty_sub">When the column count changes, write stty into the session and redraw (same as the old app\'s Fit button)</string>
+
+    <string name="font_mono">Monospace</string>
+    <string name="font_sans">Sans serif</string>
+    <string name="font_serif">Serif</string>
+
+    <string name="settings_cursor">Cursor</string>
+    <string name="cursor_style">Cursor style</string>
+    <string name="cursor_block">Block</string>
+    <string name="cursor_underline">Underline</string>
+    <string name="cursor_bar">Bar</string>
+    <string name="cursor_blink">Cursor blink</string>
+    <string name="cursor_blink_sub">Toggle the cursor on a fixed cadence</string>
+
+    <string name="settings_bell">Bell</string>
+    <string name="bell_silent">Silent</string>
+    <string name="bell_vibrate">Vibrate</string>
+    <string name="bell_sound">Sound</string>
+
+    <string name="settings_scrollback">Scrollback limit</string>
+    <string name="scrollback_sub">Largest number of lines kept in the rollback buffer; older history is dropped</string>
+    <string name="settings_behavior">Behaviour</string>
+    <string name="confirm_exit">Disconnect and leave this session?</string>
+    <string name="exit">Leave</string>
+
+    <string name="state_running">running</string>
+    <string name="state_stale">stale</string>
+    <string name="state_error">error</string>
+    <string name="state_stopped">stopped</string>
+    <string name="net_shared">shared network</string>
+    <string name="net_loopback">loopback only</string>
+
+    <string name="settings_language">Language</string>
+    <string name="lang_system">System default</string>
+
+    <string name="group_update">Update</string>
+    <string name="update_current">Current version</string>
+    <string name="update_latest">Latest version</string>
+    <string name="update_source_sub">github.com/xiguayiqiu/Abox · Releases</string>
+    <string name="update_check">Check for updates</string>
+    <string name="update_checking">Checking…</string>
+    <string name="update_up_to_date">Up to date</string>
+    <string name="update_available">Update available</string>
+    <string name="update_download">Download and install</string>
+    <string name="update_downloading">Downloading… %1$d%%</string>
+    <string name="update_launch_installer">Open installer</string>
+    <string name="update_check_failed">Update check failed: %1$s</string>
+    <string name="update_no_apk">No Abox-Terminal APK in the latest release</string>
+    <string name="update_download_failed">Download failed: %1$s</string>
+    <string name="update_install_hint">If the installer did not open, allow installing unknown apps for this app, then tap “Open installer”.</string>
+    <string name="update_no_installer">Could not open the system installer</string>
+    <!-- 语言名用自称，不随界面语言变化，所以只在这里定义一次 -->
+    <string name="lang_zh" translatable="false">简体中文</string>
+    <string name="lang_en" translatable="false">English</string>
+</resources>

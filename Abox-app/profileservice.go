@@ -62,7 +62,7 @@ func (p *ProfileService) List() Result {
 // Save 新增或按别名更新一个方案。
 func (p *ProfileService) Save(req StartRequest) Result {
 	if strings.TrimSpace(req.Name) == "" || strings.TrimSpace(req.Source) == "" {
-		return errResult("别名与来源不能为空")
+		return errResult(p.r.T("profile.name_source_required"))
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -79,7 +79,7 @@ func (p *ProfileService) Save(req StartRequest) Result {
 		p.list = append(p.list, req)
 	}
 	if err := p.save(); err != nil {
-		return errResult("保存失败: " + err.Error())
+		return errResult(p.r.T("common.save_failed", err))
 	}
 	return okResult(p.list)
 }
@@ -100,10 +100,10 @@ func (p *ProfileService) Delete(name string) Result {
 	}
 	p.list = out
 	if !removed {
-		return errResult("没有该方案")
+		return errResult(p.r.T("profile.not_found"))
 	}
 	if err := p.save(); err != nil {
-		return errResult("删除失败: " + err.Error())
+		return errResult(p.r.T("profile.delete_failed", err))
 	}
 	return okResult(p.list)
 }
@@ -119,7 +119,7 @@ func (p *ProfileService) Start(name string) Result {
 		}
 	}
 	if req == nil {
-		return errResult("找不到方案：" + name)
+		return errResult(p.r.T("profile.missing_profile", name))
 	}
 	abox := &AboxService{r: p.r}
 	return abox.Start(*req)

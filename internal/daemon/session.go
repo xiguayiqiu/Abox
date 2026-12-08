@@ -423,3 +423,61 @@ func (s *session) finished() bool {
 	defer s.mu.Unlock()
 	return s.closed
 }
+
+// processGone 判断会话进程是否已经不在了（僵尸也算不在）。
+//
+// holder 判会话结束只靠 SIGCHLD + waitpid 那一条路：那条一旦没走到（信号没来、
+// 状态被别处收走），死会话就一直挂在 sessions 里，之后每次 shell 连接都附到它上面——
+// 用户看到的就是「按了 Ctrl+D 终端就废了，非得重启实例不可」。
+// 这里不只看 kill(pid,0)：没被回收的僵尸进程照样收得到信号 0，
+// 而卡住的情形正是「退了但没人收」，所以认 /proc/<pid>/stat 的状态位。
+func (s *session) processGone() bool {
+	s.mu.Lock()
+	pid := s.pid
+	s.mu.Unlock()
+	if pid <= 0 {
+		return false
+	}
+	if err := unix.Kill(pid, 0); err != nil {
+		return errors.Is(err, unix.ESRCH) // 查无此进程；EPERM 那种是还活着
+	}
+	data, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	if err != nil {
+		return true
+	}
+	// stat 第三个字段才是状态，而命令名里可能带空格和括号，从最后一个 ')' 之后取
+	rest := data[strings.LastIndexByte(string(data), ')')+1:]
+	fields := strings.Fields(string(rest))
+	if len(fields) == 0 || fields[0] != "Z" {
+		return false
+	}
+	// 僵尸：顺手问一次 reaper。状态其实已经收到的话，正常收尾路径会自己跑完，
+	// 巡检就不必插手（abandon 只该用在「信号没来」那种情况）。
+	select {
+	case <-s.h.reaper.watch(pid):
+		return false
+	default:
+	}
+	return true
+}
+
+// abandon 把「进程已经没了但没人报退出」的会话收尾：标记结束、关掉 fd、从表里摘掉。
+//
+// 只由 attach 前的巡检调用；watchExit 自己收到状态时不会走这里（那边已经做过一遍）。
+func (s *session) abandon() {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return
+	}
+	s.closed = true
+	s.code = 0
+	s.final = &wire.Event{Kind: wire.KindExit, Session: s.id}
+	clients := append([]*wire.Conn(nil), s.clients...)
+	s.mu.Unlock()
+	for _, c := range clients {
+		_ = c.WriteEvent(*s.final)
+	}
+	s.closeFDs()
+	s.h.dropSession(s.id)
+}

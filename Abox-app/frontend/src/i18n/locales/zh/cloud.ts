@@ -1,0 +1,25 @@
+// cloud 命名空间的中文文案。键名与另一语言保持一致。
+export default {
+  "cloud.title": "云仓库",
+  "cloud.loading": "加载中…",
+  "cloud.empty_distros": "没有列表（检查网络）",
+  "cloud.empty_series": "没有版本",
+  "cloud.k_arch": "架构",
+  "cloud.k_variant": "变体",
+  "cloud.k_build": "构建",
+  "cloud.k_size": "大小",
+  "cloud.no_arm_rootfs": "该发行版/版本没有可用的 arm rootfs。",
+  "cloud.phase_done": "完成",
+  "cloud.phase_failed": "失败",
+  "cloud.phase_downloading": "下载中",
+  "cloud.use_as_rootfs": "用作 rootfs",
+  "cloud.download_rootfs": "下载 rootfs",
+  "cloud.close": "关闭",
+  "cloud.download_hint":
+    "下载到 /sdcard/Download/Abox/rootfs/，首次会请求 Root 授权。可用于「新建容器」的安装来源。",
+  "cloud.load_distros_failed": "加载发行版失败（需要联网）",
+  "cloud.no_arm_image": "这个发行版没有可用的 arm 镜像",
+  "cloud.parse_failed": "解析镜像列表失败",
+  "cloud.download_failed": "下载失败",
+  "cloud.downloaded": "rootfs 已下载：{path}",
+} as Record<string, string>;

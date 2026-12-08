@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- install 命名空间：Abox 安装卡片 -->
+    <string name="install_title">Abox 安装</string>
+    <string name="install_checking_device">正在检查设备状态…</string>
+    <string name="install_state_unavailable">无法读取设备状态</string>
+    <string name="install_status_check_failed">检查安装状态失败</string>
+    <!-- 1=detail -->
+    <string name="install_no_root">未获得 Root：%1$s</string>
+    <string name="install_su_unavailable_hint">su 不可用或未授权</string>
+    <string name="install_root_granted">已授权</string>
+    <string name="install_diagnostics_show">查看诊断</string>
+    <string name="install_diagnostics_hide">收起诊断</string>
+    <string name="install_probe_empty">（无探测记录：su 已就绪或使用了手动配置的路径）</string>
+    <string name="install_root_managers">Root 管理器</string>
+    <!-- 落点写死在 core/Paths.kt，这里只做说明 -->
+    <string name="install_binary">abox 二进制</string>
+    <string name="install_state_installed">已安装</string>
+    <string name="install_not_installed">未安装</string>
+    <!-- 1=ver -->
+    <string name="install_embedded_version">App 内置 %1$s</string>
+    <string name="install_installed_version">已装版本</string>
+    <string name="install_path_link">PATH 链接</string>
+    <!-- 1=link -->
+    <!-- 卡片里只显示状态；链接建在哪个目录进安装日志，不放气泡里 -->
+    <string name="install_path_linked">已链接</string>
+    <string name="install_path_link_missing">未链接</string>
+    <!-- 1=paths -->
+    <string name="install_legacy_detected">检测到旧 Magisk 模块残留：%1$s，可能盖住当前安装，建议清理。</string>
+    <string name="install_legacy_cleanup">清理旧模块</string>
+    <string name="install_binary_install">安装 abox 二进制 (root)</string>
+    <string name="install_binary_update">更新 abox 二进制</string>
+    <string name="install_binary_reinstall">重装 abox 二进制</string>
+    <string name="install_binary_remove">移除二进制</string>
+    <string name="install_install_failed">安装失败</string>
+    <string name="install_cleanup_failed">移除失败</string>
+    <string name="install_log_title">安装日志</string>
+    <string name="install_running_hint">执行中…（首次会弹 Root 授权，请允许）</string>
+    <string name="install_retry_after_recheck">重新检查后再次尝试</string>
+    <string name="install_recheck">重新检查</string>
+    <string name="install_reboot_title">旧模块残留可能要重启才清干净</string>
+    <string name="install_reboot_body">装二进制不需要重启：写完就用 version 验过，命令当场就是新版。清理旧 Magisk 模块时通常已经把 /system/bin/abox 那份 bind mount 副本摘掉了；只有它没摘掉（模块还在挂着）才需要重启。软重启只重启 Android 框架、保住临时 root，但摘不掉挂载；硬件级重启能彻底清掉，代价是临时 root 会掉、下次开机需要重新打补丁 / 授权。</string>
+    <string name="install_reboot_later">稍后再说</string>
+    <string name="install_reboot_soft">系统软重启（保住临时 root）</string>
+    <string name="install_reboot_hard">硬件级重启（清掉挂载视图）</string>
+    <string name="install_reboot_send_failed">重启命令没能发出</string>
+</resources>

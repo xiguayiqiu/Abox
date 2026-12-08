@@ -2,7 +2,6 @@ package cli
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -10,7 +9,6 @@ import (
 	"abox/internal/daemon"
 	"abox/internal/img"
 	"abox/internal/inst"
-	"abox/internal/loopdev"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/sys/unix"
@@ -23,12 +21,12 @@ func newCheckCmd() *cobra.Command {
 		jsonOut bool
 	)
 	cmd := &cobra.Command{
-		Use:   "check [-i <磁盘或 rootfs 目录>]",
+		Use:   "check [-r <rootfs 目录>]",
 		Short: "检查是否满足 abox 的运行条件，并给出可用的启动方式",
-		Long: `只看结论的检查：告诉你这台机器能不能跑、能以哪种来源（ext4 磁盘 / rootfs 目录）跑、能用哪些网络模式，
+		Long: `只看结论的检查：告诉你这台机器能不能跑、怎么跑、能用哪些网络模式，
 以及不满足时下一步该做什么。
 
-逐项细节（SELinux 上下文、loop 设备清单、DNS 上游、实例残留等）用 abox doctor；
+逐项细节（SELinux 上下文、DNS 上游、实例残留等）用 abox doctor；
 本命令是它前面的那道闸门，退出码就是结论：0 表示可以启动，1 表示现在起不来。
 
 输出在终端下按级别着色（通过绿 / 警告黄 / 不通过红 / 建议暗色）；
@@ -36,14 +34,12 @@ func newCheckCmd() *cobra.Command {
 
 判定规则：
   - root 与挂载命名空间是底线，缺一样就什么都跑不了
-  - loop 设备不可用或内核没有 ext4 时，只是磁盘模式不可用，rootfs 目录模式照常
-  - 网络命名空间不可用时，只剩共享 Android 网络这一种模式
-  - 没有网络命名空间时只剩共享 Android 网络一种模式`,
+  - 来源只有 rootfs 目录一种（ext4 磁盘模式已移除）
+  - 网络命名空间不可用时，只剩共享 Android 网络这一种模式`,
 		Args: cobra.NoArgs,
-		Example: `  abox check                      # 只看这台机器
-  abox check -i /data/alpine.ext4 # 顺带判断这块来源能不能用
-  abox check -i alpine-rootfs/    # 目录来源
-  abox check -j                   # JSON，给网站和 App 用`,
+		Example: `  abox check                       # 只看这台机器
+  abox check -r /data/alpine-rootfs # 顺带判断这个目录能不能用
+  abox check -j                    # JSON，给网站和 App 用`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			v := assess(source)
 			if jsonOut {
@@ -59,7 +55,7 @@ func newCheckCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVarP(&source, "image", "i", "", "顺带检查这个 Ext4 磁盘或 rootfs 目录")
+	cmd.Flags().StringVarP(&source, "rootfs", "r", "", "顺带检查这个 rootfs 目录")
 	cmd.Flags().BoolVarP(&jsonOut, "json", "j", false, "输出 JSON")
 	return cmd
 }
@@ -70,7 +66,7 @@ type checkItem struct {
 	OK    bool   `json:"ok"`
 	Info  string `json:"info,omitempty"`
 	Fix   string `json:"fix,omitempty"`
-	Scope string `json:"scope,omitempty"` // 只影响这一种能力时标注：disk / dir / net
+	Scope string `json:"scope,omitempty"` // 只影响这一种能力时标注：dir / net / source
 }
 
 // checkVerdict 是 abox check 的结论。
@@ -79,8 +75,8 @@ type checkVerdict struct {
 	Home     string      `json:"home"`
 	Items    []checkItem `json:"checks"`
 	Runnable bool        `json:"runnable"`
-	Sources  []string    `json:"sources,omitempty"` // ext4 / rootfs 目录
-	Network  []string    `json:"network,omitempty"` // none / shared / isolated
+	Sources  []string    `json:"sources,omitempty"` // rootfs 目录
+	Network  []string    `json:"network,omitempty"` // none / shared
 	Suggest  string      `json:"suggest,omitempty"`
 	Blocked  []checkItem `json:"blocked,omitempty"`
 	Notes    []checkItem `json:"notes,omitempty"`
@@ -96,13 +92,9 @@ type facts struct {
 	homeOK   bool
 	homeInfo string
 	homeFix  string
-	loopOK   bool
-	loopInfo string
-	loopFix  string
-	ext4OK   bool
 }
 
-// sourceCheck 是对 -i 指定来源的判断结果。
+// sourceCheck 是对 -r 指定来源的判断结果。
 type sourceCheck struct {
 	given bool
 	dir   bool
@@ -116,10 +108,10 @@ type sourceCheck struct {
 // 这里刻意只做启动真正依赖的判断，其余细节留给 doctor：check 的价值在于
 // 「能不能跑 + 怎么跑」这个结论，而不是又一份长清单。
 func assess(source string) *checkVerdict {
-	return decide(collectFacts(source), checkGivenSource(source))
+	return decide(collectFacts(), checkGivenSource(source))
 }
 
-func collectFacts(source string) facts {
+func collectFacts() facts {
 	f := facts{rootOK: unix.Geteuid() == 0, nsOK: map[string]bool{}}
 	if b, err := os.ReadFile("/sys/fs/selinux/enforce"); err == nil && len(b) > 0 {
 		f.selinux = map[bool]string{true: "Enforcing", false: "Permissive"}[b[0] == '1']
@@ -128,39 +120,6 @@ func collectFacts(source string) facts {
 		f.nsOK[st.Key] = st.OK
 	}
 	f.homeOK, f.homeInfo, f.homeFix = probeHome(inst.Home())
-	loop := loopdev.Probe(source)
-	f.loopOK = loop.Usable()
-	f.loopFix = "磁盘方式需要 loop 设备；没有可用的就用 rootfs 目录：abox start -r <目录> -n <别名>"
-	switch {
-	case loop.Total == 0:
-		f.loopInfo = "内核里一个 loop 设备都没有"
-	case loop.Free > 0 && loop.Zombies > 0:
-		f.loopInfo = fmt.Sprintf("%d 空闲 / %d 存在（另有 %d 个绑着已消失的文件，可回收）",
-			loop.Free, loop.Total, loop.Zombies)
-	case loop.Free > 0:
-		f.loopInfo = fmt.Sprintf("%d 空闲 / %d 存在", loop.Free, loop.Total)
-	case loop.Zombies > 0:
-		f.loopInfo = fmt.Sprintf("%d 个全部被占用，其中 %d 个绑着已消失的文件可回收", loop.Total, loop.Zombies)
-	case f.loopOK:
-		f.loopInfo = fmt.Sprintf("%d 个全部被占用，但内核允许动态新建", loop.Total)
-	default:
-		f.loopInfo = fmt.Sprintf("%d 个全部被占用，内核也不允许动态新建", loop.Total)
-	}
-	f.ext4OK = kernelHas("ext4")
-	// 有设备号不等于能用：/data 用 fscrypt/inlinecrypt 加密的原机，
-	// loop 能绑上但每个 bio 都回 EIO，只有真读一次才看得出来。
-	if f.loopOK && f.rootOK {
-		if err := loopdev.SelfTest(inst.StagingDir()); err != nil {
-			f.loopOK = false
-			if errors.Is(err, loopdev.ErrIOBlocked) {
-				f.loopInfo = "能绑定但内核读写返回 I/O error（/data 加密的原机型常见）"
-				f.loopFix = "这台机器的内核不允许用 loop 挂文件，磁盘方式不可用：" +
-					"改用 rootfs 目录方式 abox start -r <目录> -n <别名>"
-			} else {
-				f.loopInfo = "读写自检失败: " + strings.SplitN(err.Error(), "\n", 2)[0]
-			}
-		}
-	}
 	return f
 }
 
@@ -171,7 +130,7 @@ func checkGivenSource(source string) sourceCheck {
 	sc := sourceCheck{given: true, dir: isDir(source)}
 	sc.ok, sc.info = probeSource(source)
 	if !sc.ok {
-		sc.fix = "确认路径正确：磁盘要已经 abox img mkfs 并灌过 rootfs，目录要已经解包出发行版"
+		sc.fix = "确认路径是一个已经解包出发行版的 rootfs 目录：abox rootfs <压缩包> <目录>"
 	}
 	return sc
 }
@@ -198,10 +157,6 @@ func decide(f facts, sc sourceCheck) *checkVerdict {
 
 	add(checkItem{Name: "状态目录", OK: f.homeOK, Info: f.homeInfo, Fix: f.homeFix, Scope: "all"})
 
-	add(checkItem{Name: "loop 设备", OK: f.loopOK, Info: f.loopInfo, Scope: "disk", Fix: f.loopFix})
-	add(checkItem{Name: "ext4 支持", OK: f.ext4OK, Info: ext4Note(f.ext4OK), Scope: "disk",
-		Fix: "内核没有 ext4 时磁盘方式不可用；rootfs 目录方式不需要 ext4"})
-
 	sharedOK := f.rootOK && mountOK
 	add(checkItem{Name: "网络模式", OK: sharedOK, Scope: "net",
 		Info: netModeNote(f, netOK, sharedOK),
@@ -214,10 +169,7 @@ func decide(f facts, sc sourceCheck) *checkVerdict {
 	// 能力集合：底线（root + 挂载空间 + 状态目录）不满足时什么都不给。
 	bottom := f.rootOK && mountOK && f.homeOK
 	if bottom {
-		if f.loopOK && f.ext4OK && !(sc.given && !sc.dir && !sc.ok) {
-			v.Sources = append(v.Sources, "ext4")
-		}
-		if !(sc.given && sc.dir && !sc.ok) {
+		if !(sc.given && !sc.ok) {
 			v.Sources = append(v.Sources, "rootfs 目录")
 		}
 		if netOK {
@@ -244,10 +196,11 @@ func decide(f facts, sc sourceCheck) *checkVerdict {
 		return v
 	}
 	for _, it := range v.Items {
-		if it.OK || it.Scope == "disk" || it.Scope == "source" {
+		if it.OK {
 			continue
 		}
-		if it.Scope == "" || it.Scope == "all" {
+		// 来源现在是唯一来源，显式指定的来源不可用就是实打实的阻塞项
+		if it.Scope == "" || it.Scope == "all" || it.Scope == "source" {
 			v.Blocked = append(v.Blocked, it)
 			continue
 		}
@@ -337,34 +290,24 @@ func netFix(f facts, netOK, sharedOK bool) string {
 // 网络优先推荐共享模式：隔离模式还取决于 ROM 是否放行转发，
 // 而那件事 abox 控制不了（README 里记了实测结论）。
 func suggestCommand(v *checkVerdict, sc sourceCheck) string {
-	src := "<rootfs.ext4 或 rootfs 目录>"
-	flag := ""
+	src := "<rootfs 目录>"
 	if sc.given && sc.ok {
 		src = sc.info
 		if i := strings.IndexByte(sc.info, ' '); i > 0 {
 			src = sc.info[:i]
-		}
-		if sc.dir {
-			flag = "-r "
-		}
-	}
-	if !contains(v.Sources, "ext4") {
-		flag = "-r "
-		if !sc.given || !sc.ok || !sc.dir {
-			src = "<rootfs 目录>"
 		}
 	}
 	net := ""
 	if contains(v.Network, "共享 Android 网络") {
 		net = " -net"
 	}
-	return fmt.Sprintf("abox start %s%s -n <别名>%s", flag, src, net)
+	return fmt.Sprintf("abox start -r %s -n <别名>%s", src, net)
 }
 
 // probeHome 判断状态目录能不能用，但不创建它。
 //
 // 目录还不存在不算失败：start 会创建，只要往上找到一个可写的祖先目录就行。
-// tmpfs 要判不通过——loop 设备在那里绑不上（ENOTBLK），状态也会随重启丢掉。
+// tmpfs 要判不通过——状态会随重启丢掉。
 func probeHome(home string) (bool, string, string) {
 	fs := fsName(home)
 	if fs == "unknown" {
@@ -380,7 +323,7 @@ func probeHome(home string) (bool, string, string) {
 			if fsName(parent) != "unknown" && writable(parent) {
 				if pfs := fsName(parent); pfs == "tmpfs" || pfs == "ramfs" {
 					return false, home + "（还不存在；上层 " + parent + " 在 " + pfs + " 上）",
-						"状态目录要落在真实存储上：tmpfs 里 loop 设备会报 ENOTBLK，重启后状态也会丢"
+						"状态目录要落在真实存储上：tmpfs 里的状态重启后也会丢"
 				}
 				return true, home + "（还不存在，start 时创建；上层 " + parent +
 					" 在 " + fsName(parent) + " 上且可写）", ""
@@ -391,7 +334,7 @@ func probeHome(home string) (bool, string, string) {
 	}
 	if fs == "tmpfs" || fs == "ramfs" {
 		return false, home + "（" + fs + "）",
-			"状态目录要落在真实存储上：tmpfs 里 loop 设备会报 ENOTBLK，重启后状态也会丢"
+			"状态目录要落在真实存储上：tmpfs 里的状态重启后会丢"
 	}
 	if !writable(home) {
 		return false, home + "（" + fs + "，不可写）", "用 root 运行，或把 ABOX_HOME 换到自己可写的目录"
@@ -402,41 +345,23 @@ func probeHome(home string) (bool, string, string) {
 	return true, home + "（" + fs + "，可写）", ""
 }
 
-// probeSource 判断指定的来源现在能不能启动。
+// probeSource 判断指定的 rootfs 目录现在能不能启动。
 func probeSource(source string) (bool, string) {
 	if st, err := os.Stat(source); err != nil {
 		return false, source + " 不可用: " + err.Error()
 	} else if !st.IsDir() && strings.HasSuffix(source, "/") {
 		return false, source + " 不是目录（结尾带 / 时按目录检查）"
 	}
-	if isDir(source) {
-		if !img.DirLooksPopulated(source) {
-			return false, source + " 里不像装了发行版"
-		}
-		if fs := fsName(source); fs == "fuse" || fs == "sdcardfs" {
-			return false, source + " 在 " + fs + " 上，不支持 chroot"
-		}
-		return true, img.DirSummary(source)
+	if !isDir(source) {
+		return false, source + " 不是目录：ext4 磁盘模式已移除，请用 rootfs 目录"
 	}
-	if !img.HasFS(source) {
-		return false, source + " 里没有 ext4 文件系统"
+	if !img.DirLooksPopulated(source) {
+		return false, source + " 里不像装了发行版"
 	}
-	if !img.LooksPopulated(source) {
-		return false, source + " 是块空盘（还没灌 rootfs）"
+	if fs := fsName(source); fs == "fuse" || fs == "sdcardfs" {
+		return false, source + " 在 " + fs + " 上，不支持 chroot"
 	}
-	return true, img.Show(source)
-}
-
-func kernelHas(fs string) bool {
-	b, err := os.ReadFile("/proc/filesystems")
-	return err == nil && strings.Contains(string(b), fs)
-}
-
-func ext4Note(ok bool) string {
-	if ok {
-		return "内核支持 ext4"
-	}
-	return "内核没有 ext4"
+	return true, img.DirSummary(source)
 }
 
 func selinuxContext() string {
@@ -509,7 +434,7 @@ func printCheck(v *checkVerdict) {
 	if v.Degraded != "" {
 		fmt.Printf("  %s %s\n", paint("warn", "提示："), v.Degraded)
 	}
-	fmt.Println(paint("dim", "  逐项细节（SELinux、loop 清单、DNS、实例残留）请看 abox doctor"))
+	fmt.Println(paint("dim", "  逐项细节（SELinux、DNS、实例残留）请看 abox doctor"))
 }
 
 // okLevel 把布尔结论映射到颜色级别。
@@ -552,8 +477,6 @@ func reasons(items []checkItem) []string {
 
 func scopeName(scope string) string {
 	switch scope {
-	case "disk":
-		return "磁盘方式"
 	case "net":
 		return "网络能力"
 	case "source":

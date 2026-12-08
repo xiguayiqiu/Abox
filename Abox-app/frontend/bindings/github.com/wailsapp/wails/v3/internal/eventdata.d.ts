@@ -14,8 +14,6 @@ declare module "@wailsio/runtime" {
         interface CustomEvents {
             "cloud:progress": main$0.CloudProgress;
             "install:log": main$0.InstallLog;
-            "terminal:data": main$0.TerminalData;
-            "terminal:exit": main$0.TerminalExit;
             "update:log": main$0.UpdateLog;
         }
     }

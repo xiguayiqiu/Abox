@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 「设备检测」页（DoctorActivity）文案（中文）。键与 values/strings_doctor.xml 一一对应。 -->
+<resources>
+    <string name="doctor_title">设备检测</string>
+    <string name="doctor_rerun">重新检测</string>
+    <string name="doctor_running">正在检测…</string>
+
+    <string name="doctor_overview">总览</string>
+    <string name="doctor_result">结果</string>
+    <string name="doctor_abox_version">abox 版本</string>
+    <string name="doctor_all_ok">全部通过</string>
+    <!-- 三档：通过 / 可忽略 / 缺失。warn 与 info 都归「可忽略」——它们不影响跑，只是提醒 -->
+    <string name="doctor_missing_count">%1$d 项缺失</string>
+    <string name="doctor_ignorable_count">%1$d 项可忽略</string>
+
+    <string name="doctor_items_title">逐项自检（abox doctor）</string>
+    <string name="doctor_check_title">启动能力（abox check）</string>
+    <string name="doctor_check_runnable">可运行</string>
+    <string name="doctor_check_not_runnable">暂不可运行</string>
+    <string name="doctor_suggest">建议</string>
+    <!-- 1=修复建议原文 -->
+    <string name="doctor_fix">怎么做：%1$s</string>
+
+    <string name="doctor_level_ok">通过</string>
+    <string name="doctor_level_ignorable">可忽略</string>
+    <string name="doctor_level_missing">缺失</string>
+
+    <!-- 1=原因 -->
+    <string name="doctor_error">检测没跑起来：%1$s</string>
+</resources>

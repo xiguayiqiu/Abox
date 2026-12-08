@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 「关于」页（AboutActivity）文案（中文）。键与 values/strings_about.xml 一一对应。
+     应用名、一句话定位、重新查看欢迎页按钮沿用已有键，这里不重复定义。 -->
+<resources>
+    <string name="about_title">关于</string>
+    <string name="about_author_by">作者：%1$s</string>
+
+    <string name="about_version_title">版本</string>
+    <string name="about_version_name">应用版本</string>
+    <string name="about_version_code">内部版本号</string>
+
+    <string name="about_license_title">许可与源码</string>
+    <string name="about_license_body">本应用是自由软件，你可以按 GNU GPL v3 再分发或修改它；程序按「现状」提供，不含任何担保。</string>
+    <string name="about_repo">源码仓库</string>
+
+    <string name="about_consent_title">协议</string>
+    <string name="about_agreed_at">同意时间：%1$s</string>
+    <string name="about_agreed_none">还没记录到同意时间</string>
+</resources>

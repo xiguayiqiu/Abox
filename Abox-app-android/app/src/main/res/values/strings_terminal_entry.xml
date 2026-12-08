@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  主应用侧的「内置终端」入口文案。键名统一带 terminal_entry_ 前缀：
+  终端模块自己有一份 terminal_label 等资源，合并时同名会直接报 duplicate resources。
+-->
+<resources>
+    <string name="terminal_entry_label">Abox Terminal</string>
+    <string name="terminal_entry_section_title">Built-in terminal</string>
+    <string name="terminal_entry_section_desc">The terminal is built into this app: one APK, two apps worth of features. Pin it to the home screen to open a container session directly without going through the app pages.</string>
+    <string name="terminal_entry_open">Open terminal</string>
+    <string name="terminal_entry_pin">Pin to home screen</string>
+    <string name="terminal_entry_pinned">The launcher asked for confirmation; tap Add to place the Abox Terminal shortcut.</string>
+    <string name="terminal_entry_pin_unsupported">This launcher does not allow apps to create home screen shortcuts.</string>
+    <string name="terminal_entry_pin_failed">Could not create the shortcut; add it from the launcher\'s widget/shortcut panel instead.</string>
+    <string name="terminal_entry_no_instances">No Linux instance is running, so the terminal cannot be opened — start one first.</string>
+    <string name="terminal_entry_no_instances_title">Cannot open the terminal</string>
+    <string name="terminal_entry_channel_name">Terminal launch problems</string>
+    <string name="terminal_entry_pick_title">Choose an instance</string>
+    <string name="terminal_entry_settings">Terminal settings</string>
+    <string name="containers_open_terminal">Terminal</string>
+</resources>

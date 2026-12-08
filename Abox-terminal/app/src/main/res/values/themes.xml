@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 终端场景默认深色；跟随系统单独给一个主题，在 Activity 里按偏好 setTheme -->
+    <style name="Theme.AboxTerminal" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:statusBarColor">@color/term_bg</item>
+        <item name="android:navigationBarColor">@color/term_bg</item>
+    </style>
+
+    <style name="Theme.AboxTerminal.Light" parent="Theme.Material3.Light.NoActionBar" />
+
+    <style name="Theme.AboxTerminal.DayNight" parent="Theme.Material3.DayNight.NoActionBar" />
+</resources>

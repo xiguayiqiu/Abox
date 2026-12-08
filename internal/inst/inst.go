@@ -211,13 +211,17 @@ func (m *Meta) Save() error {
 func (m *Meta) MetaPath() string { return filepath.Join(Dir(m.Name), "meta.json") }
 
 // Load 读取指定别名的元数据。
+// ErrNoInstance 表示「当前状态目录里没有这个别名的登记」。
+// 调用方靠它区分「真的没有」和「读到了但坏了」，从而决定要不要补状态目录诊断。
+var ErrNoInstance = errors.New("没有该实例")
+
 func Load(name string) (*Meta, error) {
 	if err := ValidateName(name); err != nil {
 		return nil, err
 	}
 	b, err := os.ReadFile(MetaPath(name))
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("没有找到别名 %q 的实例（abox ps 查看已有实例）", name)
+		return nil, fmt.Errorf("%w：没有找到别名 %q 的实例（abox ps 查看已有实例）", ErrNoInstance, name)
 	}
 	if err != nil {
 		return nil, err

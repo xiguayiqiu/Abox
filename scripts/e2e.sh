@@ -43,9 +43,6 @@ absent() { ! abox ps -a | awk 'NR>1 {print $1}' | grep -qx "$1"; }
 [ "$(id -u)" = "0" ] || { echo "需要 root（挂载与命名空间）：sudo $0" >&2; exit 1; }
 [ -x "$BIN" ] || { echo "找不到二进制 $BIN，先 make host（e2e 跑的是本机二进制，不是 Android 产物）" >&2; exit 1; }
 mkdir -p "$WORK"
-for t in mke2fs resize2fs; do
-	command -v "$t" >/dev/null || { echo "缺少工具 $t（e2fsprogs）" >&2; exit 1; }
-done
 
 log "0. rootfs 来源"
 if [ ! -f "$ROOTFS" ]; then
@@ -61,44 +58,34 @@ if [ ! -f "$ROOTFS" ]; then
 fi
 echo "  $ROOTFS"
 
-log "1. 磁盘：create / mkfs / rootfs / resize"
-# 先把上一轮遗留的实例停掉，再清状态目录（否则守护进程会占着 loop 与挂载）
+log "1. rootfs 解压：abox rootfs"
+# 先把上一轮遗留的实例停掉，再清状态目录与产物
 for n in $(abox ps 2>/dev/null | awk '/running|starting/ {print $1}'); do
 	echo "  停止遗留实例 $n"
 	abox stop -n "$n" >"/dev/null" 2>&1
 done
 sleep 1
-rm -rf "$ABOX_HOME" "$WORK/$NAME.ext4" "$WORK/$NAME-built.ext4" "$WORK/$NAME-2.ext4" "$WORK/$NAME-dup.ext4"
-abox img create "$NAME" 300M -o "$WORK" >"$WORK/log-create.txt" 2>&1
-check "创建磁盘" "[ -f '$WORK/$NAME.ext4' ]"
-abox img create tiny 10M -o "$WORK" >"$WORK/log-tiny.txt" 2>&1
-check "小于 50M 被拒绝" "grep -q '最小' '$WORK/log-tiny.txt'"
-abox img mkfs "$WORK/$NAME.ext4" -q >"$WORK/log-mkfs.txt" 2>&1
-check "格式化 ext4" "abox img info '$WORK/$NAME.ext4' | grep -q ext4"
-before=$(abox img info "$WORK/$NAME.ext4" 2>&1)
-abox img rootfs "$ROOTFS" "$WORK/$NAME.ext4" -o "$WORK/$NAME-built.ext4" --reformat >"$WORK/log-rootfs.txt" 2>&1
-check "灌入 rootfs（-o 复制一份）" "abox img info '$WORK/$NAME-built.ext4' | grep -q 已用"
-abox img rootfs "$ROOTFS" "$WORK/$NAME-built.ext4" -o . >"$WORK/log-guard.txt" 2>&1
-check "原地制作会先要求 --reformat" "grep -q reformat '$WORK/log-guard.txt'"
-abox img info "$WORK/$NAME.ext4" >"$WORK/log-before.txt" 2>&1
-check "原磁盘未被改动" "abox img info "$WORK/$NAME.ext4" 2>&1 | cmp -s - "$WORK/log-before.txt""
-abox img resize "$WORK/$NAME-built.ext4" 500M -q >"$WORK/log-resize.txt" 2>&1
-check "扩容到 500M" "abox img info '$WORK/$NAME-built.ext4' | grep -q '500.0M'"
+rm -rf "$ABOX_HOME" "$WORK/$NAME-built" "$WORK/$NAME-2"
+abox rootfs "$ROOTFS" "$WORK/$NAME-built" >"$WORK/log-rootfs.txt" 2>&1
+check "解压出 rootfs 目录" "[ -e '$WORK/$NAME-built/bin/sh' ] || [ -L '$WORK/$NAME-built/bin/sh' ]"
+check "解压带发行版标识" "[ -f '$WORK/$NAME-built/etc/alpine-release' ]"
+abox rootfs "$ROOTFS" "$WORK/$NAME-built" >"$WORK/log-guard.txt" 2>&1
+check "非空目录会先要求 --force" "grep -q force '$WORK/log-guard.txt'"
+abox rootfs "$ROOTFS" "$WORK/$NAME-built" --force >"$WORK/log-force.txt" 2>&1
+check "--force 可覆盖解压" "grep -q '已解压' '$WORK/log-force.txt'"
 
 log "1b. 环境自检 doctor"
 abox doctor -j >"$WORK/log-doctor.txt" 2>&1
 check "doctor -j 输出 JSON" "grep -q checks '$WORK/log-doctor.txt' && grep -q fail '$WORK/log-doctor.txt'"
-abox doctor -i "$WORK/$NAME-built.ext4" >"$WORK/log-doctor2.txt" 2>&1
-check "doctor 认出 ext4 支持" "grep -q 'ext4 支持' '$WORK/log-doctor2.txt'"
-check "doctor 报告 loop 情况" "grep -q 'loop 设备' '$WORK/log-doctor2.txt'"
-check "doctor 检查了磁盘" "grep -q 'e2e-built.ext4' '$WORK/log-doctor2.txt'"
+abox doctor -r "$WORK/$NAME-built" >"$WORK/log-doctor2.txt" 2>&1
+check "doctor 认出 rootfs 目录" "grep -q 'rootfs 目录' '$WORK/log-doctor2.txt'"
 check "root 下 doctor 无失败项" "grep 结论 '$WORK/log-doctor2.txt' | grep -q '0 项不通过'"
 
 log "2. 启动实例（无网络）"
-abox start "$WORK/$NAME-built.ext4" -n "$NAME" >"$WORK/log-start.txt" 2>&1
+abox start "$WORK/$NAME-built" -n "$NAME" >"$WORK/log-start.txt" 2>&1
 check "start 成功" "grep -q '已就绪' '$WORK/log-start.txt'"
 check "ps 显示 running" "abox ps | grep -q '$NAME.*running'"
-check "rootfs 已挂载" "grep -q '$NAME/rootfs' /proc/self/mountinfo"
+check "来源目录已就位" "[ -d '$WORK/$NAME-built' ]"
 check "读到发行版文件" "abox -n $NAME exec='cat /etc/alpine-release' | grep -q '^[0-9]'"
 check "命令名走容器 PATH" "abox -n $NAME exec=uname -a | grep -q 'Linux'"
 check "容器内有独立 /dev" "abox -n $NAME exec='ls /dev/pts' >/dev/null 2>&1; true"
@@ -131,10 +118,10 @@ check "--home 指向不存在的目录会明确报错" "grep -q 状态目录 '$W
 abox --home "$ABOX_HOME" ps >"$WORK/log-home2.txt" 2>&1
 check "--home 显式指定可用" "grep -q '$NAME' '$WORK/log-home2.txt'"
 check "--help 列出分组" "abox --help | grep -q '实例生命周期'"
-check "img --help 有示例" "abox img rootfs --help | grep -q 'Examples:'"
+check "rootfs --help 有示例" "abox rootfs --help | grep -q 'Examples:'"
 # abox 对未知命令返回非 0，pipefail 下要先吞掉退出码再看输出
 check "未知命令有建议" "{ abox statue 2>&1 || true; } | grep -qiE 'unknown command|did you mean'"
-check "-q 省略提示" "! abox img info '$WORK/$NAME-built.ext4' -q | grep -q 提示"
+check "-q 省略提示" "! abox rootfs '$ROOTFS' '$WORK/qtest' -q --force 2>&1 | grep -q 提示"
 
 log "4. 交互会话：enter 与 shell 复用"
 printf 'id\ntype sh\nexit\n' | abox -n "$NAME" enter >"$WORK/log-enter.txt" 2>&1
@@ -152,7 +139,6 @@ log "5. 停止并回收（无网络）"
 abox stop -n "$NAME" >"$WORK/log-stop.txt" 2>&1
 check "stop 成功" "grep -q '已停止' '$WORK/log-stop.txt'"
 check "挂载已卸载" "! grep -q '$NAME/rootfs' /proc/self/mountinfo"
-check "loop 设备已释放" "! test -e /dev/loop0 || ! abox -n $NAME exec=true >/dev/null 2>&1"
 check "停止后登记被清除" "absent '$NAME'"
 check "停止后实例目录被删除" "! test -d '$ABOX_HOME/instances/$NAME'"
 check "会话进程已退出" "! abox -n $NAME exec=true >/dev/null 2>&1"
@@ -160,7 +146,7 @@ check "会话进程已退出" "! abox -n $NAME exec=true >/dev/null 2>&1"
 log "6. 共享 Android 目录 + 共享网络"
 mkdir -p "$WORK/shared"
 echo shared-marker >"$WORK/shared/mark.txt"
-abox start "$WORK/$NAME-built.ext4" -n "$NAME" -net -s "$WORK/shared:/mnt/shared" >"$WORK/log-start2.txt" 2>&1
+abox start "$WORK/$NAME-built" -n "$NAME" -net -s "$WORK/shared:/mnt/shared" >"$WORK/log-start2.txt" 2>&1
 check "共享网络模式启动" "grep -q '已就绪' '$WORK/log-start2.txt'"
 check "共享目录可见" "abox -n $NAME exec='cat /mnt/shared/mark.txt' | grep -q shared-marker"
 check "容器可写宿主目录" "abox -n $NAME exec='touch /mnt/shared/from-container'"
@@ -175,7 +161,7 @@ abox stop -n "$NAME" >"$WORK/log-stop2.txt" 2>&1
 check "再次停止成功" "grep -q '已停止' '$WORK/log-stop2.txt'"
 
 log "7. 网络模式：只有 lo / 共享 Android 网络"
-abox start "$WORK/$NAME-built.ext4" -n "$NAME" >"$WORK/log-start3.txt" 2>&1
+abox start "$WORK/$NAME-built" -n "$NAME" >"$WORK/log-start3.txt" 2>&1
 check "省略 --net 启动成功" "grep -q '已就绪' '$WORK/log-start3.txt'"
 check "ps 显示无网络" "abox ps | grep -q '$NAME.*无网络'"
 check "容器里只有 lo（没有 eth0/wlan0）" "abox -n $NAME exec='cat /proc/net/dev' | grep -q 'lo:' && ! abox -n $NAME exec='cat /proc/net/dev' | grep -qE 'eth0|wlan0'"
@@ -185,26 +171,26 @@ check "容器里不动发行版的 resolv.conf" "abox -n $NAME exec='cat /etc/re
 abox stop -n "$NAME" >"$WORK/log-stop3.txt" 2>&1
 check "无网络模式停止成功" "grep -q '已停止' '$WORK/log-stop3.txt'"
 # 网络隔离（veth + NAT + DNS 中继）已移除：老写法要给出看得懂的理由，而不是含糊报错
-check "mode=nwic 被明确拒绝" "{ abox start '$WORK/$NAME-built.ext4' -n ${NAME}nwic -net mode=nwic 2>&1 || true; } | grep -q '已移除'"
+check "mode=nwic 被明确拒绝" "{ abox start '$WORK/$NAME-built' -n ${NAME}nwic -net mode=nwic 2>&1 || true; } | grep -q '已移除'"
 check "拒绝后不留实例" "absent '${NAME}nwic'"
-check "nwic 简写也被拒绝" "{ abox start '$WORK/$NAME-built.ext4' -n ${NAME}nwic2 -net nwic 2>&1 || true; } | grep -q '已移除'"
-check "PRD 单横线写法同样被拒" "{ abox start '$WORK/$NAME-built.ext4' -n ${NAME}nwic3 -net mode=nwic 2>&1 || true; } | grep -q '已移除'"
-check "错误的 --net 取值仍报可选值" "{ abox start '$WORK/$NAME-built.ext4' -n ${NAME}badnet --net=whatever 2>&1 || true; } | grep -q '无法识别 --net'"
+check "nwic 简写也被拒绝" "{ abox start '$WORK/$NAME-built' -n ${NAME}nwic2 -net nwic 2>&1 || true; } | grep -q '已移除'"
+check "PRD 单横线写法同样被拒" "{ abox start '$WORK/$NAME-built' -n ${NAME}nwic3 -net mode=nwic 2>&1 || true; } | grep -q '已移除'"
+check "错误的 --net 取值仍报可选值" "{ abox start '$WORK/$NAME-built' -n ${NAME}badnet --net=whatever 2>&1 || true; } | grep -q '无法识别 --net'"
 
 log "7b. 共享网络与自定义上游 DNS"
-abox start "$WORK/$NAME-built.ext4" -n "${NAME}dns" -net --dns 114.114.114.114,223.5.5.5 >"$WORK/log-dns.txt" 2>&1
+abox start "$WORK/$NAME-built" -n "${NAME}dns" -net --dns 114.114.114.114,223.5.5.5 >"$WORK/log-dns.txt" 2>&1
 check "--dns 启动成功" "grep -q 已就绪 '$WORK/log-dns.txt'"
 check "--dns 写进容器 resolv.conf" "abox -n ${NAME}dns exec='cat /etc/resolv.conf' | grep -q '^nameserver 114.114.114.114$'"
 check "--dns 第二上游" "abox -n ${NAME}dns exec='cat /etc/resolv.conf' | grep -q '^nameserver 223.5.5.5$'"
 check "resolv.conf 有超时选项" "abox -n ${NAME}dns exec='cat /etc/resolv.conf' | grep -q 'options timeout:'"
 check "nameserver 不超过 3 条" "test \$(abox -n ${NAME}dns exec='grep -c nameserver /etc/resolv.conf') -le 3"
 check "共享网络里能解析域名" "abox -n ${NAME}dns exec='nslookup alpine.org' 2>&1 | grep -q 'Name:'"
-check "--dns 非法值被拒绝" "{ abox start '$WORK/$NAME-built.ext4' -n ${NAME}dns2 --dns dns.google 2>&1 || true; } | grep -q 'IP 地址'"
+check "--dns 非法值被拒绝" "{ abox start '$WORK/$NAME-built' -n ${NAME}dns2 --dns dns.google 2>&1 || true; } | grep -q 'IP 地址'"
 check "--dns 随元数据保存" "grep -q '114.114.114.114' '$ABOX_HOME/instances/${NAME}dns/meta.json'"
 abox stop -n "${NAME}dns" >/dev/null 2>&1
 
 log "8. 守护进程被 kill -9 后的自愈"
-abox start "$WORK/$NAME-built.ext4" -n "$NAME" >"$WORK/log-start4.txt" 2>&1
+abox start "$WORK/$NAME-built" -n "$NAME" >"$WORK/log-start4.txt" 2>&1
 check "重新启动成功" "grep -q '已就绪' '$WORK/log-start4.txt'"
 printf 'echo STAY-ALIVE\n' | TMO=20 abox -n "$NAME" shell 1 >/dev/null 2>&1
 DPID=$(awk '/daemon=/{gsub(/[^0-9]/,"",$2); print $2}' <(abox status -n "$NAME") | head -1)
@@ -213,12 +199,12 @@ sleep 1
 abox stop -n "$NAME" >"$WORK/log-stop4.txt" 2>&1
 check "手工回收成功" "! grep -q '$NAME/rootfs' /proc/self/mountinfo"
 check "崩溃后 stop 也清除登记" "absent '$NAME'"
-abox start "$WORK/$NAME-built.ext4" -n "$NAME" >"$WORK/log-start5.txt" 2>&1
+abox start "$WORK/$NAME-built" -n "$NAME" >"$WORK/log-start5.txt" 2>&1
 check "崩溃后能再次启动" "grep -q '已就绪' '$WORK/log-start5.txt'"
 abox stop -n "$NAME" >"$WORK/log-stop5.txt" 2>&1
 
 log "8b. holder 被强杀后会话残留的回收"
-abox start "$WORK/$NAME-built.ext4" -n "$NAME" >"$WORK/log-start6.txt" 2>&1
+abox start "$WORK/$NAME-built" -n "$NAME" >"$WORK/log-start6.txt" 2>&1
 check "启动成功" "grep -q 已就绪 '$WORK/log-start6.txt'"
 printf 'sleep 300\n' | TMO=20 abox -n "$NAME" shell 1 >/dev/null 2>&1
 HPID=$(grep -o 'holder=[0-9]*' <(abox status -n "$NAME") | head -1 | tr -dc 0-9)
@@ -229,13 +215,12 @@ check "强杀 holder 后仍能停止" "abox stop -n '$NAME' >/dev/null 2>&1 || a
 # 用 pgrep -x 只匹配真正的 sleep 进程：pgrep -f 会匹配到执行检查的那个 sh 自身
 check "会话进程被回收" "! for p in \$(pgrep -x sleep); do grep -q 'sleep 300' /proc/\$p/cmdline 2>/dev/null && exit 1; done; true"
 check "挂载已卸载" "! grep -q '$NAME/rootfs' /proc/self/mountinfo"
-check "loop 已释放" "! losetup -a 2>/dev/null | grep -q '$NAME-built.ext4'"
-abox start "$WORK/$NAME-built.ext4" -n "$NAME" >"$WORK/log-start7.txt" 2>&1
+abox start "$WORK/$NAME-built" -n "$NAME" >"$WORK/log-start7.txt" 2>&1
 check "回收后能再次启动" "grep -q 已就绪 '$WORK/log-start7.txt'"
 abox stop -n "$NAME" >/dev/null 2>&1
 
 log "8c. 元数据卡在 running 但进程已消失（断电/重启场景）"
-abox start "$WORK/$NAME-built.ext4" -n "${NAME}stale" >"$WORK/log-stale.txt" 2>&1
+abox start "$WORK/$NAME-built" -n "${NAME}stale" >"$WORK/log-stale.txt" 2>&1
 check "启动成功" "grep -q 已就绪 '$WORK/log-stale.txt'"
 SPID=$(abox status -n "${NAME}stale" | grep -o 'holder=[0-9]*' | head -1 | tr -dc 0-9)
 abox stop -n "${NAME}stale" --keep >/dev/null 2>&1
@@ -244,23 +229,23 @@ abox stop -n "${NAME}stale" --keep >/dev/null 2>&1
 sed -i 's/"state": *"stopped"/"state": "running"/; s/"holder_pid": *[0-9]*/"holder_pid": '"$$"'/; s/"daemon_pid": *[0-9]*/"daemon_pid": '"$$"'/' \
 	"$ABOX_HOME/instances/${NAME}stale/meta.json"
 check "ps 标为 stale" "abox ps | grep -q '${NAME}stale.*stale'"
-check "start 不被残留状态锁死" "abox start '$WORK/$NAME-built.ext4' -n '${NAME}stale' 2>&1 | grep -q 已就绪"
+check "start 不被残留状态锁死" "abox start '$WORK/$NAME-built' -n '${NAME}stale' 2>&1 | grep -q 已就绪"
 check "stop 能纠正残留并清除登记" "abox stop -n '${NAME}stale' >/dev/null 2>&1; absent '${NAME}stale'"
 killhard "$SPID"
 
 log "9. 双实例并存与单镜像互斥"
-abox start "$WORK/$NAME-built.ext4" -n "${NAME}dup" >"$WORK/log-dup.txt" 2>&1
-check "先占住主镜像" "grep -q 已就绪 '$WORK/log-dup.txt'"
-abox start "$WORK/$NAME-built.ext4" -n "${NAME}dup2" >"$WORK/log-dup2.txt" 2>&1
-check "同一镜像拒绝被第二个实例挂载" "grep -q 已被实例 '$WORK/log-dup2.txt'"
+abox start "$WORK/$NAME-built" -n "${NAME}dup" >"$WORK/log-dup.txt" 2>&1
+check "先占住主目录" "grep -q 已就绪 '$WORK/log-dup.txt'"
+abox start "$WORK/$NAME-built" -n "${NAME}dup2" >"$WORK/log-dup2.txt" 2>&1
+check "同一目录拒绝被第二个实例使用" "grep -q 已被实例 '$WORK/log-dup2.txt'"
 abox stop -n "${NAME}dup" >"$WORK/log-dupstop.txt" 2>&1
-check "释放后能再启动" "abox start '$WORK/$NAME-built.ext4' -n '${NAME}dup' >/dev/null && abox ps | grep -q '${NAME}dup.*running'"
+check "释放后能再启动" "abox start '$WORK/$NAME-built' -n '${NAME}dup' >/dev/null && abox ps | grep -q '${NAME}dup.*running'"
 abox stop -n "${NAME}dup" >/dev/null 2>&1
-cp --reflink=auto -f "$WORK/$NAME-built.ext4" "$WORK/$NAME-2.ext4"
-abox start "$WORK/$NAME-2.ext4" -n "${NAME}a" >"$WORK/log-a.txt" 2>&1
-abox start "$WORK/$NAME-built.ext4" -n "${NAME}b" -net >"$WORK/log-b.txt" 2>&1
-check "A 就绪（第二块磁盘）" "grep -q 已就绪 '$WORK/log-a.txt'"
-check "B 就绪（第一块磁盘 + 共享网络）" "grep -q 已就绪 '$WORK/log-b.txt'"
+cp -a "$WORK/$NAME-built" "$WORK/$NAME-2"
+abox start "$WORK/$NAME-2" -n "${NAME}a" >"$WORK/log-a.txt" 2>&1
+abox start "$WORK/$NAME-built" -n "${NAME}b" -net >"$WORK/log-b.txt" 2>&1
+check "A 就绪（第二份目录）" "grep -q 已就绪 '$WORK/log-a.txt'"
+check "B 就绪（第一份目录 + 共享网络）" "grep -q 已就绪 '$WORK/log-b.txt'"
 check "两个实例同时运行" "[ \$(abox ps | grep -c running) -eq 2 ]"
 check "别名互不干扰" "abox -n ${NAME}a exec='echo A' | grep -q A && abox -n ${NAME}b exec='echo B' | grep -q B"
 check "共享实例有默认路由" "abox -n ${NAME}b exec='cat /proc/net/route' | grep -q 00000000"
@@ -300,11 +285,10 @@ abox start -r "$DIR" -n "${NAME}dir" -net >"$WORK/log-rshared.txt" 2>&1
 check "目录模式共享网络沿用已有 DNS" "abox -n ${NAME}dir exec='cat /etc/resolv.conf' | grep -q '^nameserver 8.8.8.8$'"
 abox start -r "$DIR" -n "${NAME}dir2" >"$WORK/log-rdup.txt" 2>&1
 check "同一目录拒绝第二个实例" "grep -q '已被实例' '$WORK/log-rdup.txt'"
-check "-i 与 -r 互斥" "{ abox start -i '$WORK/$NAME-built.ext4' -r '$DIR' -n ${NAME}both 2>&1 || true; } | grep -q '只能选一个'"
 abox stop -n "${NAME}dir" >/dev/null 2>&1
 check "位置参数给目录等价于 -r" "abox start '$DIR' -n ${NAME}dirp 2>&1 | grep -q '已就绪'"
-abox start "$WORK/$NAME-built.ext4" -n "${NAME}mix" >"$WORK/log-rmix.txt" 2>&1
-check "目录实例与 ext4 实例并存" "[ \$(abox ps | grep -c running) -ge 2 ]"
+abox start "$WORK/$NAME-built" -n "${NAME}mix" >"$WORK/log-rmix.txt" 2>&1
+check "两个目录实例并存" "[ \$(abox ps | grep -c running) -ge 2 ]"
 abox stop -n "${NAME}mix" >/dev/null 2>&1
 abox stop -n "${NAME}dirp" >"$WORK/log-rstop.txt" 2>&1
 check "目录模式停止成功" "grep -q '已停止' '$WORK/log-rstop.txt'"
@@ -313,18 +297,15 @@ check "停止后目录内容还在" "[ -f '$DIR/host-file.txt' ] && [ -f '$DIR/f
 check "停止后 resolv.conf 未被改写" "grep -q '^nameserver 8.8.8.8$' '$DIR/etc/resolv.conf'"
 check "空目录被拒绝" "{ abox start -r '$WORK/empty-dir' -n ${NAME}empty 2>&1 || true; } | grep -q 发行版"
 check "不存在的目录报错清楚" "{ abox start -r '$WORK/nope-dir' -n ${NAME}miss 2>&1 || true; } | grep -q 'rootfs 目录不可用'"
-check "文件喂给 -r 会被拒" "{ abox start -r '$WORK/$NAME-built.ext4' -n ${NAME}wrong 2>&1 || true; } | grep -q '不是目录'"
-check "doctor 能自检 rootfs 目录" "abox doctor -i '$DIR' 2>&1 | grep -q 'rootfs 目录'"
+check "文件喂给 -r 会被拒" "{ abox start -r '$ROOTFS' -n ${NAME}wrong 2>&1 || true; } | grep -q '不是目录'"
+check "doctor 能自检 rootfs 目录" "abox doctor -r '$DIR' 2>&1 | grep -q 'rootfs 目录'"
 
-log "11. loop 预检不影响正常流程"
-# 「没有可用 loop 就提示改用 rootfs 目录」这条分支的判定与文案由单元测试覆盖
-# （internal/cli 的 TestPreflightLoop、internal/loopdev 的 TestUnavailableMessage），
-# 这里只确认预检不会把正常启动挡掉，并且 doctor 里能看到 loop 统计。
-check "磁盘模式启动前预检通过" "abox start '$WORK/$NAME-built.ext4' -n ${NAME}pre 2>&1 | grep -q 已就绪"
+log "11. 目录模式正常启动（不再有 loop 预检）"
+check "位置参数给目录直接就绪" "abox start '$WORK/$NAME-built' -n ${NAME}pre 2>&1 | grep -q 已就绪"
 abox -n ${NAME}pre exec='echo ok' >/dev/null 2>&1
-check "预检后仍能正常 exec" "abox -n ${NAME}pre exec='echo ok' | grep -q ok"
+check "启动后能正常 exec" "abox -n ${NAME}pre exec='echo ok' | grep -q ok"
 abox stop -n "${NAME}pre" >/dev/null 2>&1
-check "loop 统计进入 doctor 输出" "abox doctor 2>&1 | grep -qE 'loop 设备.*空闲|loop 设备'"
+check "doctor 不再报告 loop 设备" "! abox doctor 2>&1 | grep -q 'loop 设备'"
 
 log "11b. 命名空间探测与启动失败诊断"
 abox doctor >"$WORK/log-doctor-ns.txt" 2>&1
@@ -349,18 +330,13 @@ else
 	echo "  跳过：没有 capsh，无法构造 unshare 被拒的场景"
 fi
 
-log "12. umount 与 stop all"
-abox umount >"$WORK/log-um0.txt" 2>&1
-check "无残留时明确说明没什么可做" "grep -q '没有发现需要卸载' '$WORK/log-um0.txt'"
-abox start "$WORK/$NAME-built.ext4" -n "${NAME}u1" >/dev/null 2>&1
-cp --reflink=auto -f "$WORK/$NAME-built.ext4" "$WORK/$NAME-u.ext4"
-abox start "$WORK/$NAME-u.ext4" -n "${NAME}u2" -net >/dev/null 2>&1
-abox umount >"$WORK/log-um1.txt" 2>&1
-check "运行中的实例默认不碰" "grep -q '跳过' '$WORK/log-um1.txt'"
-check "默认不碰时容器还能用" "abox -n ${NAME}u1 exec='echo alive' | grep -q alive"
-abox umount -j >"$WORK/log-umj.txt" 2>&1
-check "umount -j 输出 JSON" "grep -q '\"umount\"' '$WORK/log-umj.txt' && grep -q '\"instance\"' '$WORK/log-umj.txt'"
-# 守护进程被强杀后只剩挂载与 loop：umount 就是为这种情况准备的
+log "12. 强杀回收与 stop all"
+abox start "$WORK/$NAME-built" -n "${NAME}u1" >/dev/null 2>&1
+cp -a "$WORK/$NAME-built" "$WORK/$NAME-u"
+abox start "$WORK/$NAME-u" -n "${NAME}u2" -net >/dev/null 2>&1
+check "两个实例起好后都能执行" "abox -n ${NAME}u1 exec='echo alive' | grep -q alive"
+# 目录模式的挂载都在 holder 的私有 mount ns 里，进程被强杀就随命名空间一起消失，
+# 不留全局挂载/loop；实例在 ps 里显示 stale，回收登记交给 abox stop。
 for a in ${NAME}u1 ${NAME}u2; do
 	for role in daemon holder; do
 		P=$(abox status -n "$a" | grep -o "$role=[0-9]*" | head -1 | tr -dc 0-9)
@@ -368,25 +344,21 @@ for a in ${NAME}u1 ${NAME}u2; do
 	done
 done
 sleep 1
-abox umount >"$WORK/log-um2.txt" 2>&1
-check "umount 卸载了残留挂载" "grep -qE '卸载 +${NAME}u1|卸载 +${NAME}u2' '$WORK/log-um2.txt'"
-check "umount 释放了 loop 设备" "! losetup -a 2>/dev/null | grep -q -e \"$NAME-built.ext4\" -e \"$NAME-u.ext4\""
-check "umount 后没有实例挂载残留" "! grep -q \"$ABOX_HOME/instances\" /proc/self/mountinfo"
-check "umount 后状态是 stopped" "abox ps -a | grep -qE '${NAME}u1.*stopped'"
-# 回归：namespace id 会被内核复用，umount 的清场绝不能打到别的实例
-abox start "$WORK/$NAME-built.ext4" -n "${NAME}keep" >/dev/null 2>&1
-abox start "$WORK/$NAME-u.ext4" -n "${NAME}gone" >/dev/null 2>&1
+check "强杀后没有实例挂载残留" "! grep -q \"$ABOX_HOME/instances\" /proc/self/mountinfo"
+check "强杀后别名标为 stale" "abox ps | grep -qE '${NAME}u1.*stale'"
+abox stop all >/dev/null 2>&1
+# 回归：namespace id 会被内核复用，回收绝不能打到别的实例
+abox start "$WORK/$NAME-built" -n "${NAME}keep" >/dev/null 2>&1
+abox start "$WORK/$NAME-u" -n "${NAME}gone" >/dev/null 2>&1
 for role in daemon holder; do
 	killhard "$(abox status -n ${NAME}gone | grep -o "$role=[0-9]*" | head -1 | tr -dc 0-9)"
 done
 sleep 1
-abox umount >"$WORK/log-um3.txt" 2>&1
-check "umount 清理了被强杀的实例" "grep -qE '卸载 +${NAME}gone' '$WORK/log-um3.txt'"
 check "同机器上别的实例不受影响" "abox -n ${NAME}keep exec='echo still-alive' | grep -q still-alive"
 check "别的实例仍是 running" "abox ps | grep -q '${NAME}keep.*running'"
 abox stop -n "${NAME}keep" >/dev/null 2>&1
-abox start "$WORK/$NAME-built.ext4" -n "${NAME}a1" >"$WORK/log-a1.txt" 2>&1
-abox start "$WORK/$NAME-u.ext4" -n "${NAME}a2" -net >"$WORK/log-a2.txt" 2>&1
+abox start "$WORK/$NAME-built" -n "${NAME}a1" >"$WORK/log-a1.txt" 2>&1
+abox start "$WORK/$NAME-u" -n "${NAME}a2" -net >"$WORK/log-a2.txt" 2>&1
 check "stop all 前置：两个实例都在跑" "[ \$(abox ps | grep -cE '${NAME}a1.*running|${NAME}a2.*running') -eq 2 ]"
 abox stop all >"$WORK/log-stopall.txt" 2>&1
 check "stop all 汇总没有失败" "grep -qE '已停止 [0-9]+ 个，失败 0 个；现在还有 0 个在运行' '$WORK/log-stopall.txt'"
@@ -399,14 +371,14 @@ check "没有实例时 stop all 明确说明" "grep -qE '没有在运行|已停�
 check "stop all 认 --all 开关" "abox stop --all 2>&1 | grep -q '没有在运行'"
 
 log "12b. stop --keep 与 ps -a"
-abox start "$WORK/$NAME-built.ext4" -n "${NAME}k1" >/dev/null 2>&1
+abox start "$WORK/$NAME-built" -n "${NAME}k1" >/dev/null 2>&1
 check "stop --keep 保留登记" "abox stop -n ${NAME}k1 --keep 2>&1 | grep -q '保留登记'"
 check "默认 ps 不显示停止条目" "! abox ps | grep -q '${NAME}k1'"
 check "ps -a 显示保留的停止条目" "abox ps -a | grep -q '${NAME}k1.*stopped'"
 check "日志随保留还在" "test -f '$ABOX_HOME/instances/${NAME}k1/daemon.log'"
 check "再 stop 一次就清除登记" "abox stop -n ${NAME}k1 >/dev/null 2>&1; absent '${NAME}k1'"
 check "登记目录已删除" "! test -d '$ABOX_HOME/instances/${NAME}k1'"
-abox start "$WORK/$NAME-built.ext4" -n "${NAME}k2" >/dev/null 2>&1
+abox start "$WORK/$NAME-built" -n "${NAME}k2" >/dev/null 2>&1
 check "stop 默认清除登记" "abox stop -n ${NAME}k2 2>&1 | grep -q '已清除登记'"
 check "清除后 ps -a 也查不到" "absent '${NAME}k2'"
 check "ps -j 默认也不含停止条目" "! abox ps -j | grep -q '${NAME}k1\|${NAME}k2'"
@@ -414,22 +386,21 @@ check "ps -j 默认也不含停止条目" "! abox ps -j | grep -q '${NAME}k1\|${
 log "13. abox check 运行条件结论"
 abox check >"$WORK/log-check.txt" 2>&1
 check "check 判定可运行" "grep -q '结论：可以运行' '$WORK/log-check.txt'"
-check "check 覆盖六类条件" "for k in root 命名空间 状态目录 'loop 设备' 'ext4 支持' 网络模式; do grep -q \"\$k\" '$WORK/log-check.txt' || exit 1; done"
+check "check 覆盖四类条件" "for k in root 命名空间 状态目录 网络模式; do grep -q \"$k\" '$WORK/log-check.txt' || exit 1; done"
 check "check 给出照抄命令" "grep -q 'abox start' '$WORK/log-check.txt'"
 check "check 提示细节看 doctor" "grep -q 'abox doctor' '$WORK/log-check.txt'"
 check "check 退出码 0" "abox check >/dev/null 2>&1"
 abox check -j >"$WORK/log-checkj.txt" 2>&1
 check "check -j 输出 JSON" "grep -q '\"runnable\": true' '$WORK/log-checkj.txt' && grep -q '\"checks\"' '$WORK/log-checkj.txt'"
 check "通过的项不带 fix 建议" "! grep -A2 '\"name\": \"root\"' '$WORK/log-checkj.txt' | grep -q fix"
-abox check -i "$WORK/$NAME-built.ext4" >"$WORK/log-checkimg.txt" 2>&1
-check "check 认得磁盘来源" "grep -q \"$NAME-built.ext4\" '$WORK/log-checkimg.txt' && grep -q '照抄' '$WORK/log-checkimg.txt'"
-abox check -i "$DIR" >"$WORK/log-checkdir.txt" 2>&1
+abox check -r "$WORK/$NAME-built" >"$WORK/log-checkimg.txt" 2>&1
+check "check 认得目录来源" "grep -q \"$NAME-built\" '$WORK/log-checkimg.txt' && grep -q '照抄' '$WORK/log-checkimg.txt'"
+abox check -r "$DIR" >"$WORK/log-checkdir.txt" 2>&1
 check "check 认得目录来源并带 -r" "grep -q 'rootfs-dir' '$WORK/log-checkdir.txt' && grep -q 'start -r' '$WORK/log-checkdir.txt'"
-abox check -i "$WORK/empty-dir" >"$WORK/log-checkempty.txt" 2>&1
+abox check -r "$WORK/empty-dir" >"$WORK/log-checkempty.txt" 2>&1
 check "空目录判为不可用来源" "grep -q 发行版 '$WORK/log-checkempty.txt'"
-check "空目录时只剩磁盘方式" "grep -q '来源方式：ext4' '$WORK/log-checkempty.txt'"
-abox check -i /nonexistent/x.ext4 >"$WORK/log-checkbad.txt" 2>&1
-check "不存在的来源不影响整体结论" "grep -q '来源方式：rootfs 目录' '$WORK/log-checkbad.txt'"
+abox check -r /nonexistent/dir >"$WORK/log-checkbad.txt" 2>&1
+check "不存在的来源判为起不来" "grep -q '现在起不来' '$WORK/log-checkbad.txt'"
 check "不存在的来源说清原因" "grep -q '不可用' '$WORK/log-checkbad.txt'"
 if id nobody >/dev/null 2>&1; then
 	# $BIN 在 /root 下，nobody 连 traversing 都做不到，先放到公共可读的位置再测非 root 结论。
@@ -453,15 +424,14 @@ check "别名前置写法不报未知命令" "! abox ${NAME}u1 enter 2>&1 | grep
 
 log "14. 彻底回收（并且完全不碰转发）"
 FWD_BEFORE=$(cat /proc/sys/net/ipv4/ip_forward)
-abox start "$WORK/$NAME-built.ext4" -n "${NAME}f1" -net >"$WORK/log-f1.txt" 2>&1
-abox start "$WORK/$NAME-u.ext4" -n "${NAME}f2" >/dev/null 2>&1
+abox start "$WORK/$NAME-built" -n "${NAME}f1" -net >"$WORK/log-f1.txt" 2>&1
+abox start "$WORK/$NAME-u" -n "${NAME}f2" >/dev/null 2>&1
 check "共享与无网络两个实例并存" "[ \$(abox ps | grep -cE '${NAME}f[12].*running') -eq 2 ]"
 check "共享模式不建 veth" "! ip -o link 2>/dev/null | grep -q 'abx-h'"
 check "共享模式不下发 NAT 规则" "! iptables -t nat -S 2>/dev/null | grep -q abox"
 check "共享模式不改 ip_forward" "test \"\$(cat /proc/sys/net/ipv4/ip_forward)\" = $FWD_BEFORE"
 check "无网络模式里只有 lo" "abox -n ${NAME}f2 exec='cat /proc/net/dev' | grep -q 'lo:'"
 abox stop all >"$WORK/log-stopall3.txt" 2>&1
-check "停止后 loop 全部释放" "! losetup -a 2>/dev/null | grep -q -e \"$NAME-built.ext4\" -e \"$NAME-u.ext4\""
 check "停止后登记与目录清干净" "absent '${NAME}f1' && absent '${NAME}f2' && ! test -d '$ABOX_HOME/instances/${NAME}f1'"
 check "停止后没有残留角色进程" "! ps -e -o ARGS 2>/dev/null | grep -q '__holder --name ${NAME}f'"
 check "停止后 ip_forward 没被动过" "test \"\$(cat /proc/sys/net/ipv4/ip_forward)\" = $FWD_BEFORE"
@@ -474,7 +444,7 @@ if command -v iptables >/dev/null 2>&1; then
 	iptables -t nat -N abox9 >/dev/null 2>&1
 	iptables -t nat -A abox9 -o lo -j MASQUERADE >/dev/null 2>&1
 	mkdir -p "$ABOX_HOME/instances/${NAME}legacy"
-	printf '{"name":"%slegacy","image":"%s/$NAME-built.ext4","net":"isolated","host_veth":"abx-h9","subnet":"10.99.9.0/24","net_index":9,"state":"stopped"}\n' "$NAME" "$WORK" > "$ABOX_HOME/instances/${NAME}legacy/meta.json"
+	printf '{"name":"%slegacy","image":"%s/$NAME-built","net":"isolated","host_veth":"abx-h9","subnet":"10.99.9.0/24","net_index":9,"state":"stopped"}\n' "$NAME" "$WORK" > "$ABOX_HOME/instances/${NAME}legacy/meta.json"
 	check "旧隔离别名标成旧隔离" "abox ps | grep -q '${NAME}legacy.*旧隔离'"
 	abox stop -n "${NAME}legacy" >"$WORK/log-legacy.txt" 2>&1
 	check "旧隔离残留被认出来并清理" "grep -q '旧版本隔离网络的残留' '$WORK/log-legacy.txt'"

@@ -23,7 +23,7 @@ export interface CloudProgress {
  */
 export interface InstallLog {
     /**
-     * quick / module
+     * install / cleanup / reboot
      */
     "session": string;
     "line": string;
@@ -76,6 +76,16 @@ export interface Settings {
     "theme": string;
 
     /**
+     * 界面语言偏好：system / zh / en（system = 跟随系统）
+     */
+    "language": string;
+
+    /**
+     * 前端解析后的实际语言（zh / en）；Go 侧文案按它出，空 = zh
+     */
+    "uiLang": string;
+
+    /**
      * 新建容器默认共享网络
      */
     "defaultNet": boolean;
@@ -91,57 +101,22 @@ export interface Settings {
     "welcomeDone": boolean;
 
     /**
-     * 终端设置
-     * 用 script 分配 PTY
+     * 同意协议的时间（RFC3339）；空 = 未同意，不探测、不执行任何 abox/su
      */
-    "terminalPty": boolean;
-
-    /**
-     * 字号 px
-     */
-    "termFontSize": number;
-
-    /**
-     * 字体族
-     */
-    "termFontFamily": string;
-
-    /**
-     * auto / dark / light
-     */
-    "termTheme": string;
-
-    /**
-     * 光标闪烁
-     */
-    "termCursorBlink": boolean;
-
-    /**
-     * 回滚行数
-     */
-    "termScrollback": number;
-
-    /**
-     * 响铃提示
-     */
-    "termBell": boolean;
+    "agreedAt": string;
 }
 
 /**
- * StartRequest 新建容器请求。
+ * StartRequest 新建容器请求。App 只支持目录模式（-r）；压缩包来源先经
+ * UnpackRootfs 解成目录再进来。
  */
 export interface StartRequest {
     "name": string;
 
     /**
-     * ext4 磁盘或 rootfs 目录
+     * rootfs 目录（解包由前端完成后传入）
      */
     "source": string;
-
-    /**
-     * auto / image / dir
-     */
-    "kind": string;
     "net": boolean;
 
     /**
@@ -154,22 +129,6 @@ export interface StartRequest {
      * 容器内交互 shell，如 bash / zsh
      */
     "shell": string;
-}
-
-/**
- * TerminalData 终端输出事件负载。
- */
-export interface TerminalData {
-    "id": string;
-    "data": string;
-}
-
-/**
- * TerminalExit 终端退出事件负载。
- */
-export interface TerminalExit {
-    "id": string;
-    "code": number;
 }
 
 /**

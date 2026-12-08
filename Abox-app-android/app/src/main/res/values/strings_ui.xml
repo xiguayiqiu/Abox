@@ -1,0 +1,416 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 来源：Abox-app/frontend/src/i18n/locales/en/*.ts（逐字移植，install 命名空间除外）。
+     占位符已按 Vue 调用点 t("key", {a, b}) 的属性书写顺序转为位置参数，注释标明顺序。
+     nav.* 与 common.* 的其余键在本文件定义；cloud_no_arm_image、update_check_failed
+     沿用 strings_services.xml（后端消息表）的措辞，此处不再重复定义。 -->
+<resources>
+
+    <!-- ==================== common ==================== -->
+    <string name="nav_status">Status</string>
+    <string name="nav_settings">Settings</string>
+    <string name="nav_containers">Containers</string>
+    <string name="common_save">Save</string>
+    <string name="common_discard">Discard</string>
+    <string name="common_fallback_error">Operation failed</string>
+    <!-- 1=msg -->
+    <string name="common_no_system_confirm">A native confirm dialog should not be used here: %1$s</string>
+    <!-- 1=msg -->
+    <string name="common_no_system_prompt">A native prompt dialog should not be used here: %1$s</string>
+    <string name="common_binding_failed">Operation failed. Retry or check root authorization.</string>
+    <string name="common_back">Back</string>
+    <string name="common_close">Close</string>
+    <string name="common_retry">Retry</string>
+    <string name="common_loading">Loading…</string>
+    <string name="common_dismiss">Dismiss notification</string>
+    <string name="common_picker_title">Select path</string>
+    <string name="common_picker_read_dir_failed">Unable to read the directory</string>
+    <string name="common_picker_not_selectable">This item cannot be selected</string>
+    <string name="common_picker_empty_dir">(empty directory)</string>
+    <string name="common_picker_choose_dir">Choose current directory</string>
+
+    <!-- ==================== labels ==================== -->
+    <string name="labels_net_shared">Shares Android network</string>
+    <string name="labels_net_loopback">Loopback only</string>
+    <string name="labels_state_running">Running</string>
+    <string name="labels_state_stale">Stale</string>
+    <string name="labels_state_error">Error</string>
+    <string name="labels_state_stopped">Stopped</string>
+    <string name="labels_state_unknown">Unknown</string>
+    <string name="labels_save_failed">Save failed</string>
+    <!-- 1=detail -->
+    <string name="labels_save_failed_detail">Save failed: %1$s</string>
+    <string name="labels_operation_failed">Operation failed</string>
+
+    <!-- ==================== status ==================== -->
+    <string name="status_running">Running</string>
+    <string name="status_registered">Registered</string>
+    <string name="status_runnable">Runnable</string>
+    <string name="status_not_runnable">Can\'t run</string>
+    <string name="status_unknown">Unknown</string>
+    <string name="status_env_title">Environment</string>
+    <string name="status_checking">Checking…</string>
+    <string name="status_env_binary">Binary</string>
+    <string name="status_env_not_found">Not found</string>
+    <string name="status_env_runnable">Run readiness</string>
+    <string name="status_env_sources">Supported sources</string>
+    <string name="status_env_network">Network modes</string>
+    <string name="status_env_suggest">Suggestion</string>
+    <string name="status_doctor_btn">Run full check (doctor)</string>
+    <string name="status_source_ext4">ext4 disk</string>
+    <string name="status_source_rootfs">rootfs directory</string>
+    <string name="status_net_none">No network (loopback only)</string>
+    <string name="status_net_shared">Shared Android network</string>
+    <string name="status_net_isolated">Removed</string>
+    <string name="status_instances_title">Instances</string>
+    <string name="status_empty_title">No containers yet</string>
+    <string name="status_empty_desc">Create a rootfs directory, or download one from the cloud repo, to get started</string>
+    <string name="status_empty_cta">Create one</string>
+    <!-- 1=time -->
+    <string name="status_created_at">Created %1$s</string>
+    <!-- 原键 status.view_all；1=count -->
+    <plurals name="status_view_all_plurals">
+        <item quantity="one">View all %1$d instance</item>
+        <item quantity="other">View all %1$d instances</item>
+    </plurals>
+    <string name="status_quick_title">Quick actions</string>
+    <string name="status_quick_manage">Manage containers</string>
+    <string name="status_quick_manage_desc">Create, start, and stop instances</string>
+    <string name="status_quick_stop_all">Stop all instances</string>
+    <string name="status_doctor_title">Environment check</string>
+    <string name="status_doctor_running">Running abox doctor…</string>
+    <!-- 原键 status.doctor_fail_count；1=count -->
+    <plurals name="status_doctor_fail_count_plurals">
+        <item quantity="one">%1$d failure</item>
+        <item quantity="other">%1$d failures</item>
+    </plurals>
+    <!-- 原键 status.doctor_warn_count；1=count -->
+    <plurals name="status_doctor_warn_count_plurals">
+        <item quantity="one">%1$d warning</item>
+        <item quantity="other">%1$d warnings</item>
+    </plurals>
+    <!-- 1=ver -->
+    <string name="status_doctor_version">Version %1$s</string>
+    <!-- 1=fix -->
+    <string name="status_doctor_fix">Fix: %1$s</string>
+    <string name="status_doctor_empty">Couldn\'t load the check results</string>
+    <string name="status_doctor_rerun">Run again</string>
+    <string name="status_close">Close</string>
+    <string name="status_refresh_failed">Failed to refresh status</string>
+    <string name="status_stop_all_failed">Failed to stop all instances</string>
+
+    <!-- ==================== containers ==================== -->
+    <string name="containers_tab_active">Active</string>
+    <string name="containers_tab_all">All</string>
+    <string name="containers_cloud_repo">Cloud repo</string>
+    <string name="containers_refresh">Refresh</string>
+    <string name="containers_empty_title">No container instances yet</string>
+    <string name="containers_empty_hint">Tap + in the lower-right corner to create a container, or download a rootfs from the cloud repo</string>
+    <string name="containers_mode_dir">Directory mode</string>
+    <string name="containers_mode_disk">Disk mode</string>
+    <string name="containers_profiles_title">Saved profiles</string>
+    <string name="containers_short_dir">Directory</string>
+    <string name="containers_short_disk">Disk</string>
+    <string name="containers_stop">Stop</string>
+    <string name="containers_start">Start</string>
+    <string name="containers_edit">Edit</string>
+    <string name="containers_delete_profile">Delete profile</string>
+    <!-- Editing a profile is its own dialog: the alias is the key and stays fixed -->
+    <string name="containers_edit_profile_title">Edit profile \"%1$s\"</string>
+    <string name="containers_alias_locked_note">The alias is the profile\'s key and cannot be changed here</string>
+    <string name="containers_save_changes">Save changes</string>
+    <string name="containers_profile_updated">Profile updated</string>
+    <!-- Two-way choice when deleting a profile: the record always goes, the unpacked directory is up to the user -->
+    <string name="containers_delete_profile_title">Delete profile \"%1$s\"</string>
+    <string name="containers_delete_profile_source">Unpacked directory</string>
+    <string name="containers_delete_profile_in_use">This directory is still the rootfs of instance \"%1$s\" — stop that instance before deleting it</string>
+    <string name="containers_delete_profile_full">Delete everything (including the unpacked directory)</string>
+    <string name="containers_delete_profile_only">Delete the profile only</string>
+    <string name="containers_create_container">New container</string>
+    <string name="containers_loading_detail">Loading…</string>
+    <string name="containers_k_state">State</string>
+    <string name="containers_k_source">Source</string>
+    <string name="containers_k_net">Network</string>
+    <string name="containers_k_mount">Mount point</string>
+    <string name="containers_k_block">Block device</string>
+    <string name="containers_k_shares">Shares</string>
+    <string name="containers_k_degrade">Degrade note</string>
+    <string name="containers_k_last_error">Last error</string>
+    <string name="containers_k_sessions">Sessions</string>
+    <!-- 原键 containers.session_meta；1=clients 2=buffered -->
+    <plurals name="containers_session_meta_plurals">
+        <item quantity="one">%1$d client</item>
+        <item quantity="other">%1$d clients · %2$d buffered</item>
+    </plurals>
+    <string name="containers_no_detail">No details (it may have been removed)</string>
+    <string name="containers_close">Close</string>
+    <string name="containers_force_stop">Force stop</string>
+    <string name="containers_f_alias">Alias (unique ID)</string>
+    <string name="containers_f_source">Source (rootfs archive / directory)</string>
+    <string name="containers_pick_source">Choose source</string>
+    <string name="containers_f_source_help">An archive is unpacked to /data/local/Abox/Rootfs/&lt;alias&gt; before it starts, then reused in directory mode. Directory mode takes no loop device and is recommended on stock firmware</string>
+    <string name="containers_f_net_title">Share Android network (--net)</string>
+    <string name="containers_f_net_sub">Recommended, otherwise the container has no network access</string>
+    <string name="containers_f_dns">DNS (optional, comma separated)</string>
+    <string name="containers_f_shares">Shared directories (one per line: host, or host:container)</string>
+    <string name="containers_f_shell">Interactive shell (optional)</string>
+    <string name="containers_cancel">Cancel</string>
+    <string name="containers_unpacking">Unpacking rootfs…</string>
+    <!-- Creating a container only saves a profile; starting is the list's Start button -->
+    <string name="containers_create_profile">Create profile</string>
+    <!-- 1=name -->
+    <string name="containers_start_failed">Failed to start %1$s</string>
+    <!-- 1=name -->
+    <string name="containers_stop_failed">Failed to stop %1$s</string>
+    <!-- 1=source -->
+    <string name="containers_unpack_failed">Failed to unpack %1$s</string>
+    <!-- 1=name -->
+    <string name="containers_detail_failed">Failed to read details of %1$s</string>
+    <!-- 1=name -->
+    <string name="containers_delete_profile_failed">Failed to delete profile %1$s</string>
+    <string name="containers_delete_profile_rootfs_in_use">%1$s is still the rootfs of a running instance (%2$s), so it was not deleted</string>
+    <string name="containers_load_instances_failed">Failed to read the instance list</string>
+    <string name="containers_form_required">Alias and source path cannot be empty</string>
+    <string name="containers_pick_path">Choose path</string>
+    <string name="containers_choose_dir">Choose current directory</string>
+    <string name="containers_ls_failed">Cannot read this directory</string>
+    <string name="containers_unpickable">This entry cannot be selected</string>
+    <string name="containers_empty_dir">(Empty directory)</string>
+
+    <!-- ==================== cloud ==================== -->
+    <string name="cloud_title">Cloud repo</string>
+    <string name="cloud_loading">Loading…</string>
+    <string name="cloud_empty_distros">No list (check your network)</string>
+    <string name="cloud_empty_series">No versions</string>
+    <string name="cloud_k_arch">Architecture</string>
+    <string name="cloud_k_variant">Variant</string>
+    <string name="cloud_k_build">Build</string>
+    <string name="cloud_k_size">Size</string>
+    <string name="cloud_no_arm_rootfs">No arm rootfs is available for this distribution/version.</string>
+    <string name="cloud_phase_done">Done</string>
+    <string name="cloud_phase_failed">Failed</string>
+    <string name="cloud_phase_downloading">Downloading</string>
+    <string name="cloud_use_as_rootfs">Use as rootfs</string>
+    <string name="cloud_download_rootfs">Download rootfs</string>
+    <string name="cloud_close">Close</string>
+    <string name="cloud_download_hint">Downloads go to /sdcard/Download/Abox/rootfs/, and the first one asks for Root access. The file can be used as the install source in \'New container\'.</string>
+    <string name="cloud_load_distros_failed">Failed to load distributions (network required)</string>
+    <!-- cloud_no_arm_image 已存在于 strings_services.xml，此处不重复定义 -->
+    <string name="cloud_parse_failed">Failed to resolve the image list</string>
+    <string name="cloud_download_failed">Download failed</string>
+    <!-- 1=path -->
+    <string name="cloud_downloaded">rootfs downloaded: %1$s</string>
+
+    <!-- ==================== update ==================== -->
+    <string name="update_check_title">Check for updates</string>
+    <string name="update_check_btn">Check</string>
+    <!-- update_check_failed 已存在于 strings_services.xml，此处不重复定义 -->
+    <string name="update_check_exception">Failed to check for updates</string>
+    <string name="update_current_version">Current version</string>
+    <string name="update_latest_version">Latest version</string>
+    <string name="update_update_available">Update available</string>
+    <string name="update_up_to_date">Up to date</string>
+    <string name="update_releases_title">Releases</string>
+    <!-- 1=tag -->
+    <string name="update_changelog_title">Release notes · %1$s</string>
+    <string name="update_changelog_btn">Changelog</string>
+    <string name="update_changelog_read_failed">Failed to read the release notes</string>
+    <string name="update_changelog_empty">(empty)</string>
+    <string name="update_download_btn">Download</string>
+    <string name="update_update_btn">Update</string>
+    <!-- 1=tag -->
+    <string name="update_download_title">Download %1$s</string>
+    <string name="update_download_failed">Download failed</string>
+    <string name="update_phase_done">Done</string>
+    <string name="update_phase_failed">Failed</string>
+    <string name="update_phase_downloading">Downloading</string>
+    <string name="update_apk_downloaded">The APK was downloaded to Download/Abox — open it in a file manager to install</string>
+    <string name="update_file_downloaded">Downloaded to Download/Abox</string>
+    <string name="update_apk_hint">The APK was downloaded to Download/Abox — open it in a file manager to install (or allow “Install unknown apps”).</string>
+
+    <!-- ==================== settings ==================== -->
+    <string name="settings_language">Language</string>
+    <string name="settings_lang_system">System default</string>
+    <string name="settings_language_sub">Language of the interface. “System default” follows the OS locale (Chinese on zh systems, English elsewhere) and applies as soon as you save.</string>
+    <string name="settings_group_install">Install</string>
+    <string name="settings_group_env">Environment</string>
+    <string name="settings_group_look">Appearance</string>
+    <string name="settings_group_container">Containers</string>
+    <string name="settings_sec_install">Abox installation</string>
+    <string name="settings_sec_update">Updates</string>
+    <string name="settings_sec_about">About</string>
+    <string name="settings_reopen_welcome">Show the welcome page again</string>
+    <string name="settings_sec_env">Runtime environment</string>
+    <string name="settings_execution">Execution</string>
+    <string name="settings_use_su_title">Elevate with su</string>
+    <string name="settings_use_su_sub">mount/unshare need root; turning this off is for debugging only</string>
+    <string name="settings_abox_path">abox path (empty = auto-detect)</string>
+    <string name="settings_browse">Browse</string>
+    <string name="settings_auto_detect">Auto-detect</string>
+    <string name="settings_pick_abox">Select abox binary</string>
+    <string name="settings_pick_su">Select su</string>
+    <string name="settings_pick_abox_home">Select ABOX_HOME</string>
+    <string name="settings_abox_help">Recommended: leave it empty and use the Install card, which installs the bundled binary to /data/local/abox/bin/abox</string>
+    <string name="settings_su_path">su path (empty = auto-detect su, /system/bin/su, /data/adb/ap/bin/su, etc.)</string>
+    <string name="settings_detect_placeholder">Leave empty to auto-detect</string>
+    <string name="settings_test_su">Test access</string>
+    <string name="settings_abox_home">ABOX_HOME (state directory, empty = default)</string>
+    <string name="settings_sec_theme">Theme</string>
+    <string name="settings_theme_system">System default</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_theme_sub">Material 3 baseline palette (Purple 40/80), light and dark schemes.</string>
+    <string name="settings_sec_container_defaults">Defaults for new containers</string>
+    <string name="settings_default_net_title">Share network by default (--net)</string>
+    <string name="settings_default_net_sub">Pre-selected when creating a container</string>
+    <string name="settings_default_dns">Default DNS (optional)</string>
+    <string name="settings_default_dns_help">abox fills one in when the container\'s resolv.conf has no usable nameserver; a value here takes precedence.</string>
+    <string name="settings_unsaved_hint">You have unsaved setting changes</string>
+    <string name="settings_save_failed">Save failed: the settings could not be written to the device, please retry</string>
+    <string name="settings_detect_failed">No usable abox found; enter a path manually or install one with make push</string>
+    <string name="settings_su_unavailable">su is unavailable</string>
+
+    <!-- ==================== guide ==================== -->
+    <string name="guide_title">Quick-start guide</string>
+    <string name="guide_tab_steps">Five steps</string>
+    <string name="guide_tab_ref">Command reference</string>
+    <string name="guide_intro_steps">Run a standard Linux distribution container on a rooted Android device. Each step lists the matching app entry point and the command behind it.</string>
+    <string name="guide_intro_ref_a">"Command groups that match "</string>
+    <string name="guide_intro_ref_b">" exactly."</string>
+    <string name="guide_step1_title">Get a rootfs</string>
+    <string name="guide_step1_desc">Pick either source: download an arm64 rootfs archive (.tar.xz) straight from the cloud repo (stored under /sdcard/Download/Abox/rootfs/), or use a local tar/tar.gz/tar.xz/tar.zst archive or an already unpacked rootfs directory.</string>
+    <string name="guide_step1_entry">Containers → Cloud repo / Local file</string>
+    <string name="guide_step1_note">The rootfs command unpacks in pure Go: no root, no loop devices, no e2fsprogs.</string>
+    <string name="guide_step2_title">Install and start</string>
+    <string name="guide_step2_desc">In “New container” set an alias and choose an archive as the source: before starting it is fully extracted to /data/local/Abox/Rootfs/&lt;alias&gt;/, then started in directory mode. The first run asks for Root access (unshare needs privileges).</string>
+    <string name="guide_step2_entry">Containers → New (+) → Install and start</string>
+    <string name="guide_step2_note">If the source is already an unpacked directory, extraction is skipped and it starts the usual way.</string>
+    <string name="guide_step3_title">Save as a profile</string>
+    <string name="guide_step3_desc">Tick “Save as profile” while creating one: the profile records the extracted directory path, so later one-tap starts never re-extract — they open instantly.</string>
+    <string name="guide_step3_entry">Containers → Saved profiles → Start</string>
+    <string name="guide_step4_title">Manage containers</string>
+    <string name="guide_step4_desc">The Containers page shows run state and details, and supports stop / force stop; abox stop also reclaims mounts left behind by a crash or a power cut.</string>
+    <string name="guide_step4_entry">Containers → instance card / details</string>
+    <string name="guide_step5_title">Enter a container</string>
+    <string name="guide_step5_desc">Terminal features moved to the separate Abox-Terminal app (installed on its own): open it, pick a running container and drop into an interactive shell. You can also run abox directly from adb shell.</string>
+    <string name="guide_step5_entry">Abox-Terminal → pick a container → Connect</string>
+    <string name="guide_step5_cmd_note">main session (0); abox -n alpine shell 1 opens another session</string>
+    <!-- 1=cmd -->
+    <string name="guide_step5_note">For one-off commands use exec: %1$s (-j prints JSON for the app).</string>
+    <string name="guide_tip_net_label">Network mode</string>
+    <string name="guide_tip_net_omit">": omitting "</string>
+    <string name="guide_tip_net_only_lo">" leaves you with lo only (no way out); a bare "</string>
+    <string name="guide_tip_net_shares">" shares the Android network stack (host interfaces are visible, and abox fills in a nameserver when the container has none). Network isolation (veth+NAT) has been removed."</string>
+    <string name="guide_label_source">Source</string>
+    <string name="guide_tip_src_only">": only "</string>
+    <string name="guide_tip_src_one">" is supported — a direct chroot, no loop device and no e2fsprogs; if you don\'t have a directory yet, first run "</string>
+    <string name="guide_tip_src_then">". The ext4 disk mode has been removed entirely."</string>
+    <string name="guide_arg_alias">alias</string>
+    <string name="guide_arg_archive_or_dir">archive or directory</string>
+    <string name="guide_arg_extract_path">extract path</string>
+    <string name="guide_arg_rootfs_dir">rootfs directory</string>
+    <string name="guide_arg_bind">host[:container]</string>
+    <string name="guide_arg_command">command</string>
+    <string name="guide_arg_session">session number</string>
+    <string name="guide_arg_archive">archive</string>
+    <string name="guide_arg_dir">directory</string>
+    <string name="guide_grp_rootfs">Building a rootfs (no root)</string>
+    <string name="guide_grp_lifecycle">Instance lifecycle (needs root)</string>
+    <string name="guide_grp_enter">Entering an instance</string>
+    <string name="guide_grp_other">Misc</string>
+    <string name="guide_cmd_rootfs_desc">Extract a distro into a directory-mode source</string>
+    <string name="guide_cmd_start_desc">Start an instance and keep it resident</string>
+    <string name="guide_cmd_ps_desc">List instances and their state</string>
+    <string name="guide_cmd_status_desc">Instance details and session list</string>
+    <string name="guide_cmd_stop_desc">Stop and reclaim mounts</string>
+    <string name="guide_cmd_enter_desc">Reattach to the main session (0)</string>
+    <string name="guide_cmd_shell_desc">Create or reattach an interactive session</string>
+    <string name="guide_cmd_exec_desc">Run a command and capture its output</string>
+    <string name="guide_cmd_check_desc">Whether it can run, and how</string>
+    <string name="guide_cmd_doctor_desc">Environment self-check, item by item</string>
+    <string name="guide_cmd_version_desc">Print the version</string>
+
+    <!-- ==================== welcome ==================== -->
+    <!-- —— WelcomeView：步骤编排与导航 —— -->
+    <string name="welcome_step_consent">Terms</string>
+    <string name="welcome_step_env">Environment</string>
+    <string name="welcome_step_install">Install</string>
+    <string name="welcome_step_steps">Get started</string>
+    <string name="welcome_title">Welcome to Abox</string>
+    <string name="welcome_subtitle">Run standard Linux distributions on a rooted Android device</string>
+    <!-- Tagline for the About page; the welcome flow keeps its own welcome_subtitle -->
+    <string name="about_subtitle">Standard Linux distributions on rooted Android, chroot-style</string>
+    <string name="welcome_stepper_aria">Welcome steps</string>
+    <string name="welcome_prev">Back</string>
+    <string name="welcome_next">Next</string>
+    <string name="welcome_start">Get started</string>
+    <string name="welcome_save_agreement_failed">Your acceptance could not be saved; you will be asked again next launch</string>
+    <string name="welcome_entered_save_failed">"Entered the app, but saving settings failed: "</string>
+
+    <!-- —— WelcomeConsent：GPL-3.0 同意页 —— -->
+    <string name="welcome_license_load_failed">"Could not load the license text: "</string>
+    <string name="welcome_consent_headline">Before you begin</string>
+    <string name="welcome_consent_intro">Abox manages containers by running commands on this device as root. Please read the points below first.</string>
+    <string name="welcome_consent_license_title">License and warranty</string>
+    <string name="welcome_consent_license_p1">"This app is free software: you may redistribute and/or modify it under the GNU GPL v3. The program is provided as is, "</string>
+    <string name="welcome_consent_license_bold">without any warranty</string>
+    <string name="welcome_consent_license_p2">"; any loss arising from the use of this software is borne by the user."</string>
+    <!-- 1=status -->
+    <string name="welcome_consent_view_license">Read the full terms (%1$s)</string>
+    <string name="welcome_consent_license_loaded">loaded</string>
+    <string name="welcome_consent_license_bundled">shipped with the app</string>
+    <string name="welcome_consent_actions_title">What this app does</string>
+    <string name="welcome_consent_point1_a">"Uses "</string>
+    <string name="welcome_consent_point1_b">" (root) to run "</string>
+    <string name="welcome_consent_point1_c">" subcommands on the device: start and stop containers, extract a rootfs, open a terminal."</string>
+    <string name="welcome_consent_point2_a">"Reads and writes the state directory "</string>
+    <string name="welcome_consent_point2_b">" (instance records and rootfs directories)."</string>
+    <string name="welcome_consent_point3">Leaves the rest of the system untouched, installs no kernel modules, and never uploads data from a background service.</string>
+    <string name="welcome_consent_network_title">Network</string>
+    <string name="welcome_consent_network_body">No network access by default. Requests are made to images.linuxcontainers.org and GitHub Releases only when you explicitly choose “Cloud repo → Download rootfs” or “Updates → Check / Download”.</string>
+    <string name="welcome_consent_agree_check">I have read and agree to the terms and statements above</string>
+    <string name="welcome_consent_agree_btn">Agree and continue</string>
+    <string name="welcome_consent_disagree_btn">Disagree</string>
+    <string name="welcome_consent_refused">If you disagree, no device probing and no abox / su calls will be made. You can leave the app with the system back gesture.</string>
+    <string name="welcome_consent_reading">Loading…</string>
+    <string name="welcome_consent_close">Close</string>
+
+    <!-- —— WelcomeEnv：环境探测 —— -->
+    <string name="welcome_env_fetch_failed">Failed to load environment information</string>
+    <string name="welcome_env_title">Environment status</string>
+    <string name="welcome_env_probing">Detecting…</string>
+    <string name="welcome_env_abox_binary">abox binary</string>
+    <string name="welcome_env_not_found">Not found</string>
+    <string name="welcome_env_version">Version</string>
+    <string name="welcome_env_runnable">Runnable</string>
+    <string name="welcome_env_runnable_yes">Ready</string>
+    <string name="welcome_env_runnable_limited">Restricted</string>
+    <string name="welcome_env_runnable_unknown">Unknown</string>
+    <string name="welcome_env_deep_title">In-depth check</string>
+    <string name="welcome_env_deep_body_a">"Runs "</string>
+    <string name="welcome_env_deep_body_b">" once: namespaces, state directory, network capability."</string>
+    <string name="welcome_env_run_check">Run environment check</string>
+    <string name="welcome_env_conclusion">Result</string>
+    <string name="welcome_env_check_ok">Runnable</string>
+    <string name="welcome_env_check_ng">Not runnable</string>
+    <string name="welcome_env_sources">Sources</string>
+    <string name="welcome_env_network">Network</string>
+    <string name="welcome_env_suggestion">Suggestion</string>
+
+    <!-- —— WelcomeInstall —— -->
+    <string name="welcome_install_continue">Already installed, or install later — continue</string>
+
+    <!-- —— WelcomeSteps：三步上手 —— -->
+    <string name="welcome_steps_title">Three steps to go</string>
+    <string name="welcome_steps_item1_title">Install abox</string>
+    <string name="welcome_steps_item1_body_a">"Do it in one tap with the “Abox install” card: it writes abox to "</string>
+    <string name="welcome_steps_item1_body_b">", so the command works right away with no reboot.</string>
+    <string name="welcome_steps_item2_title">Prepare a distribution</string>
+    <string name="welcome_steps_item2_cmd">abox rootfs &lt;archive&gt; &lt;directory&gt;</string>
+    <string name="welcome_steps_item2_body_a">"Run "</string>
+    <string name="welcome_steps_item2_body_b">" to extract a rootfs directory, or download one from the cloud repo."</string>
+    <string name="welcome_steps_item3_title">Launch and use</string>
+    <string name="welcome_steps_item3_body">Create an instance on the “Containers” page; for a shell, use the bundled Abox-Terminal app. The first run asks for Root permission.</string>
+    <string name="welcome_steps_guide_btn">Easy usage guide (five steps + command quick reference)</string>
+    <string name="welcome_steps_note">All of this can be redone later: the “Install” tab in Settings holds the install card and version updates, and the “Environment” tab lets you change the abox path and su.</string>
+
+</resources>

@@ -2,9 +2,7 @@
 # abox 设备端验证：在已 root 的 Android 上跑（su 环境），只依赖 toybox/mksh，不用 bash 扩展
 #
 # 前置（PC 上做一次即可）：
-#   make android
-#   adb shell su -c 'mkdir -p /data/adb/abox/bin'
-#   adb push dist/abox-android-arm64 /data/local/tmp/abox.new && adb shell su -c 'mv /data/local/tmp/abox.new /data/adb/abox/bin/abox && chmod 755 /data/adb/abox/bin/abox'
+#   make push          # 原子写到唯一落点 /data/local/abox/bin/abox 并补 PATH 软链接
 #   adb push android.ext4 /data/local/tmp/ && adb shell su -c 'mv /data/local/tmp/android.ext4 /data/adb/abox/'
 #   adb push scripts/device-check.sh /data/local/tmp/
 #   adb shell su -c sh /data/local/tmp/device-check.sh
@@ -14,7 +12,8 @@
 # 可覆盖：ABOX_BIN ABOX_IMG ABOX_NAME ABOX_SHARE
 # 全部输出同时写到 $ABOX_HOME/check-<时间>.log，失败时把那一段贴回来即可。
 
-BIN=${ABOX_BIN:-/data/adb/abox/bin/abox}
+# abox 二进制的唯一落点（本项目不再提供模块，装到哪由 make push / App 决定）
+BIN=${ABOX_BIN:-/data/local/abox/bin/abox}
 IMG=${ABOX_IMG:-/data/adb/abox/alpine.ext4}
 NAME=${ABOX_NAME:-check}
 SHARE=${ABOX_SHARE:-/sdcard/Download}
@@ -223,38 +222,37 @@ else
 	sk "rootfs 目录模式：既没有 $DIR 也没有 $TGZ（adb push 一个 rootfs 压缩包，或设 ABOX_ROOTFS_DIR）"
 fi
 
-say "7. umount 与 stop all"
-check "start 成功（供卸载检查使用）" "abox start '$IMG' -n '${NAME}um' -net >/dev/null"
-check "运行中 umount -n 默认不碰" "abox umount -n '${NAME}um' 2>&1 | grep -q 跳过"
-check "不碰时容器还能用" "abox -n '${NAME}um' exec='echo alive' | grep -q alive"
-# 强杀角色进程，制造「只剩挂载与 loop」的残留，这正是 abox umount 的用途
-for role in daemon holder; do
-	P=$(abox status -n "${NAME}um" | grep -o "$role=[0-9]*" | head -1 | tr -dc 0-9)
-	case "$P" in ''|*[!0-9]*) : ;; (*) [ "$P" -gt 1 ] && kill -9 "$P" 2>/dev/null ;; esac
-done
-sleep 1
-check "umount -n 卸载残留挂载" "abox umount -n '${NAME}um' >/dev/null"
-check "umount 后没有实例挂载" "! grep -q \"instances/${NAME}um\" /proc/self/mountinfo"
-check "umount 后 loop 已释放" "! losetup -a 2>/dev/null | grep -q \"$IMG\""
-check "umount 后状态是 stopped" "abox ps -a | grep -q '${NAME}um.*stopped'"
-check "umount -j 输出 JSON" "abox umount -n '${NAME}um' -j | grep -q '\"instance\"'"
-# keep 相关的检查放在 umount 之后：${NAME}um 被强杀时那块盘的 loop 还绑着，
-# 这时候用同一块 IMG 起新实例会被挡住，不是 abox 的问题。
-check "stop --keep 保留登记与日志" "abox start '$IMG' -n '${NAME}kp' >/dev/null && abox stop -n '${NAME}kp' --keep 2>&1 | grep -q 保留登记"
-check "ps -a 能看到保留条目" "abox ps -a | grep -q '${NAME}kp.*stopped'"
-check "默认 ps 不显示保留条目" "! abox ps | grep -q '${NAME}kp'"
-check "再 stop 一次清除登记" "abox stop -n '${NAME}kp' >/dev/null 2>&1; ! abox ps -a | awk 'NR>1 {print \$1}' | grep -qx '${NAME}kp'"
-check "keep 条目删除后目录也不在" "! test -d \"$HOME_DIR/instances/${NAME}kp\""
+say "7. 残留回收与 stop all"
+if [ -d "$DIR" ]; then
+	check "start 成功（供残留回收检查使用）" "abox start -r '$DIR' -n '${NAME}rec' >/dev/null"
+	# 强杀角色进程，制造「实例已死但挂载还在」的残留：回收是 abox stop 的职责
+	for role in daemon holder; do
+		P=$(abox status -n "${NAME}rec" | grep -o "$role=[0-9]*" | head -1 | tr -dc 0-9)
+		case "$P" in ''|*[!0-9]*) : ;; (*) [ "$P" -gt 1 ] && kill -9 "$P" 2>/dev/null ;; esac
+	done
+	sleep 1
+	check "stop 回收残留挂载" "abox stop -n '${NAME}rec' >/dev/null"
+	check "回收后没有实例挂载" "! grep -q \"instances/${NAME}rec\" /proc/self/mountinfo"
+	check "回收后状态是 stopped" "abox ps -a | grep -q '${NAME}rec.*stopped'"
+else
+	sk "残留回收：没有 $DIR（adb push 一个 rootfs 目录，或设 ABOX_ROOTFS_DIR）"
+fi
+# keep 相关的检查放在回收之后：残留没清干净时同一目录再起会被挡住，不是 abox 的问题。
+if [ -d "$DIR" ]; then
+	check "stop --keep 保留登记与日志" "abox start -r '$DIR' -n '${NAME}kp' >/dev/null && abox stop -n '${NAME}kp' --keep 2>&1 | grep -q 保留登记"
+	check "ps -a 能看到保留条目" "abox ps -a | grep -q '${NAME}kp.*stopped'"
+	check "默认 ps 不显示保留条目" "! abox ps | grep -q '${NAME}kp'"
+	check "再 stop 一次清除登记" "abox stop -n '${NAME}kp' >/dev/null 2>&1; ! abox ps -a | awk 'NR>1 {print \$1}' | grep -qx '${NAME}kp'"
+	check "keep 条目删除后目录也不在" "! test -d \"$HOME_DIR/instances/${NAME}kp\""
+fi
 # 设备上可能同时跑着用户自己的实例，全局命令会动到它们：
 # 只有当运行中的实例都属于本脚本时才试一次 stop all。
 OTHER=$(abox ps 2>/dev/null | grep running | grep -v "^${NAME}" | wc -l)
 if [ "$OTHER" = 0 ]; then
 	check "stop all 一次停干净" "abox stop all 2>&1 | grep -qE '已停止|没有在运行'"
-	check "umount 不带参数能跑完" "abox umount 2>&1 | grep -qE '没有发现|卸载|跳过'"
 else
-	sk "stop all / 全局 umount：设备上有其它别名在运行，不做全局清理"
+	sk "stop all：设备上有其它别名在运行，不做全局清理"
 fi
-abox stop -n "${NAME}um" >/dev/null 2>&1
 
 say "汇总"
 echo "  通过 $pass 项，失败 $fail 项，环境受限跳过 $skip 项"

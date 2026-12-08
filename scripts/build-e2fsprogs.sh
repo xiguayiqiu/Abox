@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 交叉编译 e2fsprogs 静态二进制（Android arm64），供 Abox App 与 Magisk 模块自带。
+# 交叉编译 e2fsprogs 静态二进制（Android arm64），go:embed 进 abox 本体，App 与 make push 带的都是它。
 #
 # 为什么需要：abox img create/mkfs/rootfs/resize 依赖真实 e2fsprogs
 #   mke2fs（含 -d 目录播种）、e2fsck、resize2fs、debugfs、dumpe2fs、tune2fs，

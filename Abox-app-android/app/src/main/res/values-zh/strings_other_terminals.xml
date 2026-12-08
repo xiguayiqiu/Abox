@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 「其它终端里用 abox」体检卡片与探测服务的文案（中文）。
+     键与 values/strings_other_terminals.xml 一一对应。
+     卡片只留事实，所以这里没有教程段落：唯一的说明是 note_su_first 那句。 -->
+<resources>
+    <string name="other_term_title">其它终端里用 abox</string>
+    <string name="other_term_recheck">重新体检</string>
+    <string name="other_term_probing">正在体检…</string>
+
+    <string name="other_term_root_abox">root 终端里的 abox</string>
+    <string name="other_term_root_abox_ok">可解析</string>
+    <string name="other_term_root_abox_missing">解析不到</string>
+
+    <string name="other_term_grant_allowed">已放行</string>
+    <string name="other_term_grant_denied">未放行</string>
+    <string name="other_term_grant_unknown">未知</string>
+    <string name="other_term_not_installed">未安装</string>
+    <string name="other_term_grant_table_unreadable">这个管理器的授权表读不出，「表里没有」不等于「没放行」。</string>
+
+    <string name="other_term_note_su_first">非 root 终端执行不了落点二进制，先 su。</string>
+
+    <!-- 1=suHint / 探测失败原因 -->
+    <string name="other_term_no_root">本应用自己都没拿到 root，体检没法做：%1$s</string>
+    <string name="other_term_probe_failed">体检命令没跑起来：%1$s</string>
+</resources>

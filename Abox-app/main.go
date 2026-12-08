@@ -11,8 +11,6 @@ import (
 var assets embed.FS
 
 func init() {
-	application.RegisterEvent[TerminalData]("terminal:data")
-	application.RegisterEvent[TerminalExit]("terminal:exit")
 	application.RegisterEvent[InstallLog]("install:log")
 	application.RegisterEvent[CloudProgress]("cloud:progress")
 	application.RegisterEvent[UpdateLog]("update:log")
@@ -25,7 +23,6 @@ func main() {
 	r := &runner{settings: store}
 
 	abox := &AboxService{r: r}
-	terminal := &TerminalService{r: r}
 	settings := &SettingsService{r: r}
 	install := &InstallService{r: r}
 	cloud := &CloudService{r: r}
@@ -34,10 +31,9 @@ func main() {
 
 	app = application.New(application.Options{
 		Name:        "Abox",
-		Description: "Abox 容器管理",
+		Description: r.T("main.app_description"),
 		Services: []application.Service{
 			application.NewService(abox),
-			application.NewService(terminal),
 			application.NewService(settings),
 			application.NewService(install),
 			application.NewService(cloud),
@@ -51,7 +47,6 @@ func main() {
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
 	})
-	terminal.app = app
 	install.app = app
 	cloud.app = app
 	updates.app = app

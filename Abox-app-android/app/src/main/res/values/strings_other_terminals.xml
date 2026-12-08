@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 「其它终端里用 abox」体检卡片与探测服务的文案（英文）。
+     键与 values-zh/strings_other_terminals.xml 一一对应。
+     卡片只留事实，所以这里没有教程段落：唯一的说明是 note_su_first 那句。 -->
+<resources>
+    <string name="other_term_title">Using abox in other terminals</string>
+    <string name="other_term_recheck">Re-check</string>
+    <string name="other_term_probing">Checking…</string>
+
+    <string name="other_term_root_abox">abox in a root shell</string>
+    <string name="other_term_root_abox_ok">Resolvable</string>
+    <string name="other_term_root_abox_missing">Not resolvable</string>
+
+    <string name="other_term_grant_allowed">Granted</string>
+    <string name="other_term_grant_denied">Not granted</string>
+    <string name="other_term_grant_unknown">Unknown</string>
+    <string name="other_term_not_installed">Not installed</string>
+    <string name="other_term_grant_table_unreadable">This manager\'s grant table is not readable, so a missing entry is not the same as being denied.</string>
+
+    <string name="other_term_note_su_first">Non-root terminals cannot execute the binary — run su first.</string>
+
+    <!-- 1=suHint / 探测失败原因 -->
+    <string name="other_term_no_root">This app has no root either, so nothing could be probed: %1$s</string>
+    <string name="other_term_probe_failed">The probe did not run: %1$s</string>
+</resources>

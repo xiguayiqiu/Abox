@@ -2,10 +2,14 @@
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import { Events } from "@wailsio/runtime";
 import MIcon from "./MIcon.vue";
+import InlineError from "./InlineError.vue";
 import { CloudService } from "../../bindings/aboxapp";
 import { distroBrand } from "../distroBrand";
 import { distroLogos, type DistroLogo } from "../distroLogos";
-import { toast, useDialogBack } from "../store";
+import { t } from "../i18n";
+import { useDialogBack, useMsg } from "../store";
+
+const { msg, setErr, setInfo, clear } = useMsg();
 
 const brand = distroBrand;
 const logo = (name: string): DistroLogo | null => distroLogos[name.toLowerCase()] || null;
@@ -47,9 +51,9 @@ async function loadDistros() {
   try {
     const res = await CloudService.Distros();
     distros.value = Array.isArray(res.data) ? res.data : [];
-    if (res.error) toast(res.error, "error");
+    if (res.error) setErr(res.error);
   } catch (e: any) {
-    toast(e?.message || "加载发行版失败（需联网）", "error");
+    setErr(e?.message || t("cloud.load_distros_failed"));
   } finally {
     loading.value = false;
   }
@@ -64,7 +68,7 @@ async function pickDistro(d: string) {
   try {
     const res = await CloudService.Series(d);
     series.value = Array.isArray(res.data) ? res.data : [];
-    if (res.error) toast(res.error, "error");
+    if (res.error) setErr(res.error);
   } finally {
     loading.value = false;
   }
@@ -79,9 +83,9 @@ async function pickSeries(s: string) {
   try {
     const res = await CloudService.Latest(selDistro.value, s);
     if (res.ok) image.value = res.data;
-    else toast(res.error || "无可用 arm 镜像", "error");
+    else setErr(res.error || t("cloud.no_arm_image"));
   } catch (e: any) {
-    toast(e?.message || "解析失败", "error");
+    setErr(e?.message || t("cloud.parse_failed"));
   } finally {
     loading.value = false;
   }
@@ -93,10 +97,10 @@ async function download() {
   dlTotal.value = image.value?.size || 0;
   try {
     const res = await CloudService.Download(selDistro.value, selSeries.value, "");
-    if (!res.ok) toast(res.error || "下载失败", "error");
+    if (!res.ok) setErr(res.error || t("cloud.download_failed"));
   } catch (e: any) {
     dlPhase.value = "error";
-    toast(e?.message || "下载失败", "error");
+    setErr(e?.message || t("cloud.download_failed"));
   }
 }
 
@@ -118,8 +122,8 @@ onMounted(() => {
     dlDone.value = p.done || 0;
     dlTotal.value = p.total || 0;
     if (p.path) dlPath.value = p.path;
-    if (p.phase === "done") toast(`rootfs 已下载：${p.path}`);
-    if (p.phase === "error" && p.error) toast(p.error, "error");
+    if (p.phase === "done") setInfo(t("cloud.downloaded", { path: p.path }));
+    if (p.phase === "error" && p.error) setErr(p.error);
   });
 });
 onBeforeUnmount(() => offProgress?.());
@@ -130,19 +134,20 @@ defineExpose({ open: openRepo });
 <template>
   <div v-if="open" class="dialog-scrim">
     <div class="m3-dialog cloud-dialog">
+      <InlineError v-if="msg" :text="msg.text" :kind="msg.kind" @dismiss="clear()" />
       <div class="cloud-header">
         <div class="cloud-title-row">
           <button v-if="step !== 'distro'" class="icon-btn" style="margin-left: -8px"
             @click="step = step === 'detail' ? 'series' : 'distro'">
             <MIcon name="chevron" style="transform: rotate(180deg)" />
           </button>
-          <span class="cloud-title">云仓库</span>
+          <span class="cloud-title">{{ t("cloud.title") }}</span>
         </div>
         <div class="cloud-sub">images.linuxcontainers.org</div>
       </div>
 
       <div v-if="loading && step !== 'detail'" class="row" style="padding: 16px 0; justify-content: center">
-        <span class="spinner" /> 加载中…
+        <span class="spinner" /> {{ t("cloud.loading") }}
       </div>
 
       <!-- 发行版 -->
@@ -157,7 +162,7 @@ defineExpose({ open: openRepo });
           <span class="li-text"><span class="li-title">{{ d }}</span></span>
           <MIcon name="chevron" class="chev" />
         </div>
-        <div v-if="!distros.length" class="muted" style="padding: 24px; text-align: center">没有列表（检查网络）</div>
+        <div v-if="!distros.length" class="muted" style="padding: 24px; text-align: center">{{ t("cloud.empty_distros") }}</div>
       </div>
 
       <!-- 版本 -->
@@ -167,23 +172,23 @@ defineExpose({ open: openRepo });
           <span class="li-text"><span class="li-title">{{ s }}</span></span>
           <MIcon name="chevron" class="chev" />
         </div>
-        <div v-if="!series.length" class="muted" style="padding: 24px; text-align: center">没有版本</div>
+        <div v-if="!series.length" class="muted" style="padding: 24px; text-align: center">{{ t("cloud.empty_series") }}</div>
       </div>
 
       <!-- 详情 / 下载 -->
       <div v-else class="detail">
         <div class="title-md">{{ selDistro }} {{ selSeries }}</div>
         <div v-if="image" class="meta">
-          <div class="kv"><span class="k">架构</span><span class="v mono">{{ image.arch }}</span></div>
-          <div class="kv"><span class="k">变体</span><span class="v mono">{{ image.variant }}</span></div>
-          <div class="kv"><span class="k">构建</span><span class="v mono">{{ image.build }}</span></div>
-          <div class="kv"><span class="k">大小</span><span class="v mono">{{ fmtSize(image.size) }}</span></div>
+          <div class="kv"><span class="k">{{ t("cloud.k_arch") }}</span><span class="v mono">{{ image.arch }}</span></div>
+          <div class="kv"><span class="k">{{ t("cloud.k_variant") }}</span><span class="v mono">{{ image.variant }}</span></div>
+          <div class="kv"><span class="k">{{ t("cloud.k_build") }}</span><span class="v mono">{{ image.build }}</span></div>
+          <div class="kv"><span class="k">{{ t("cloud.k_size") }}</span><span class="v mono">{{ fmtSize(image.size) }}</span></div>
         </div>
-        <div v-else-if="!loading" class="muted" style="padding: 16px 0">该发行版/版本没有可用的 arm rootfs。</div>
+        <div v-else-if="!loading" class="muted" style="padding: 16px 0">{{ t("cloud.no_arm_rootfs") }}</div>
 
         <div v-if="dlPhase" class="dl">
           <div class="row-between body-sm">
-            <span>{{ dlPhase === 'done' ? '完成' : dlPhase === 'error' ? '失败' : '下载中' }}</span>
+            <span>{{ dlPhase === 'done' ? t("cloud.phase_done") : dlPhase === 'error' ? t("cloud.phase_failed") : t("cloud.phase_downloading") }}</span>
             <span class="mono">{{ fmtSize(dlDone) }} / {{ fmtSize(dlTotal) }}</span>
           </div>
           <div class="progress" style="margin-top: 8px">
@@ -194,15 +199,15 @@ defineExpose({ open: openRepo });
 
         <div class="dlg-actions" style="margin-top: 16px">
           <button v-if="dlPhase === 'done'" class="btn btn-filled" @click="useAsRootfs">
-            <MIcon name="check" :size="18" /> 用作 rootfs
+            <MIcon name="check" :size="18" /> {{ t("cloud.use_as_rootfs") }}
           </button>
           <button v-else class="btn btn-filled" :disabled="!image || dlPhase === 'downloading' || dlPhase === 'fetching'" @click="download">
             <span v-if="dlPhase === 'downloading' || dlPhase === 'fetching'" class="spinner" />
-            <MIcon v-else name="send" :size="18" /> 下载 rootfs
+            <MIcon v-else name="send" :size="18" /> {{ t("cloud.download_rootfs") }}
           </button>
-          <button class="btn btn-text" @click="open = false">关闭</button>
+          <button class="btn btn-text" @click="open = false">{{ t("cloud.close") }}</button>
         </div>
-        <p class="body-sm muted" style="margin-top: 10px">下载到 /sdcard/Download/Abox/rootfs/，首次会请求 Root 授权。可用于「磁盘工具 → 注入」。</p>
+        <p class="body-sm muted" style="margin-top: 10px">{{ t("cloud.download_hint") }}</p>
       </div>
     </div>
   </div>

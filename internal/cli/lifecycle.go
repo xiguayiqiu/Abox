@@ -54,7 +54,7 @@ func newStopCmd() *cobra.Command {
 			}
 			m, err := inst.Load(name)
 			if err != nil {
-				return err
+				return withStateDirNotes(err)
 			}
 			return stopOne(m, waitFor, forceKill, keep)
 		},
@@ -211,8 +211,8 @@ func newPsCmd() *cobra.Command {
 					fmt.Printf("没有在运行或有残留的实例（另有 %d 个保留登记的停止条目：abox ps -a）\n", hidden)
 					return nil
 				}
-				fmt.Printf("还没有实例。创建一个：abox start <ext4 磁盘 或 -r rootfs 目录> -n <别名>\n（状态目录 %s）\n",
-					inst.Home())
+				fmt.Println("还没有实例。创建一个：abox start -r <rootfs 目录> -n <别名>")
+				printStateDirNotes()
 				return nil
 			}
 			w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
@@ -266,7 +266,7 @@ func newStatusCmd() *cobra.Command {
 			}
 			m, err := inst.Load(name)
 			if err != nil {
-				return err
+				return withStateDirNotes(err)
 			}
 			state := stateOf(m)
 			var sessions []struct {

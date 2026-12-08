@@ -35,42 +35,6 @@ export function Exec(name: string, command: string): $CancellablePromise<$models
     return $Call.ByID(2122468800, name, command);
 }
 
-/**
- * ImgCreate 创建 ext4 磁盘文件（稀疏）。name 不带后缀自动补 .ext4，size 如 800M。
- * mkfs=true 时顺手格式化为 ext4。
- */
-export function ImgCreate(name: string, size: string, out: string, mkfs: boolean, force: boolean): $CancellablePromise<$models.Result> {
-    return $Call.ByID(2953973908, name, size, out, mkfs, force);
-}
-
-/**
- * ImgInfo 查看磁盘信息。
- */
-export function ImgInfo(disk: string): $CancellablePromise<$models.Result> {
-    return $Call.ByID(1697813068, disk);
-}
-
-/**
- * ImgMkfs 在磁盘文件上建立 ext4 文件系统。
- */
-export function ImgMkfs(disk: string, label: string): $CancellablePromise<$models.Result> {
-    return $Call.ByID(1502899151, disk, label);
-}
-
-/**
- * ImgResize 扩容磁盘（只增不减）。
- */
-export function ImgResize(disk: string, newSize: string): $CancellablePromise<$models.Result> {
-    return $Call.ByID(411497384, disk, newSize);
-}
-
-/**
- * ImgRootfs 把 rootfs（目录或压缩包）注入磁盘。out 为空则原地写。
- */
-export function ImgRootfs(source: string, disk: string, out: string, reformat: boolean): $CancellablePromise<$models.Result> {
-    return $Call.ByID(1960563451, source, disk, out, reformat);
-}
-
 export function Info(): $CancellablePromise<$models.Result> {
     return $Call.ByID(1428985169);
 }
@@ -118,8 +82,10 @@ export function StopAll(): $CancellablePromise<$models.Result> {
 }
 
 /**
- * Umount 卸载挂载并释放 loop。
+ * UnpackRootfs 把 rootfs 压缩包解到 RoofsRoot/<name>，Data 返回目标目录（目录模式来源）。
+ * 源不是压缩包（.ext4 磁盘或已是目录）时原样返回，调用方无需分支判断。
+ * 重复安装按覆盖处理（--force），大压缩包解包耗时较长。
  */
-export function Umount(name: string): $CancellablePromise<$models.Result> {
-    return $Call.ByID(2014911153, name);
+export function UnpackRootfs(src: string, name: string): $CancellablePromise<$models.Result> {
+    return $Call.ByID(3282457596, src, name);
 }

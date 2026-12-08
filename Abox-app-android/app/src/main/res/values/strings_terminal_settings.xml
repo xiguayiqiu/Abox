@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  主应用侧「内置终端设置」面板的文案。键名统一带 terminal_settings_ 前缀：
+  独立终端 App 里已有一批同名资源（settings_theme、cursor_block…），加前缀避免合并冲突。
+-->
+<resources>
+    <string name="terminal_settings_title">Terminal settings</string>
+
+    <string name="terminal_settings_group_appearance">Appearance</string>
+    <string name="terminal_settings_group_cursor">Cursor</string>
+    <string name="terminal_settings_group_feedback">Feedback and buffer</string>
+    <string name="terminal_settings_group_behavior">Behaviour</string>
+
+    <string name="terminal_settings_theme">Theme</string>
+    <string name="terminal_settings_theme_auto">Follow system</string>
+    <string name="terminal_settings_theme_dark">Dark</string>
+    <string name="terminal_settings_theme_light">Light</string>
+    <string name="terminal_settings_theme_hint">The theme applies when you go back to the terminal; the screen is rebuilt and the session reconnects.</string>
+
+    <string name="terminal_settings_font">Font</string>
+    <string name="terminal_settings_font_mono">Monospace</string>
+    <string name="terminal_settings_font_sans">Sans serif</string>
+    <string name="terminal_settings_font_serif">Serif</string>
+    <string name="terminal_settings_font_0xproto">0xProto Nerd Font</string>
+    <string name="terminal_settings_font_jetbrains">JetBrains Mono Nerd Font</string>
+
+    <string name="terminal_settings_font_size">Font size</string>
+    <string name="terminal_settings_font_size_value">%1$d sp</string>
+    <string name="terminal_settings_appearance_hint">Size, font and cursor blink apply as soon as you return to the terminal.</string>
+
+    <string name="terminal_settings_cursor_style">Cursor style</string>
+    <string name="terminal_settings_cursor_block">Block</string>
+    <string name="terminal_settings_cursor_underline">Underline</string>
+    <string name="terminal_settings_cursor_bar">Bar</string>
+    <string name="terminal_settings_cursor_style_hint">The style is read when the screen is reset, so reconnect the terminal (or rotate it) for a change to show; an app in the session can also override it.</string>
+
+    <string name="terminal_settings_cursor_blink">Cursor blink</string>
+    <string name="terminal_settings_cursor_blink_sub">Toggle the cursor on a fixed cadence</string>
+
+    <string name="terminal_settings_bell">Bell</string>
+    <string name="terminal_settings_bell_silent">Silent</string>
+    <string name="terminal_settings_bell_vibrate">Vibrate</string>
+    <string name="terminal_settings_bell_sound">Sound</string>
+
+    <string name="terminal_settings_scrollback">Scrollback limit</string>
+    <string name="terminal_settings_scrollback_value">%1$d lines</string>
+    <string name="terminal_settings_scrollback_sub">Largest number of lines kept in the rollback buffer; older history is dropped.</string>
+    <string name="terminal_settings_scrollback_hint">The limit is fixed when a session starts, so reconnect the terminal for a new value to apply.</string>
+
+    <string name="terminal_settings_stty">Re-run stty after rotation</string>
+    <string name="terminal_settings_stty_sub">When the column count changes, write stty into the session and redraw (same as the Fit button).</string>
+    <string name="terminal_settings_applies_hint">The bell and the stty option are read at the moment they are needed, so they apply straight away.</string>
+</resources>

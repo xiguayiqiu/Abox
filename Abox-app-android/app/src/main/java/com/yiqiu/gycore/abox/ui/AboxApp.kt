@@ -1,0 +1,197 @@
+package com.yiqiu.gycore.abox.ui
+
+import android.content.Intent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.yiqiu.gycore.abox.AboutActivity
+import com.yiqiu.gycore.abox.DoctorActivity
+import com.yiqiu.gycore.abox.HelpActivity
+import com.yiqiu.gycore.abox.R
+import com.yiqiu.gycore.abox.core.SettingsIssue
+import com.yiqiu.gycore.abox.core.SettingsProblem
+import com.yiqiu.gycore.abox.ui.components.Mono
+import com.yiqiu.gycore.abox.ui.screens.SettingsScreen
+import com.yiqiu.gycore.abox.ui.screens.ContainersScreen
+import com.yiqiu.gycore.abox.ui.screens.StatusScreen
+import kotlinx.coroutines.flow.filterNotNull
+
+private enum class Tab { STATUS, CONTAINERS, SETTINGS }
+
+/**
+ * 应用外壳：品牌条 + 三个页面 + 底部导航，与 Vue 版 App.vue 同构。
+ *
+ * 返回手势：不在「状态」页时先回状态页，弹窗打开时先关弹窗——
+ * 用 BackHandler 分层，替代 WebView 版那套 history 栈。
+ *
+ * 欢迎流程不在这里渲染：它已经交给 WelcomeActivity / ConsentActivity。
+ * 但「没同意就不渲染主界面」这条必须留着——三个主页面一挂上就会发 cli.info() / installer.status()，
+ * 那是实打实的 su 调用，同意之前一次都不能发。
+ */
+@Composable
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+fun AboxApp(vm: AboxViewModel, onWelcomePending: () -> Unit = {}) {
+    val settings by vm.settings.collectAsState()
+    val welcomePending = !settings.welcomeDone || settings.agreedAt.isEmpty()
+    val problem by vm.container.settings.problem.collectAsState()
+
+    if (welcomePending) {
+        // 拉起走调用方给的闸：MainActivity.onResume 与这里都会命中，冷启动时两条一起开火
+        // 就会叠出两个 WelcomeActivity，各自再拉一个 ConsentActivity——用户看到的是
+        // 「开始之前」的同意页出现两次（关掉一个还剩一个）。
+        // 只靠 onResume 又不行：从设置里点「重新查看欢迎页」时 App 已在前台，不会再走
+        // 那条路径，这一屏空白就得等用户切走再切回来才动（实测至少 5 秒）。
+        LaunchedEffect(welcomePending) { if (welcomePending) onWelcomePending() }
+        // 欢迎流程正被拉起来，这里只占住一屏，别闪出主界面。
+        Column(
+            Modifier.fillMaxSize().systemBarsPadding().padding(24.dp),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                stringResource(R.string.welcome_activity_pending),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            SettingsProblemBanner(problem, onDismiss = { vm.container.settings.acknowledgeProblem() })
+        }
+        return
+    }
+
+    var tab by remember { mutableStateOf(Tab.STATUS) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val message by vm.message.collectAsState()
+
+    LaunchedEffect(Unit) {
+        vm.message.filterNotNull().collect {
+            snackbarHostState.showSnackbar(it)
+            vm.setMessage(null)
+        }
+    }
+
+    androidx.activity.compose.BackHandler(enabled = tab != Tab.STATUS) { tab = Tab.STATUS }
+
+    val ctx = LocalContext.current
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleMedium) },
+                actions = {
+                    // 三个入口都是独立 Activity：检测页会发 su 调用，关于与帮助页不碰设备
+                    IconButton(onClick = {
+                        ctx.startActivity(Intent(ctx, DoctorActivity::class.java))
+                    }) {
+                        Icon(Icons.Filled.Build, stringResource(R.string.doctor_title))
+                    }
+                    IconButton(onClick = {
+                        ctx.startActivity(Intent(ctx, AboutActivity::class.java))
+                    }) {
+                        Icon(Icons.Filled.Info, stringResource(R.string.about_title))
+                    }
+                    IconButton(onClick = {
+                        ctx.startActivity(Intent(ctx, HelpActivity::class.java))
+                    }) {
+                        Icon(painterResource(R.drawable.ic_help), stringResource(R.string.help_title))
+                    }
+                },
+            )
+        },
+        bottomBar = {
+            NavigationBar {
+                NavigationBarItem(
+                    selected = tab == Tab.STATUS,
+                    onClick = { tab = Tab.STATUS },
+                    icon = { Icon(painterResource(R.drawable.ic_dashboard), null) },
+                    label = { Text(stringResource(R.string.nav_status)) },
+                )
+                NavigationBarItem(
+                    selected = tab == Tab.CONTAINERS,
+                    onClick = { tab = Tab.CONTAINERS },
+                    icon = { Icon(painterResource(R.drawable.ic_box), null) },
+                    label = { Text(stringResource(R.string.nav_containers)) },
+                )
+                NavigationBarItem(
+                    selected = tab == Tab.SETTINGS,
+                    onClick = { tab = Tab.SETTINGS },
+                    icon = { Icon(painterResource(R.drawable.ic_settings), null) },
+                    label = { Text(stringResource(R.string.nav_settings)) },
+                )
+            }
+        },
+    ) { insets ->
+        Column(Modifier.fillMaxSize().padding(insets)) {
+            // 设置读写异常在主界面也要看得见：丢了主题/语言的人未必会走到欢迎流程里去。
+            SettingsProblemBanner(problem, onDismiss = { vm.container.settings.acknowledgeProblem() })
+            val content = Modifier.fillMaxWidth().weight(1f)
+            when (tab) {
+                Tab.STATUS -> StatusScreen(vm, content)
+                Tab.CONTAINERS -> ContainersScreen(vm, content)
+                Tab.SETTINGS -> SettingsScreen(vm, content)
+            }
+        }
+    }
+}
+
+/**
+ * 设置读写异常的行内提示。文案按 issue 分条，技术串（异常信息、文件名）另起一行等宽，
+ * 排查时能直接照抄路径，不用再猜是哪一种失败。
+ */
+@Composable
+fun SettingsProblemBanner(
+    problem: SettingsProblem?,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (problem == null) return
+    val bodyId = when (problem.issue) {
+        SettingsIssue.CORRUPT -> R.string.settings_issue_corrupt
+        SettingsIssue.UNREADABLE -> R.string.settings_issue_unreadable
+        SettingsIssue.MISSING_AFTER_SAVE -> R.string.settings_issue_missing
+        SettingsIssue.RECOVERED_FROM_BACKUP -> R.string.settings_issue_recovered
+        SettingsIssue.SAVE_FAILED -> R.string.settings_issue_save_failed
+    }
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(stringResource(R.string.settings_issue_title), style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(bodyId), style = MaterialTheme.typography.bodySmall)
+            Mono(problem.detail)
+            TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.settings_issue_dismiss))
+            }
+        }
+    }
+}

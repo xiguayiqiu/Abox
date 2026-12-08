@@ -1,0 +1,417 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 来源：Abox-app/frontend/src/i18n/locales/zh/*.ts（逐字移植，install 命名空间除外）。
+     占位符已按 Vue 调用点 t("key", {a, b}) 的属性书写顺序转为位置参数，注释标明顺序。
+     中文无单复数形态，plurals 的 one/other 使用同一文案以保持与英文资源名一致。
+     nav.* 与 common.* 的其余键在本文件定义；cloud_no_arm_image、update_check_failed
+     沿用 strings_services.xml（后端消息表）的措辞，此处不再重复定义。 -->
+<resources>
+
+    <!-- ==================== common ==================== -->
+    <string name="nav_status">状态</string>
+    <string name="nav_settings">设置</string>
+    <string name="nav_containers">容器</string>
+    <string name="common_save">保存</string>
+    <string name="common_discard">放弃</string>
+    <string name="common_fallback_error">操作失败</string>
+    <!-- 1=msg -->
+    <string name="common_no_system_confirm">这里不该用系统确认框：%1$s</string>
+    <!-- 1=msg -->
+    <string name="common_no_system_prompt">这里不该用系统输入框：%1$s</string>
+    <string name="common_binding_failed">操作失败，请重试或检查 Root 授权</string>
+    <string name="common_back">返回</string>
+    <string name="common_close">关闭</string>
+    <string name="common_retry">重试</string>
+    <string name="common_loading">加载中…</string>
+    <string name="common_dismiss">关闭提示</string>
+    <string name="common_picker_title">选择路径</string>
+    <string name="common_picker_read_dir_failed">无法读取目录</string>
+    <string name="common_picker_not_selectable">这一项不可选择</string>
+    <string name="common_picker_empty_dir">（空目录）</string>
+    <string name="common_picker_choose_dir">选择当前目录</string>
+
+    <!-- ==================== labels ==================== -->
+    <string name="labels_net_shared">共享 Android 网络</string>
+    <string name="labels_net_loopback">仅回环</string>
+    <string name="labels_state_running">运行中</string>
+    <string name="labels_state_stale">残留</string>
+    <string name="labels_state_error">错误</string>
+    <string name="labels_state_stopped">已停止</string>
+    <string name="labels_state_unknown">未知</string>
+    <string name="labels_save_failed">保存失败</string>
+    <!-- 1=detail -->
+    <string name="labels_save_failed_detail">保存失败：%1$s</string>
+    <string name="labels_operation_failed">操作失败</string>
+
+    <!-- ==================== status ==================== -->
+    <string name="status_running">运行中</string>
+    <string name="status_registered">已登记</string>
+    <string name="status_runnable">可运行</string>
+    <string name="status_not_runnable">不可运行</string>
+    <string name="status_unknown">未知</string>
+    <string name="status_env_title">环境</string>
+    <string name="status_checking">正在检查…</string>
+    <string name="status_env_binary">二进制</string>
+    <string name="status_env_not_found">未找到</string>
+    <string name="status_env_runnable">可运行性</string>
+    <string name="status_env_sources">支持来源</string>
+    <string name="status_env_network">网络模式</string>
+    <string name="status_env_suggest">建议</string>
+    <string name="status_doctor_btn">详细自检 (doctor)</string>
+    <string name="status_source_ext4">ext4 磁盘</string>
+    <string name="status_source_rootfs">rootfs 目录</string>
+    <string name="status_net_none">无网络（仅 lo）</string>
+    <string name="status_net_shared">共享 Android 网络</string>
+    <string name="status_net_isolated">已移除</string>
+    <string name="status_instances_title">实例</string>
+    <string name="status_empty_title">还没有容器实例</string>
+    <string name="status_empty_desc">创建一个 rootfs 目录（或从云仓库下载）即可启动</string>
+    <string name="status_empty_cta">去创建一个</string>
+    <!-- 1=time -->
+    <string name="status_created_at">创建 %1$s</string>
+    <!-- 原键 status.view_all；1=count；中文 one/other 同文 -->
+    <plurals name="status_view_all_plurals">
+        <item quantity="one">查看全部 %1$d 个</item>
+        <item quantity="other">查看全部 %1$d 个</item>
+    </plurals>
+    <string name="status_quick_title">快捷操作</string>
+    <string name="status_quick_manage">管理容器</string>
+    <string name="status_quick_manage_desc">新建、启动、停止实例</string>
+    <string name="status_quick_stop_all">停止全部实例</string>
+    <string name="status_doctor_title">环境自检</string>
+    <string name="status_doctor_running">abox doctor 执行中…</string>
+    <!-- 原键 status.doctor_fail_count；1=count；中文 one/other 同文 -->
+    <plurals name="status_doctor_fail_count_plurals">
+        <item quantity="one">失败 %1$d</item>
+        <item quantity="other">失败 %1$d</item>
+    </plurals>
+    <!-- 原键 status.doctor_warn_count；1=count；中文 one/other 同文 -->
+    <plurals name="status_doctor_warn_count_plurals">
+        <item quantity="one">警告 %1$d</item>
+        <item quantity="other">警告 %1$d</item>
+    </plurals>
+    <!-- 1=ver -->
+    <string name="status_doctor_version">版本 %1$s</string>
+    <!-- 1=fix -->
+    <string name="status_doctor_fix">修复：%1$s</string>
+    <string name="status_doctor_empty">无法获取自检结果</string>
+    <string name="status_doctor_rerun">重新运行</string>
+    <string name="status_close">关闭</string>
+    <string name="status_refresh_failed">刷新状态失败</string>
+    <string name="status_stop_all_failed">停止全部实例失败</string>
+
+    <!-- ==================== containers ==================== -->
+    <string name="containers_tab_active">活动</string>
+    <string name="containers_tab_all">全部</string>
+    <string name="containers_cloud_repo">云仓库</string>
+    <string name="containers_refresh">刷新</string>
+    <string name="containers_empty_title">还没有容器实例</string>
+    <string name="containers_empty_hint">点击右下角 + 新建容器，或到「云仓库」下载 rootfs</string>
+    <string name="containers_mode_dir">目录模式</string>
+    <string name="containers_mode_disk">磁盘模式</string>
+    <string name="containers_profiles_title">已保存方案</string>
+    <string name="containers_short_dir">目录</string>
+    <string name="containers_short_disk">磁盘</string>
+    <string name="containers_stop">停止</string>
+    <string name="containers_start">启动</string>
+    <string name="containers_edit">编辑</string>
+    <string name="containers_delete_profile">删除方案</string>
+    <!-- 编辑方案是独立浮窗：别名是方案的键，编辑时不改 -->
+    <string name="containers_edit_profile_title">编辑方案「%1$s」</string>
+    <string name="containers_alias_locked_note">别名是方案的键，编辑时不改</string>
+    <string name="containers_save_changes">保存修改</string>
+    <string name="containers_profile_updated">方案已更新</string>
+    <!-- 删除方案的二选一弹窗：记录一定要删，解包目录由用户决定 -->
+    <string name="containers_delete_profile_title">删除方案「%1$s」</string>
+    <string name="containers_delete_profile_source">解包目录</string>
+    <string name="containers_delete_profile_in_use">这个目录还是实例「%1$s」正在用的 rootfs，先停掉实例才能删</string>
+    <string name="containers_delete_profile_full">彻底删除（连解包目录一起）</string>
+    <string name="containers_delete_profile_only">仅删除方案</string>
+    <string name="containers_create_container">新建容器</string>
+    <string name="containers_loading_detail">读取中…</string>
+    <string name="containers_k_state">状态</string>
+    <string name="containers_k_source">来源</string>
+    <string name="containers_k_net">网络</string>
+    <string name="containers_k_mount">挂载点</string>
+    <string name="containers_k_block">块设备</string>
+    <string name="containers_k_shares">共享</string>
+    <string name="containers_k_degrade">退让</string>
+    <string name="containers_k_last_error">最后错误</string>
+    <string name="containers_k_sessions">会话</string>
+    <!-- 原键 containers.session_meta；1=clients 2=buffered；中文 one/other 同文 -->
+    <plurals name="containers_session_meta_plurals">
+        <item quantity="one">%1$d 客户端 · 缓冲 %2$d</item>
+        <item quantity="other">%1$d 客户端 · 缓冲 %2$d</item>
+    </plurals>
+    <string name="containers_no_detail">无详情（可能已被清除）</string>
+    <string name="containers_close">关闭</string>
+    <string name="containers_force_stop">强制停止</string>
+    <string name="containers_f_alias">别名（唯一标识）</string>
+    <string name="containers_f_source">来源（rootfs 压缩包 / 目录）</string>
+    <string name="containers_pick_source">选择来源</string>
+    <string name="containers_f_source_help">压缩包启动前会解压到 /data/local/Abox/Rootfs/&lt;别名&gt;/，之后按目录模式复用；目录模式不占 loop 设备，原厂机型推荐</string>
+    <string name="containers_f_net_title">共享 Android 网络 (--net)</string>
+    <string name="containers_f_net_sub">推荐开启，否则容器内无法上网</string>
+    <string name="containers_f_dns">DNS（可选，逗号分隔）</string>
+    <string name="containers_f_shares">共享目录（每行一个：宿主 或 宿主:容器）</string>
+    <string name="containers_f_shell">交互 shell（可选）</string>
+    <string name="containers_cancel">取消</string>
+    <string name="containers_unpacking">解压 rootfs…</string>
+    <!-- 新建容器只创建方案：启动是列表里「启动」按钮的事 -->
+    <string name="containers_create_profile">创建方案</string>
+    <!-- 1=name -->
+    <string name="containers_start_failed">启动 %1$s 失败</string>
+    <!-- 1=name -->
+    <string name="containers_stop_failed">停止 %1$s 失败</string>
+    <!-- 1=source -->
+    <string name="containers_unpack_failed">解压 %1$s 失败</string>
+    <!-- 1=name -->
+    <string name="containers_detail_failed">读取 %1$s 详情失败</string>
+    <!-- 1=name -->
+    <string name="containers_delete_profile_failed">删除方案 %1$s 失败</string>
+    <string name="containers_delete_profile_rootfs_in_use">%1$s 还是某个实例（%2$s）正在用的 rootfs，所以没删</string>
+    <string name="containers_load_instances_failed">读取实例列表失败</string>
+    <string name="containers_form_required">别名与来源路径不能为空</string>
+    <string name="containers_pick_path">选择路径</string>
+    <string name="containers_choose_dir">选择当前目录</string>
+    <string name="containers_ls_failed">无法读取目录</string>
+    <string name="containers_unpickable">这一项不可选择</string>
+    <string name="containers_empty_dir">（空目录）</string>
+
+    <!-- ==================== cloud ==================== -->
+    <string name="cloud_title">云仓库</string>
+    <string name="cloud_loading">加载中…</string>
+    <string name="cloud_empty_distros">没有列表（检查网络）</string>
+    <string name="cloud_empty_series">没有版本</string>
+    <string name="cloud_k_arch">架构</string>
+    <string name="cloud_k_variant">变体</string>
+    <string name="cloud_k_build">构建</string>
+    <string name="cloud_k_size">大小</string>
+    <string name="cloud_no_arm_rootfs">该发行版/版本没有可用的 arm rootfs。</string>
+    <string name="cloud_phase_done">完成</string>
+    <string name="cloud_phase_failed">失败</string>
+    <string name="cloud_phase_downloading">下载中</string>
+    <string name="cloud_use_as_rootfs">用作 rootfs</string>
+    <string name="cloud_download_rootfs">下载 rootfs</string>
+    <string name="cloud_close">关闭</string>
+    <string name="cloud_download_hint">下载到 /sdcard/Download/Abox/rootfs/，首次会请求 Root 授权。可用于「新建容器」的安装来源。</string>
+    <string name="cloud_load_distros_failed">加载发行版失败（需要联网）</string>
+    <!-- cloud_no_arm_image 已存在于 strings_services.xml，此处不重复定义 -->
+    <string name="cloud_parse_failed">解析镜像列表失败</string>
+    <string name="cloud_download_failed">下载失败</string>
+    <!-- 1=path -->
+    <string name="cloud_downloaded">rootfs 已下载：%1$s</string>
+
+    <!-- ==================== update ==================== -->
+    <string name="update_check_title">检查更新</string>
+    <string name="update_check_btn">检查</string>
+    <!-- update_check_failed 已存在于 strings_services.xml，此处不重复定义 -->
+    <string name="update_check_exception">检查更新失败</string>
+    <string name="update_current_version">当前版本</string>
+    <string name="update_latest_version">最新版本</string>
+    <string name="update_update_available">可更新</string>
+    <string name="update_up_to_date">已最新</string>
+    <string name="update_releases_title">发布版本</string>
+    <!-- 1=tag -->
+    <string name="update_changelog_title">发布说明 · %1$s</string>
+    <string name="update_changelog_btn">日志</string>
+    <string name="update_changelog_read_failed">读取发布说明失败</string>
+    <string name="update_changelog_empty">（空）</string>
+    <string name="update_download_btn">下载</string>
+    <string name="update_update_btn">更新</string>
+    <!-- 1=tag -->
+    <string name="update_download_title">下载 %1$s</string>
+    <string name="update_download_failed">下载失败</string>
+    <string name="update_phase_done">完成</string>
+    <string name="update_phase_failed">失败</string>
+    <string name="update_phase_downloading">下载中</string>
+    <string name="update_apk_downloaded">APK 已下载到 Download/Abox，请在文件管理器里点开安装</string>
+    <string name="update_file_downloaded">已下载到 Download/Abox</string>
+    <string name="update_apk_hint">APK 已下载到 Download/Abox，请在文件管理器点开安装（或允许“安装未知应用”）。</string>
+
+    <!-- ==================== settings ==================== -->
+    <string name="settings_language">语言</string>
+    <string name="settings_lang_system">跟随系统</string>
+    <string name="settings_language_sub">界面文案语言。「跟随系统」按系统语言显示（中文系统出中文，其它出英文），保存后立即生效。</string>
+    <string name="settings_group_install">安装</string>
+    <string name="settings_group_env">环境</string>
+    <string name="settings_group_look">外观</string>
+    <string name="settings_group_container">容器</string>
+    <string name="settings_sec_install">Abox 安装</string>
+    <string name="settings_sec_update">版本更新</string>
+    <string name="settings_sec_about">关于</string>
+    <string name="settings_reopen_welcome">重新查看欢迎页</string>
+    <string name="settings_sec_env">运行环境</string>
+    <string name="settings_execution">执行方式</string>
+    <string name="settings_use_su_title">通过 su 提权执行</string>
+    <string name="settings_use_su_sub">mount/unshare 需要 root，关闭后仅调试可用</string>
+    <string name="settings_abox_path">abox 路径（留空 = 自动探测）</string>
+    <string name="settings_browse">浏览</string>
+    <string name="settings_auto_detect">自动探测</string>
+    <string name="settings_pick_abox">选择 abox 二进制</string>
+    <string name="settings_pick_su">选择 su</string>
+    <string name="settings_pick_abox_home">选择 ABOX_HOME</string>
+    <string name="settings_abox_help">推荐留空，用「安装」卡片一键装上内置二进制（落点 /data/local/abox/bin/abox）</string>
+    <string name="settings_su_path">su 路径（留空 = 自动探测 su、/system/bin/su、/data/adb/ap/bin/su 等）</string>
+    <string name="settings_detect_placeholder">留空自动探测</string>
+    <string name="settings_test_su">测试授权</string>
+    <string name="settings_abox_home">ABOX_HOME（状态目录，留空用默认）</string>
+    <string name="settings_sec_theme">主题</string>
+    <string name="settings_theme_system">跟随系统</string>
+    <string name="settings_theme_light">浅色</string>
+    <string name="settings_theme_dark">深色</string>
+    <string name="settings_theme_sub">Material 3 基线配色（Purple 40/80），明暗双方案。</string>
+    <string name="settings_sec_container_defaults">新建容器默认值</string>
+    <string name="settings_default_net_title">默认共享网络 (--net)</string>
+    <string name="settings_default_net_sub">新建容器时默认勾选</string>
+    <string name="settings_default_dns">默认 DNS（可选）</string>
+    <string name="settings_default_dns_help">容器 resolv.conf 里没有可用 nameserver 时 abox 会补；这里填了就用这里的。</string>
+    <string name="settings_unsaved_hint">有未保存的设置改动</string>
+    <string name="settings_save_failed">保存失败：设置没能写入设备，请重试</string>
+    <string name="settings_detect_failed">没找到可用的 abox，可手动填路径或用 make push 装一个</string>
+    <string name="settings_su_unavailable">su 不可用</string>
+
+    <!-- ==================== guide ==================== -->
+    <string name="guide_title">轻松使用指南</string>
+    <string name="guide_tab_steps">五步上手</string>
+    <string name="guide_tab_ref">命令速查</string>
+    <string name="guide_intro_steps">在已 Root 的 Android 上跑起一个标准 Linux 发行版容器。每步标注对应 App 入口与底层命令。</string>
+    <string name="guide_intro_ref_a">"与 "</string>
+    <string name="guide_intro_ref_b">" 一致的命令分组。"</string>
+    <string name="guide_step1_title">获取 rootfs</string>
+    <string name="guide_step1_desc">两种来源任选其一：「云仓库」直接下载 arm64 rootfs 压缩包（.tar.xz，存到 /sdcard/Download/Abox/rootfs/）；或用本地已有的 tar/tar.gz/tar.xz/tar.zst 压缩包、已经解包好的 rootfs 目录。</string>
+    <string name="guide_step1_entry">容器 → 云仓库 / 本地文件</string>
+    <string name="guide_step1_note">rootfs 命令纯 Go 解包，不需要 root、不依赖 loop 与 e2fsprogs。</string>
+    <string name="guide_step2_title">安装并启动</string>
+    <string name="guide_step2_desc">「新建容器」填别名、来源选压缩包：启动前自动完整解压到 /data/local/Abox/Rootfs/&lt;别名&gt;/，然后按目录模式启动。首次执行会请求 Root 授权（unshare 需特权）。</string>
+    <string name="guide_step2_entry">容器 → 新建（+）→ 安装并启动</string>
+    <string name="guide_step2_note">来源直接选已解包的目录时跳过解压，按原有方式启动。</string>
+    <string name="guide_step3_title">保存为方案</string>
+    <string name="guide_step3_desc">新建时勾选「保存为方案」：方案里记录的是解压后的目录路径，之后一键启动不会重复解压，秒开。</string>
+    <string name="guide_step3_entry">容器 → 已保存方案 → 启动</string>
+    <string name="guide_step4_title">管理容器</string>
+    <string name="guide_step4_desc">「容器」页看运行状态与详情，支持停止 / 强制停止；崩溃或断电留下的挂载由 abox stop 回收。</string>
+    <string name="guide_step4_entry">容器 → 实例卡片 / 详情</string>
+    <string name="guide_step5_title">进入容器</string>
+    <string name="guide_step5_desc">终端功能已拆到独立应用 Abox-Terminal（单独安装）：打开它选择运行中的容器即可进入交互式 shell；也可在 adb shell 里直接用 abox 命令。</string>
+    <string name="guide_step5_entry">Abox-Terminal → 选容器 → 连接</string>
+    <string name="guide_step5_cmd_note">主会话(0)；abox -n alpine shell 1 另开会话</string>
+    <!-- 1=cmd -->
+    <string name="guide_step5_note">一次性命令用 exec：%1$s（-j 输出 JSON，给 App 用）。</string>
+    <string name="guide_tip_net_label">网络模式</string>
+    <string name="guide_tip_net_omit">"：省略 "</string>
+    <string name="guide_tip_net_only_lo">" 只有 lo（出不去）；裸写 "</string>
+    <string name="guide_tip_net_shares">" 共享 Android 网络栈（能看到宿主网卡，容器缺 nameserver 时 abox 会补）。网络隔离（veth+NAT）已移除。"</string>
+    <string name="guide_label_source">来源</string>
+    <string name="guide_tip_src_only">"：只有 "</string>
+    <string name="guide_tip_src_one">" 一种，直接 chroot，不占 loop、不需要 e2fsprogs；还没有目录就先 "</string>
+    <string name="guide_tip_src_then">" 解压一个。ext4 磁盘模式已整体移除。"</string>
+    <string name="guide_arg_alias">别名</string>
+    <string name="guide_arg_archive_or_dir">压缩包或目录</string>
+    <string name="guide_arg_extract_path">解压路径</string>
+    <string name="guide_arg_rootfs_dir">rootfs 目录</string>
+    <string name="guide_arg_bind">宿主[:容器]</string>
+    <string name="guide_arg_command">命令</string>
+    <string name="guide_arg_session">会话号</string>
+    <string name="guide_arg_archive">压缩包</string>
+    <string name="guide_arg_dir">目录</string>
+    <string name="guide_grp_rootfs">rootfs 制作（无需 root）</string>
+    <string name="guide_grp_lifecycle">实例生命周期（需 root）</string>
+    <string name="guide_grp_enter">进入实例</string>
+    <string name="guide_grp_other">其它</string>
+    <string name="guide_cmd_rootfs_desc">把发行版解压成目录模式来源</string>
+    <string name="guide_cmd_start_desc">启动实例并常驻</string>
+    <string name="guide_cmd_ps_desc">列出实例与状态</string>
+    <string name="guide_cmd_status_desc">实例详情与会话列表</string>
+    <string name="guide_cmd_stop_desc">停止并回收挂载</string>
+    <string name="guide_cmd_enter_desc">接回主会话(0)</string>
+    <string name="guide_cmd_shell_desc">建立/接回交互会话</string>
+    <string name="guide_cmd_exec_desc">执行命令并拿输出</string>
+    <string name="guide_cmd_check_desc">能否跑、以什么方式跑</string>
+    <string name="guide_cmd_doctor_desc">逐项环境自检</string>
+    <string name="guide_cmd_version_desc">打印版本</string>
+
+    <!-- ==================== welcome ==================== -->
+    <!-- —— WelcomeView：步骤编排与导航 —— -->
+    <string name="welcome_step_consent">协议</string>
+    <string name="welcome_step_env">环境</string>
+    <string name="welcome_step_install">安装</string>
+    <string name="welcome_step_steps">上手</string>
+    <string name="welcome_title">欢迎使用 Abox</string>
+    <string name="welcome_subtitle">在已 Root 的 Android 上运行标准 Linux 发行版</string>
+    <!-- 关于页的一句定位；欢迎页仍用 welcome_subtitle，两处不共用一个键 -->
+    <string name="about_subtitle">在已 Root 的 Android 上运行标准 Linux 发行版（类 Chroot 方案）</string>
+    <string name="welcome_stepper_aria">欢迎步骤</string>
+    <string name="welcome_prev">上一步</string>
+    <string name="welcome_next">下一步</string>
+    <string name="welcome_start">开始使用</string>
+    <string name="welcome_save_agreement_failed">协议同意状态没能保存，下次启动会再问一次</string>
+    <string name="welcome_entered_save_failed">已进入，但设置保存失败：</string>
+
+    <!-- —— WelcomeConsent：GPL-3.0 同意页 —— -->
+    <string name="welcome_license_load_failed">协议文本读取失败：</string>
+    <string name="welcome_consent_headline">开始之前</string>
+    <string name="welcome_consent_intro">Abox 会以 Root 身份在设备上执行命令来管理容器，请先看完这几条。</string>
+    <string name="welcome_consent_license_title">许可与担保</string>
+    <string name="welcome_consent_license_p1">本应用是自由软件，你可以按 GNU GPL v3 再分发或修改它。程序按「现状」提供，</string>
+    <string name="welcome_consent_license_bold">不含任何担保</string>
+    <string name="welcome_consent_license_p2">；因使用本软件造成的损失由使用者自行承担。</string>
+    <!-- 1=status -->
+    <string name="welcome_consent_view_license">查看完整条款（%1$s）</string>
+    <string name="welcome_consent_license_loaded">已加载</string>
+    <string name="welcome_consent_license_bundled">随应用分发</string>
+    <string name="welcome_consent_actions_title">本应用会做什么</string>
+    <string name="welcome_consent_point1_a">"以 "</string>
+    <string name="welcome_consent_point1_b">"（Root）在设备上执行 "</string>
+    <string name="welcome_consent_point1_c">" 子命令：启停容器、解压 rootfs、进入终端。"</string>
+    <string name="welcome_consent_point2_a">"读写状态目录 "</string>
+    <string name="welcome_consent_point2_b">"（实例登记与 rootfs 目录）。"</string>
+    <string name="welcome_consent_point3">不改动系统其它部分，不装内核模块，不常驻后台上传任何数据。</string>
+    <string name="welcome_consent_network_title">网络</string>
+    <string name="welcome_consent_network_body">默认不联网。只有你主动点「云仓库 → 下载 rootfs」或「版本更新 → 检查 / 下载」时，才会向 images.linuxcontainers.org 与 GitHub Releases 发起请求。</string>
+    <string name="welcome_consent_agree_check">我已阅读并同意上述条款与说明</string>
+    <string name="welcome_consent_agree_btn">同意并继续</string>
+    <string name="welcome_consent_disagree_btn">不同意</string>
+    <string name="welcome_consent_refused">不同意则不会探测设备、不会执行任何 abox / su 调用。你可以直接用系统的返回手势退出本应用。</string>
+    <string name="welcome_consent_reading">正在读取…</string>
+    <string name="welcome_consent_close">关闭</string>
+
+    <!-- —— WelcomeEnv：环境探测 —— -->
+    <string name="welcome_env_fetch_failed">获取环境信息失败</string>
+    <string name="welcome_env_title">环境状态</string>
+    <string name="welcome_env_probing">正在探测…</string>
+    <string name="welcome_env_abox_binary">abox 二进制</string>
+    <string name="welcome_env_not_found">未找到</string>
+    <string name="welcome_env_version">版本</string>
+    <string name="welcome_env_runnable">可运行</string>
+    <string name="welcome_env_runnable_yes">可以</string>
+    <string name="welcome_env_runnable_limited">受限</string>
+    <string name="welcome_env_runnable_unknown">未知</string>
+    <string name="welcome_env_deep_title">深入检查</string>
+    <string name="welcome_env_deep_body_a">"跑一次 "</string>
+    <string name="welcome_env_deep_body_b">：命名空间、状态目录、网络能力。</string>
+    <string name="welcome_env_run_check">运行环境检查</string>
+    <string name="welcome_env_conclusion">结论</string>
+    <string name="welcome_env_check_ok">可运行</string>
+    <string name="welcome_env_check_ng">不可运行</string>
+    <string name="welcome_env_sources">来源</string>
+    <string name="welcome_env_network">网络</string>
+    <string name="welcome_env_suggestion">建议</string>
+
+    <!-- —— WelcomeInstall —— -->
+    <string name="welcome_install_continue">已经装好了 / 稍后再装，继续</string>
+
+    <!-- —— WelcomeSteps：三步上手 —— -->
+    <string name="welcome_steps_title">三步上手</string>
+    <string name="welcome_steps_item1_title">安装 abox</string>
+    <string name="welcome_steps_item1_body_a">用「Abox 安装」卡片一键完成：它会把 abox 装到 </string>
+    <string name="welcome_steps_item1_body_b">，装完立即生效、不需要重启。</string>
+    <string name="welcome_steps_item2_title">准备发行版</string>
+    <string name="welcome_steps_item2_cmd">abox rootfs &lt;压缩包&gt; &lt;目录&gt;</string>
+    <string name="welcome_steps_item2_body_a">"用 "</string>
+    <string name="welcome_steps_item2_body_b">" 解压出 rootfs 目录，或从云仓库下载。"</string>
+    <string name="welcome_steps_item3_title">启动并使用</string>
+    <string name="welcome_steps_item3_body">在「容器」页新建实例，进入 shell 请使用随装的应用 Abox-Terminal。首次执行会弹出 Root 授权。</string>
+    <string name="welcome_steps_guide_btn">轻松使用指南（五步 + 命令速查）</string>
+    <string name="welcome_steps_note">这些步骤之后都能重做：设置页 → 「安装」标签里有安装卡片与版本更新，「环境」标签里能改 abox 路径与 su。</string>
+
+</resources>

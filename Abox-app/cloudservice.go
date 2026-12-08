@@ -29,8 +29,8 @@ type CloudProgress struct {
 
 // CloudService 浏览 images.linuxcontainers.org 并下载 arm64 rootfs 到设备。
 type CloudService struct {
-	r   *runner
-	app *application.App
+	r    *runner
+	app  *application.App
 	http *http.Client
 }
 
@@ -81,7 +81,7 @@ func (c *CloudService) listDirs(url string) ([]string, error) {
 func (c *CloudService) Distros() Result {
 	dirs, err := c.listDirs(cloudBase)
 	if err != nil {
-		return errResult("获取发行版列表失败：" + err.Error())
+		return errResult(c.r.T("cloud.distro_list_failed", err))
 	}
 	sort.Strings(dirs)
 	return okResult(dirs)
@@ -90,11 +90,11 @@ func (c *CloudService) Distros() Result {
 // Series 某发行版的版本列表。
 func (c *CloudService) Series(distro string) Result {
 	if distro == "" {
-		return errResult("缺少发行版")
+		return errResult(c.r.T("cloud.missing_distro"))
 	}
 	dirs, err := c.listDirs(cloudBase + distro + "/")
 	if err != nil {
-		return errResult("获取 " + distro + " 版本失败：" + err.Error())
+		return errResult(c.r.T("cloud.series_list_failed", distro, err))
 	}
 	sort.Strings(dirs)
 	return okResult(dirs)
@@ -102,17 +102,17 @@ func (c *CloudService) Series(distro string) Result {
 
 // CloudImage 解析出的可下载镜像。
 type CloudImage struct {
-	URL    string `json:"url"`
-	Build  string `json:"build"`
-	Arch   string `json:"arch"`
+	URL     string `json:"url"`
+	Build   string `json:"build"`
+	Arch    string `json:"arch"`
 	Variant string `json:"variant"`
-	Size   int64  `json:"size"`
+	Size    int64  `json:"size"`
 }
 
 // Latest 解析某发行版/版本的最新 arm64 rootfs.tar.xz（先 arm64，退回 armhf）。
 func (c *CloudService) Latest(distro, series string) Result {
 	if distro == "" || series == "" {
-		return errResult("缺少发行版或版本")
+		return errResult(c.r.T("cloud.missing_distro_series"))
 	}
 	var arch string
 	var variants []string
@@ -125,7 +125,7 @@ func (c *CloudService) Latest(distro, series string) Result {
 		}
 	}
 	if arch == "" {
-		return errResult("该发行版没有 arm 架构镜像")
+		return errResult(c.r.T("cloud.no_arm_image"))
 	}
 	// 优先 default 变体
 	variant := "default"
@@ -135,7 +135,7 @@ func (c *CloudService) Latest(distro, series string) Result {
 	}
 	builds, err := c.listDirs(fmt.Sprintf("%s%s/%s/%s/%s/", cloudBase, distro, series, arch, variant))
 	if err != nil || len(builds) == 0 {
-		return errResult("没有可用构建")
+		return errResult(c.r.T("cloud.no_builds"))
 	}
 	sort.Strings(builds)
 	build := builds[len(builds)-1]
@@ -190,8 +190,8 @@ func (c *CloudService) Download(distro, series, name string) Result {
 		}
 	}
 	if dlURL == "" {
-		c.emitProgress(name, "error", 0, 0, "", dest, "无法解析下载链接")
-		return errResult("无法解析下载链接")
+		c.emitProgress(name, "error", 0, 0, "", dest, c.r.T("cloud.parse_dl_url_failed"))
+		return errResult(c.r.T("cloud.parse_dl_url_failed"))
 	}
 
 	req, err := http.NewRequest(http.MethodGet, dlURL, nil)
@@ -204,7 +204,7 @@ func (c *CloudService) Download(distro, series, name string) Result {
 	resp, err := c.client().Do(req)
 	if err != nil {
 		c.emitProgress(name, "error", 0, totalBytes, dlURL, dest, err.Error())
-		return errResult("下载失败：" + err.Error())
+		return errResult(c.r.T("common.download_failed", err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
@@ -219,18 +219,18 @@ func (c *CloudService) Download(distro, series, name string) Result {
 	st := c.r.settings.load()
 	// 先建目录（root 写 /data/media/0/Download/Abox/rootfs）
 	if _, _, mcode, merr := c.r.runShell("mkdir -p "+shellQuote(dlDir), 15*time.Second); merr != nil || mcode != 0 {
-		c.emitProgress(name, "error", 0, totalBytes, dlURL, dest, "创建目录失败")
-		return errResult("创建 " + dlDir + " 失败" + c.r.suErrHint(st))
+		c.emitProgress(name, "error", 0, totalBytes, dlURL, dest, c.r.T("cloud.mkdir_failed"))
+		return errResult(c.r.T("common.mkdir_failed", dlDir, c.r.suErrHint(st)))
 	}
 	cmdName, cmdArgs := c.r.shellCommand(st, "cat > "+shellQuote(dest))
 	cmd := exec.Command(cmdName, cmdArgs...)
 	cmd.Env = c.r.env(st)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		return errResult("stdin 失败：" + err.Error())
+		return errResult(c.r.T("common.stdin_failed", err))
 	}
 	if err := cmd.Start(); err != nil {
-		return errResult("启动 su 失败：" + err.Error()+c.r.suErrHint(st))
+		return errResult(c.r.T("common.su_start_failed", err, c.r.suErrHint(st)))
 	}
 
 	go func() {
@@ -242,7 +242,7 @@ func (c *CloudService) Download(distro, series, name string) Result {
 			n, rerr := resp.Body.Read(buf)
 			if n > 0 {
 				if _, werr := stdin.Write(buf[:n]); werr != nil {
-					c.emitProgress(name, "error", done, totalBytes, dlURL, dest, "写入失败: "+werr.Error())
+					c.emitProgress(name, "error", done, totalBytes, dlURL, dest, c.r.T("common.write_failed", werr))
 					return
 				}
 				done += int64(n)
@@ -263,11 +263,11 @@ func (c *CloudService) Download(distro, series, name string) Result {
 	}()
 
 	if err := cmd.Wait(); err != nil {
-		c.emitProgress(name, "error", 0, totalBytes, dlURL, dest, "su 写入进程结束异常: "+err.Error())
-		return errResult("写入失败: " + err.Error())
+		c.emitProgress(name, "error", 0, totalBytes, dlURL, dest, c.r.T("cloud.su_write_abnormal", err))
+		return errResult(c.r.T("common.write_failed", err))
 	}
 	c.emitProgress(name, "done", totalBytes, totalBytes, dlURL, dest, "")
-	return Result{OK: true, Message: "已下载 " + dest, Data: map[string]any{"path": dest, "size": totalBytes}}
+	return Result{OK: true, Message: c.r.T("common.downloaded", dest), Data: map[string]any{"path": dest, "size": totalBytes}}
 }
 
 func (c *CloudService) emitProgress(name, phase string, done, total int64, url, path, errStr string) {

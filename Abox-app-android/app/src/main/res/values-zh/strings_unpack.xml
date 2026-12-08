@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 新建容器时 rootfs 解包的进度文案（与 values/strings_unpack.xml 对应）。
+     旧 Wails 版只有一句 containers_unpacking，没有进度区，所以这些键是原生版新增的。 -->
+<resources>
+    <string name="containers_unpack_output">解压输出</string>
+    <string name="containers_unpack_hint">解包可能要几十分钟。abox 只在认出归档和解完时各打一行，中间安静不代表卡住。</string>
+    <string name="containers_unpack_waiting">还没有输出…首次会弹 Root 授权，请允许。</string>
+    <!-- 1=行数 -->
+    <string name="containers_unpack_lines">已输出 %1$d 行</string>
+    <string name="containers_profile_saved">方案已创建</string>
+    <!-- 1=详情 -->
+    <string name="containers_profile_save_failed">保存方案失败：%1$s</string>
+</resources>

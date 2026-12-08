@@ -16,7 +16,6 @@ func TestMisuseHint(t *testing.T) {
 		{word: "shell", alias: "ubuntu", want: "abox -n ubuntu shell 1"},
 		{word: "shel", alias: "ubuntu", want: "shell"},
 		{word: "exec", alias: "x", want: "exec=uname -a"},
-		{word: "umount", alias: "x", want: "abox umount -n x"},
 		{word: "status", alias: "x", want: "abox status -n x"},
 		{word: "/data/alpine.ext4", none: true},
 		{word: "alpine-rootfs", none: true},

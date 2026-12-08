@@ -53,8 +53,6 @@ func TestCompatNetFlag(t *testing.T) {
 		// -net 后面跟的是 shell 名时不该被吞掉
 		{[]string{"start", "a.ext4", "-n", "x", "-net", "bash"},
 			[]string{"start", "a.ext4", "-n", "x", "--net", "bash"}},
-		{[]string{"img", "create", "a", "1G", "-out", "/tmp"},
-			[]string{"img", "create", "a", "1G", "--out", "/tmp"}},
 		// -- 之后原样透传，别把命令里的 -la 改了
 		{[]string{"exec", "-n", "x", "--", "ls", "-la"},
 			[]string{"exec", "-n", "x", "--", "ls", "-la"}},
@@ -76,7 +74,6 @@ func TestRoutesToCommands(t *testing.T) {
 		{[]string{"-n", "ub", "enter"}, []string{"abox", "enter"}},
 		{[]string{"-n", "ub", "shell", "2"}, []string{"abox", "shell"}},
 		{[]string{"-n", "ub", "exec=uname", "-a"}, []string{"abox", "exec"}},
-		{[]string{"img", "rootfs", "a.tar.gz", "a.ext4", "-o", "."}, []string{"abox", "img", "rootfs"}},
 		{[]string{"start", "a.ext4", "-n", "x", "-net", "mode=nwic"}, []string{"abox", "start"}},
 		{[]string{"ps"}, []string{"abox", "ps"}},
 		{[]string{"stop", "-n", "x"}, []string{"abox", "stop"}},
@@ -273,7 +270,7 @@ func TestHelpCoversPrdForms(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := buf.String()
-	for _, want := range []string{"abox -n ubuntu enter", "exec=uname", "实例生命周期", "磁盘与 rootfs",
+	for _, want := range []string{"abox -n ubuntu enter", "exec=uname", "实例生命周期", "rootfs 制作",
 		"进入已启动的实例"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("帮助里缺少 %q\n%s", want, out)
@@ -293,21 +290,5 @@ func TestHelpGroupsEveryCommand(t *testing.T) {
 	}
 	if strings.Contains(buf.String(), "Additional Commands") {
 		t.Errorf("有命令没分组，落进了 Additional Commands:\n%s", buf.String())
-	}
-}
-
-func TestImgHelpListsSubcommands(t *testing.T) {
-	root := newRoot()
-	buf := &strings.Builder{}
-	root.SetOut(buf)
-	root.SetErr(buf)
-	root.SetArgs([]string{"img", "--help"})
-	if err := root.Execute(); err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"create", "mkfs", "rootfs", "resize", "info"} {
-		if !strings.Contains(buf.String(), want) {
-			t.Errorf("img 帮助缺少 %s", want)
-		}
 	}
 }

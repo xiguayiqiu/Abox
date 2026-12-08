@@ -1,21 +1,49 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import MIcon from "./MIcon.vue";
+import InlineError from "./InlineError.vue";
 import InstallCard from "./InstallCard.vue";
 import PathPicker from "./PathPicker.vue";
 import UpdateCard from "./UpdateCard.vue";
 import { SettingsService } from "../../bindings/aboxapp";
-import { saveSettings, state, toast } from "../store";
+import { saveSettings, state } from "../store";
+import { t } from "../i18n";
 
-const form = ref<Record<string, any>>({});
+type Group = "install" | "env" | "look" | "container";
+
+// M3 标签页：四个分组，点标签进入对应设置，改动统一在最后保存。
+// 必须是 computed：切语言时 label 要跟着重渲染。
+const groups = computed<{ key: Group; label: string; icon: string }[]>(() => [
+  { key: "install", label: t("settings.group_install"), icon: "box" },
+  { key: "env", label: t("settings.group_env"), icon: "settings" },
+  { key: "look", label: t("settings.group_look"), icon: "dark" },
+  { key: "container", label: t("settings.group_container"), icon: "disk" },
+]);
+const group = ref<Group>("install");
+
+// 草稿放在模块作用域：设置页是 v-if 挂载的，切到别的标签会卸载。
+// 用户改了还没保存的东西不该因为切页消失，所以切走时留着、回来接着改。
+let draft: Record<string, any> | null = null;
+
+const form = ref<Record<string, any>>({ ...state.settings });
 const saving = ref(false);
 const detecting = ref(false);
+// App 内不显示浮动气泡：本页的结果一律落在这条就地消息里。
+const msg = ref<{ kind: "info" | "error"; text: string } | null>(null);
+
+const dirty = computed(() => JSON.stringify(form.value) !== JSON.stringify(state.settings));
+
+watch(form, (v) => { draft = { ...v }; }, { deep: true });
+
+onMounted(() => {
+  form.value = draft ? { ...draft } : { ...state.settings };
+});
 
 const pathPicker = ref<any>(null);
 let pickHandler: ((p: string, isDir: boolean) => void) | null = null;
 function browseTo(
   handler: (p: string, isDir: boolean) => void,
-  opts: { filter: "ext4" | "rootfs" | "dir" | "any" | "image"; start?: string; title?: string },
+  opts: { filter: "rootfs" | "dir" | "any"; start?: string; title?: string },
 ) {
   pickHandler = handler;
   pathPicker.value?.open(opts);
@@ -25,18 +53,25 @@ function onPathPicked(p: string, isDir: boolean) {
   pickHandler = null;
 }
 
-onMounted(() => {
-  form.value = { ...state.settings };
-});
-
 async function save() {
   saving.value = true;
   try {
-    await saveSettings(form.value);
-    toast("设置已保存");
+    const ok = await saveSettings(form.value);
+    if (ok) {
+      draft = null;
+      msg.value = null;
+    } else {
+      msg.value = { kind: "error", text: t("settings.save_failed") };
+    }
   } finally {
     saving.value = false;
   }
+}
+
+function discard() {
+  draft = null;
+  form.value = { ...state.settings };
+  msg.value = null;
 }
 
 async function detect() {
@@ -44,10 +79,11 @@ async function detect() {
   try {
     const res = await SettingsService.DetectBinary();
     if (res.ok) {
+      // 路径直接填进输入框，那就是反馈，不再额外提示
       form.value.aboxPath = res.data;
-      toast(`找到 ${res.data}`);
+      msg.value = null;
     } else {
-      toast(res.error || "未找到", "error");
+      msg.value = { kind: "error", text: res.error || t("settings.detect_failed") };
     }
   } finally {
     detecting.value = false;
@@ -56,171 +92,161 @@ async function detect() {
 
 async function checkSu() {
   const res = await SettingsService.CheckSu();
-  toast(res.ok ? String(res.data) : res.error || "su 不可用", res.ok ? "info" : "error");
+  msg.value = res.ok
+    ? { kind: "info", text: String(res.data) }
+    : { kind: "error", text: res.error || t("settings.su_unavailable") };
 }
 
-function setTheme(t: string) {
-  form.value.theme = t;
+// 欢迎页开关是「立即生效」的动作而不是待保存的表单项，所以直接写回 store。
+function reopenWelcome() {
+  form.value.welcomeDone = false;
+  draft = null;
+  saveSettings({ ...state.settings, ...form.value, welcomeDone: false });
 }
 </script>
 
 <template>
   <div class="settings">
-    <div class="section-title">Abox 安装</div>
-    <InstallCard />
+    <div class="m3-tabs" role="tablist">
+      <button v-for="g in groups" :key="g.key" class="m3-tab" role="tab"
+              :class="{ on: group === g.key }" :aria-selected="group === g.key"
+              @click="group = g.key">
+        <MIcon :name="g.icon" :size="22" />
+        <span>{{ g.label }}</span>
+      </button>
+    </div>
 
-    <div class="section-title">Abox 二进制</div>
-    <div class="card card-filled set-card">
-      <div class="set-head">执行方式</div>
-      <div class="set-row switch-row">
-        <div>
-          <div class="set-title">通过 su 提权执行</div>
-          <div class="set-sub">mount/unshare 需要 root，关闭后仅调试可用</div>
+    <!-- 就地消息：App 内不显示浮动气泡，失败与探测结果落在标签条下方 -->
+    <InlineError
+      v-if="msg"
+      :text="msg.text"
+      :kind="msg.kind"
+      @dismiss="msg = null"
+    />
+
+    <!-- 安装：二进制落点 + 版本更新 + 关于 -->
+    <template v-if="group === 'install'">
+      <div class="section-title">{{ t("settings.sec_install") }}</div>
+      <InstallCard />
+
+      <div class="section-title">{{ t("settings.sec_update") }}</div>
+      <UpdateCard />
+
+      <div class="section-title">{{ t("settings.sec_about") }}</div>
+      <div class="card card-outlined set-card">
+        <div class="set-row"><div class="kv" style="padding:0"><span class="k">{{ t("settings.about_app") }}</span><span class="v">Abox · Wails v3</span></div></div>
+        <div class="set-row"><div class="kv" style="padding:0"><span class="k">{{ t("settings.about_purpose") }}</span><span class="v">{{ t("settings.about_purpose_value") }}</span></div></div>
+        <div class="set-row">
+          <button class="btn btn-text" @click="reopenWelcome">
+            <MIcon name="info" :size="16" /> {{ t("settings.reopen_welcome") }}
+          </button>
         </div>
-        <div class="m3-switch" :class="{ on: form.useSu }" role="switch" @click="form.useSu = !form.useSu" />
       </div>
-      <div class="set-row">
-        <label class="field" style="margin-bottom: 0">
-          <span class="field-label">abox 路径（留空 = 自动探测）</span>
-          <div class="row">
-            <input type="text" v-model="form.aboxPath" placeholder="/system/bin/abox" style="flex: 1" />
-            <button class="icon-btn" @click="browseTo((p) => { form.aboxPath = p; }, { filter: 'any', start: form.aboxPath || '/system/bin', title: '选择 abox 二进制' })" title="浏览"><MIcon name="folder" /></button>
-            <button class="icon-btn" :disabled="detecting" @click="detect" title="自动探测">
-              <span v-if="detecting" class="spinner" /><MIcon v-else name="search" />
-            </button>
+    </template>
+
+    <!-- 环境：怎么找到 abox、以什么身份执行 -->
+    <template v-else-if="group === 'env'">
+      <div class="section-title">{{ t("settings.sec_env") }}</div>
+      <div class="card card-filled set-card">
+        <div class="set-head">{{ t("settings.execution") }}</div>
+        <div class="set-row switch-row">
+          <div>
+            <div class="set-title">{{ t("settings.use_su_title") }}</div>
+            <div class="set-sub">{{ t("settings.use_su_sub") }}</div>
           </div>
-          <span class="help">推荐通过 Magisk 模块安装：make module-install</span>
-        </label>
+          <div class="m3-switch" :class="{ on: form.useSu }" role="switch" @click="form.useSu = !form.useSu" />
+        </div>
+        <div class="set-row">
+          <label class="field" style="margin-bottom: 0">
+            <span class="field-label">{{ t("settings.abox_path") }}</span>
+            <div class="row">
+              <input type="text" v-model="form.aboxPath" placeholder="/data/local/abox/bin/abox" style="flex: 1" />
+              <button class="icon-btn" @click="browseTo((p) => { form.aboxPath = p; }, { filter: 'any', start: form.aboxPath || '/data/local/abox/bin', title: t('settings.pick_abox') })" :title="t('settings.browse')"><MIcon name="folder" /></button>
+              <button class="icon-btn" :disabled="detecting" @click="detect" :title="t('settings.auto_detect')">
+                <span v-if="detecting" class="spinner" /><MIcon v-else name="search" />
+              </button>
+            </div>
+            <span class="help">{{ t("settings.abox_help") }}</span>
+          </label>
+        </div>
+        <div v-if="form.useSu" class="set-row">
+          <label class="field" style="margin-bottom: 0">
+            <span class="field-label">{{ t("settings.su_path") }}</span>
+            <div class="row">
+              <input type="text" v-model="form.suPath" :placeholder="t('settings.detect_placeholder')" style="flex: 1" />
+              <button class="icon-btn" @click="browseTo((p) => { form.suPath = p; }, { filter: 'any', start: form.suPath || '/system/bin', title: t('settings.pick_su') })" :title="t('settings.browse')"><MIcon name="folder" /></button>
+              <button class="btn btn-outlined btn-sm" @click="checkSu">{{ t("settings.test_su") }}</button>
+            </div>
+          </label>
+        </div>
+        <div class="set-row">
+          <label class="field" style="margin-bottom: 0">
+            <span class="field-label">{{ t("settings.abox_home") }}</span>
+            <div class="row">
+              <input type="text" v-model="form.aboxHome" placeholder="/data/adb/abox" style="flex: 1" />
+              <button class="icon-btn" @click="browseTo((p) => { form.aboxHome = p; }, { filter: 'dir', start: form.aboxHome || '/data/adb/abox', title: t('settings.pick_abox_home') })" :title="t('settings.browse')"><MIcon name="folder" /></button>
+            </div>
+          </label>
+        </div>
       </div>
-      <div v-if="form.useSu" class="set-row">
-        <label class="field" style="margin-bottom: 0">
-          <span class="field-label">su 路径（留空 = 自动探测 su、/system/bin/su、/data/adb/ap/bin/su 等）</span>
-          <div class="row">
-            <input type="text" v-model="form.suPath" placeholder="留空自动探测" style="flex: 1" />
-            <button class="icon-btn" @click="browseTo((p) => { form.suPath = p; }, { filter: 'any', start: form.suPath || '/system/bin', title: '选择 su' })" title="浏览"><MIcon name="folder" /></button>
-            <button class="btn btn-outlined btn-sm" @click="checkSu">测试授权</button>
+    </template>
+
+    <!-- 外观 -->
+    <template v-else-if="group === 'look'">
+      <div class="section-title">{{ t("settings.sec_theme") }}</div>
+      <div class="card card-filled set-card">
+        <div class="set-row">
+          <div class="segmented theme-seg">
+            <button :class="{ on: form.theme === 'system' }" @click="form.theme = 'system'">{{ t("settings.theme_system") }}</button>
+            <button :class="{ on: form.theme === 'light' }" @click="form.theme = 'light'">{{ t("settings.theme_light") }}</button>
+            <button :class="{ on: form.theme === 'dark' }" @click="form.theme = 'dark'">{{ t("settings.theme_dark") }}</button>
           </div>
-        </label>
+          <div class="set-sub" style="margin-top: 10px">{{ t("settings.theme_sub") }}</div>
+        </div>
       </div>
-      <div class="set-row">
-        <label class="field" style="margin-bottom: 0">
-          <span class="field-label">ABOX_HOME（状态目录，留空用默认）</span>
-          <div class="row">
-            <input type="text" v-model="form.aboxHome" placeholder="/data/adb/abox" style="flex: 1" />
-            <button class="icon-btn" @click="browseTo((p) => { form.aboxHome = p; }, { filter: 'dir', start: form.aboxHome || '/data/adb/abox', title: '选择 ABOX_HOME' })" title="浏览"><MIcon name="folder" /></button>
+
+      <div class="section-title">{{ t("settings.language") }}</div>
+      <div class="card card-filled set-card">
+        <div class="set-row">
+          <div class="segmented theme-seg">
+            <button :class="{ on: form.language === 'system' }" @click="form.language = 'system'">{{ t("settings.lang_system") }}</button>
+            <button :class="{ on: form.language === 'zh' }" @click="form.language = 'zh'">简体中文</button>
+            <button :class="{ on: form.language === 'en' }" @click="form.language = 'en'">English</button>
           </div>
-        </label>
+          <div class="set-sub" style="margin-top: 10px">{{ t("settings.language_sub") }}</div>
+        </div>
       </div>
+    </template>
+
+    <!-- 容器默认值 -->
+    <template v-else>
+      <div class="section-title">{{ t("settings.sec_container_defaults") }}</div>
+      <div class="card card-filled set-card">
+        <div class="set-row switch-row">
+          <div>
+            <div class="set-title">{{ t("settings.default_net_title") }}</div>
+            <div class="set-sub">{{ t("settings.default_net_sub") }}</div>
+          </div>
+          <div class="m3-switch" :class="{ on: form.defaultNet }" role="switch" @click="form.defaultNet = !form.defaultNet" />
+        </div>
+        <div class="set-row">
+          <label class="field" style="margin-bottom: 0">
+            <span class="field-label">{{ t("settings.default_dns") }}</span>
+            <input type="text" v-model="form.defaultDns" placeholder="223.5.5.5" />
+            <span class="help">{{ t("settings.default_dns_help") }}</span>
+          </label>
+        </div>
+      </div>
+    </template>
+
+    <!-- 未保存改动：吸附在底部导航之上，切标签也不会丢（草稿存模块作用域） -->
+    <div v-if="dirty" class="save-bar">
+      <span class="hint">{{ t("settings.unsaved_hint") }}</span>
+      <button class="btn btn-text btn-sm" :disabled="saving" @click="discard">{{ t("common.discard") }}</button>
+      <button class="btn btn-filled btn-sm" :disabled="saving" @click="save">
+        <span v-if="saving" class="spinner" /><MIcon v-else name="check" :size="16" /> {{ t("common.save") }}
+      </button>
     </div>
-
-    <div class="section-title">外观</div>
-    <div class="card card-filled set-card">
-      <div class="set-row">
-        <div class="set-title" style="margin-bottom: 10px">主题</div>
-        <div class="segmented theme-seg">
-          <button :class="{ on: form.theme === 'system' }" @click="setTheme('system')">跟随系统</button>
-          <button :class="{ on: form.theme === 'light' }" @click="setTheme('light')">浅色</button>
-          <button :class="{ on: form.theme === 'dark' }" @click="setTheme('dark')">深色</button>
-        </div>
-        <div class="set-sub" style="margin-top: 10px">Material 3 基线配色（Purple 40/80），明暗双方案。</div>
-      </div>
-    </div>
-
-    <div class="section-title">容器默认值</div>
-    <div class="card card-filled set-card">
-      <div class="set-row switch-row">
-        <div>
-          <div class="set-title">默认共享网络 (--net)</div>
-          <div class="set-sub">新建容器时默认勾选</div>
-        </div>
-        <div class="m3-switch" :class="{ on: form.defaultNet }" role="switch" @click="form.defaultNet = !form.defaultNet" />
-      </div>
-      <div class="set-row">
-        <label class="field" style="margin-bottom: 0">
-          <span class="field-label">默认 DNS（可选）</span>
-          <input type="text" v-model="form.defaultDns" placeholder="223.5.5.5" />
-        </label>
-      </div>
-    </div>
-
-    <div class="section-title">终端</div>
-    <div class="card card-filled set-card">
-      <div class="set-row switch-row">
-        <div>
-          <div class="set-title">使用 PTY</div>
-          <div class="set-sub">通过 script(1) 分配伪终端，支持全屏程序；关闭则退化为管道</div>
-        </div>
-        <div class="m3-switch" :class="{ on: form.terminalPty }" role="switch" @click="form.terminalPty = !form.terminalPty" />
-      </div>
-
-      <div class="set-head">外观</div>
-      <div class="set-row">
-        <div class="set-title" style="margin-bottom: 10px">配色主题</div>
-        <div class="segmented theme-seg">
-          <button :class="{ on: form.termTheme === 'auto' }" @click="form.termTheme = 'auto'">跟随</button>
-          <button :class="{ on: form.termTheme === 'dark' }" @click="form.termTheme = 'dark'">深色</button>
-          <button :class="{ on: form.termTheme === 'light' }" @click="form.termTheme = 'light'">浅色</button>
-        </div>
-      </div>
-      <div class="set-row">
-        <label class="field" style="margin-bottom: 0">
-          <span class="field-label">字号（px）· {{ form.termFontSize }}</span>
-          <input type="range" min="10" max="24" step="1" v-model.number="form.termFontSize" class="range" />
-        </label>
-      </div>
-      <div class="set-row">
-        <label class="field" style="margin-bottom: 0">
-          <span class="field-label">字体族</span>
-          <select v-model="form.termFontFamily">
-            <option value="monospace">monospace（系统默认）</option>
-            <option value="'Roboto Mono', monospace">Roboto Mono</option>
-            <option value="'JetBrains Mono', monospace">JetBrains Mono</option>
-            <option value="'Fira Code', monospace">Fira Code</option>
-            <option value="'Courier New', monospace">Courier New</option>
-          </select>
-        </label>
-      </div>
-
-      <div class="set-head">功能</div>
-      <div class="set-row switch-row">
-        <div>
-          <div class="set-title">光标闪烁</div>
-          <div class="set-sub">终端光标是否闪烁</div>
-        </div>
-        <div class="m3-switch" :class="{ on: form.termCursorBlink }" role="switch" @click="form.termCursorBlink = !form.termCursorBlink" />
-      </div>
-      <div class="set-row switch-row">
-        <div>
-          <div class="set-title">响铃提示</div>
-          <div class="set-sub">终端 BEL 字符触发提示</div>
-        </div>
-        <div class="m3-switch" :class="{ on: form.termBell }" role="switch" @click="form.termBell = !form.termBell" />
-      </div>
-      <div class="set-row">
-        <label class="field" style="margin-bottom: 0">
-          <span class="field-label">回滚行数 · {{ form.termScrollback }}</span>
-          <input type="range" min="100" max="8000" step="100" v-model.number="form.termScrollback" class="range" />
-        </label>
-      </div>
-    </div>
-
-    <div class="section-title">版本更新</div>
-    <UpdateCard />
-
-    <div class="section-title">关于</div>
-    <div class="card card-outlined set-card">
-      <div class="set-row"><div class="kv" style="padding:0"><span class="k">应用</span><span class="v">Abox · Wails v3</span></div></div>
-      <div class="set-row"><div class="kv" style="padding:0"><span class="k">用途</span><span class="v">ABox 容器伴侣应用</span></div></div>
-      <div class="set-row">
-        <button class="btn btn-text" @click="state.settings.welcomeDone = false; saveSettings({ welcomeDone: false })">
-          <MIcon name="info" :size="16" /> 重新查看欢迎页
-        </button>
-      </div>
-    </div>
-
-    <button class="btn btn-filled" style="width: 100%; margin-top: 16px" :disabled="saving" @click="save">
-      <span v-if="saving" class="spinner" /><MIcon v-else name="check" :size="18" /> 保存设置
-    </button>
 
     <PathPicker ref="pathPicker" @select="onPathPicked" />
   </div>
@@ -228,30 +254,12 @@ function setTheme(t: string) {
 
 <style scoped>
 .settings { padding-bottom: 8px; }
+/* 左右顶到内容区的 padding 上，让标签条通栏；
+   顶部内边距由 .m3-content.content-settings 归零，所以不需要负 margin 去够 */
+.m3-tabs {
+  margin: 0 -16px;
+  border-radius: 0;
+}
 .theme-seg { width: 100%; }
 .theme-seg button { flex: 1; justify-content: center; }
-.range {
-  width: 100%;
-  height: 40px;
-  -webkit-appearance: none;
-  appearance: none;
-  background: transparent;
-}
-.range::-webkit-slider-runnable-track {
-  height: 4px;
-  border-radius: 2px;
-  background: var(--m3-surface-container-highest);
-}
-.range::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 20px;
-  height: 20px;
-  margin-top: -8px;
-  border-radius: 50%;
-  background: var(--m3-primary);
-  border: none;
-}
-.range::-moz-range-track { height: 4px; border-radius: 2px; background: var(--m3-surface-container-highest); }
-.range::-moz-range-thumb { width: 20px; height: 20px; border-radius: 50%; background: var(--m3-primary); border: none; }
 </style>

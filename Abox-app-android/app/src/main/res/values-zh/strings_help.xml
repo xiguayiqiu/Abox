@@ -4,10 +4,11 @@
      键与 values/strings_help.xml 一一对应。 -->
 <resources>
     <string name="help_title">遇到问题？</string>
-    <string name="help_intro">下面按「症状 → 原因 → 怎么办」列这台设备上真遇到过的问题与已接受下来的限制。不确定设备状态时先跑一次体检。</string>
+    <string name="help_detail_title">详解</string>
+    <string name="help_intro">下面列这台设备上真遇到过的问题与已接受下来的限制。点一条看原因与怎么办；不确定设备状态时先跑一次体检。</string>
 
-    <string name="help_item1_q">其它终端里敲不到 abox</string>
-    <string name="help_item1_a">Termux 的 tsu、MT 终端这类会把 PATH 换成自己那一套，管理器追加进 root PATH 的那个 bin 目录（APatch 是 /data/adb/ap/bin，KernelSU 是 /data/adb/ksu/bin）就丢了；不 root 的进程更是被 SELinux 挡在二进制外面，写绝对路径也一样。改用 su（不要用 tsu），或在 tsu 里把那个目录补回 PATH，或直接写全路径。状态页「其它终端里用 abox」会列出这台机器上真正解析到的路径与各终端的放行结果。</string>
+    <string name="help_item1_q">为什么在其它终端 App 里没有 abox 命令？</string>
+    <string name="help_item1_a">abox 不是一个能安装的包，它就是一个静态二进制：唯一落点 /data/local/abox/bin/abox。PATH 里有没有它取决于 root 管理器——APatch 挂 /data/adb/ap/bin，KernelSU 挂 /data/adb/ksu/bin，Magisk-only 的设备这两个都不存在（本项目不再提供模块）。更关键的是非 root 的终端进程连执行它都不行：Enforcing 下 shell 与 untrusted_app 域写全路径也报 can\'t execute: Permission denied（真机 adb shell 实测）。按这三步走：① 在管理器里给那个终端 App 单独放行 root——授权是按包记的，Abox 有授权不等于 Termux 有，MT 管理器与 MT 终端还是两个独立包；② 进去用 su，别用会重设 PATH 的包装（Termux 的 tsu 就属于这类）；③ 还敲不到就把那个 bin 目录补进 PATH，或直接写全路径。最省事的是「设置 → 内置终端 → 打开终端」，它自己拼 PATH 而且每条命令都经 su。命令找到了但 abox ps 说没有实例，是状态目录随 uid 变：/data/adb 是 0700 root，得 su -c \'abox ps\'。状态页的「其它终端里用 abox」会把这台机器真正解析到的路径和各终端的放行结果列出来。</string>
 
     <string name="help_item2_q">App 突然没有 root，什么都报未找到</string>
     <string name="help_item2_a">三家管理器都是按包（内核侧按 uid）记授权的：卸载会把那条记录清掉，重装后 uid 变了，等于没授权。在管理器里重新允许 Abox——APatch 与 KernelSU 都在 Superuser 页，Magisk 在「超级用户」页——再回状态页点「重新检查」。</string>
@@ -39,4 +40,15 @@
     <string name="help_item11_q">实例起不来，报「等待容器就绪失败: EOF」之类就绪失败，怎么排查</string>
     <string name="help_item11_a">「EOF / 就绪失败」只说明一件事：容器侧的 holder 在报「就绪」之前就退出了，真正的原因只在 holder 日志里。按这个顺序查，一般三步内能定位：\n1）读日志：tail -30 /data/adb/abox/instances/&lt;别名&gt;/holder.log\n2）跑一次工具栏的「检测」（abox doctor）：命名空间、状态目录、DNS 上游三项是否都过\n3）对着日志里那句原因挑办法：\n　· systemd 系发行版（Debian/Ubuntu）的 /etc/resolv.conf 是 systemd-resolved 的死软链——容器里 /run 是新挂的 tmpfs 也没有 resolved 在跑，旧版 abox 补 DNS 时会因此退出。升级到当前二进制，或先把死链换成普通文件。\n　· 想确认是不是 DNS 这段：去掉 --net 再起一次，能起来就说明容器本身没问题。\n　· 上游不可达或被运营商 DNS 干扰：加 --dns 223.5.5.5，或设 ABOX_DNS。\n　· 同名实例残留：abox stop -n &lt;别名&gt; --force 后重起；断电后的残留用 stop all 一起收。\n　· 内核不允许一次申请全部命名空间：abox 会自动退让并在启动输出里写明哪一项没生效，那不是失败。\n4）仍然起不来，就把 holder.log 最后 30 行和 abox status -n &lt;别名&gt; -j 的输出留下来，这两段足够定位。</string>
 
+    <string name="help_item12_q">解压出来的容器（rootfs）到底放在哪儿？</string>
+    <string name="help_item12_a">两样东西容易被混在一起。rootfs 目录才是发行版本体：App 建方案时把归档解到 /data/local/Abox/Rootfs/&lt;别名&gt;（位置固定，一个别名一个目录；早期版本拼错过一次成 Roofs，删除与清理两处都还认）。命令行 abox rootfs &lt;压缩包&gt; &lt;目录&gt; 就解到你参数里指定的目录，没有默认位置。实例自己的状态（meta.json、holder.log）在另一个地方——状态目录，默认 /data/adb/abox/instances/&lt;别名&gt;/。abox start -r 收的是前者不是后者。想知道某个实例用的是哪个目录：abox ps -a 看来源列，abox status -n &lt;别名&gt; 看 rootfs 行。两条要记住：别把 rootfs 放 /data/local/tmp（Android 11+ 开机就清），改方案别名不会搬动目录。</string>
+    <string name="help_item14_q">如何管理容器里的程序（自启、日志、自动重启）？</string>
+    <string name="help_item14_a">分工是：ABox 负责「实例就绪后把程序起一次」和「停止时把它们收干净」，不负责「挂了就再拉起来」——后者交给容器内的 arun，App 创建容器时已经把它装好了（/usr/local/bin/arun + /etc/abox.init.d/00-arun），所以方案的自启命令留空也自带服务管理。自启的三种来源，优先级从高到低是 --no-init（什么都不跑）、--exec（写了就只用这些）、容器自带的 /etc/abox.init.d（按文件名顺序跑可执行文件）。完整规则、arun 的用法、日志位置、systemd/OpenRC 为什么不行，以及容器里绝对不能出现的命令，都在独立参考页里。</string>
+    <string name="help_item14_more">打开完整说明</string>
+    <string name="help_item14_why">为什么会有 arun？rootfs 里 99% 的发行版都不带初始化系统，而原厂 Android 内核不支持 PID 命名空间，systemd、OpenRC、s6 这些初始化系统都起不来。arun 按 runit 的思路实现，用法与 systemd 基本一致，是一个精简的服务管理器。</string>
+    <string name="help_item13_q">终端背景支持什么？</string>
+    <string name="help_item13_a">放进 /storage/emulated/0/Abox/Background/ 的文件会出现在「终端设置 → 外观 → 背景」里：png/jpg 是图片，mp4/mkv/webm/mov 是视频；两者互斥，透明度滑杆对两者都生效。读这个目录要有「所有文件访问」权限，没给时列表就是空的、也不报错。解码不了或文件损坏就当没有背景，能不能播取决于机型自带的解码器。</string>
+
+    <string name="help_item15_q">容器里没有声音（mpv 最后报 Audio: no audio）</string>
+    <string name="help_item15_a">abox 不提供音频通路：容器是类 chroot，只共享内核。直接写 /dev/snd 在真机上进不了 PREPARE（EINVAL），走 Android 自己的通路（OpenSL ES / AudioTrack）又要经 binder 找 audioserver，容器里没有。属于接受下来的限制。</string>
 </resources>

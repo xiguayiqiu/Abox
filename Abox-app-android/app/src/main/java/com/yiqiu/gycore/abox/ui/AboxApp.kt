@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -23,7 +24,12 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.AlertDialog
+import com.yiqiu.gycore.abox.core.AboxCompat
+import com.yiqiu.gycore.abox.core.Versions
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -89,6 +95,47 @@ fun AboxApp(vm: AboxViewModel, onWelcomePending: () -> Unit = {}) {
     }
 
     var tab by remember { mutableStateOf(Tab.STATUS) }
+
+    // 设备上的 abox 太旧：新命令在它上面根本不存在，静默失败比弹一次窗难查得多。
+    // 「暂不升级」只压住这一次运行——冷启动还会再问，因为版本没变，而功能缺失是一直在的。
+    val scope = rememberCoroutineScope()
+    val aboxOutdated by vm.aboxOutdated.collectAsState()
+    val aboxUpgrading by vm.aboxUpgrading.collectAsState()
+    var outdatedDeclined by remember { mutableStateOf(false) }
+    if (aboxOutdated && !outdatedDeclined) {
+        // 环境卡片存的是 `abox version` 那一整行（带构建时间戳），这里只留版本号
+        val shown = vm.env.value?.version?.takeIf { it.isNotBlank() }
+            ?.let { Versions.parse(it) } ?: stringResource(R.string.abox_old_unknown)
+        AlertDialog(
+            // 不给「点外面关掉」：这必须是一次明确的选择，不是可以被误触掉的提示
+            onDismissRequest = { },
+            title = { Text(stringResource(R.string.abox_old_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.abox_old_body, shown, AboxCompat.MIN_ABOX_VERSION,
+                    ),
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = !aboxUpgrading,
+                    onClick = { scope.launch { vm.upgradeAbox() } },
+                ) {
+                    Text(
+                        stringResource(
+                            if (aboxUpgrading) R.string.abox_old_upgrading else R.string.abox_old_upgrade,
+                        ),
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { outdatedDeclined = true }) {
+                    Text(stringResource(R.string.abox_old_later))
+                }
+            },
+        )
+    }
     val snackbarHostState = remember { SnackbarHostState() }
     val message by vm.message.collectAsState()
 
@@ -108,7 +155,7 @@ fun AboxApp(vm: AboxViewModel, onWelcomePending: () -> Unit = {}) {
             TopAppBar(
                 title = { Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleMedium) },
                 actions = {
-                    // 三个入口都是独立 Activity：检测页会发 su 调用，关于与帮助页不碰设备
+                    // 三个入口都是独立 Activity：检测页会发 su 调用，关于页只联网查更新，帮助页纯静态
                     IconButton(onClick = {
                         ctx.startActivity(Intent(ctx, DoctorActivity::class.java))
                     }) {

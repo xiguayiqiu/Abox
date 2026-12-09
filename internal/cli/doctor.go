@@ -232,11 +232,11 @@ func (r *doctorReport) addHome() {
 	}
 	if avail, total := fsSpace(home); total > 0 && avail < 1<<30 {
 		r.add("warn", "剩余空间", fmt.Sprintf("%s 只剩 %s", home, img.FormatSize(int64(avail))),
-			"发行版磁盘动辄几 GB，建议留 2G 以上")
+			"一个发行版解开动辄几 GB，建议留 2G 以上")
 	}
 }
 
-// dirHasData 判断旧状态目录里是否还留着 abox 的东西（实例注册表、磁盘、解包的工具）。
+// dirHasData 判断旧状态目录里是否还留着 abox 的东西：实例登记、当年的磁盘、解包的内置工具。
 func dirHasData(dir string) bool {
 	for _, sub := range []string{"instances", "e2fs", "bin"} {
 		if st, err := os.Stat(filepath.Join(dir, sub)); err == nil && st.IsDir() {
@@ -301,16 +301,13 @@ func (r *doctorReport) addInstances() {
 
 // leftoverMount 判断停止状态的实例还占着挂载。
 //
-// rootfs 目录模式下目录本身不是挂载点，得看它下面那棵树。
+// rootfs 目录本身不是挂载点，得看它下面那棵树。
 func leftoverMount(m *inst.Meta) bool {
 	root := m.Rootfs()
 	if root == "" {
 		return false
 	}
-	if m.FromDir() {
-		return mnt.MountedUnder(root)
-	}
-	return mnt.Mounted(root)
+	return mnt.MountedUnder(root)
 }
 
 // exists 只看路径在不在，用于区分“没有这个文件”和“文件内容不对”。
@@ -321,8 +318,7 @@ func exists(path string) bool {
 
 // addSource 自检一个 rootfs 目录来源（abox start -r）。
 //
-// 目录模式不碰 loop 与 ext4，所以要查的是另一件事：里面有没有发行版、
-// 所在文件系统能不能 chroot。
+// 要看两件事：里面有没有发行版、所在文件系统能不能承载 chroot。
 func (r *doctorReport) addSource(source string) {
 	abs, err := filepath.Abs(source)
 	if err != nil {

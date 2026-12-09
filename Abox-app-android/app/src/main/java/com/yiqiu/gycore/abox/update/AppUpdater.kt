@@ -9,7 +9,6 @@ import com.yiqiu.gycore.abox.core.Paths
 import com.yiqiu.gycore.abox.core.SettingsStore
 import com.yiqiu.gycore.abox.core.Tr
 import com.yiqiu.gycore.abox.core.Versions
-import com.yiqiu.gycore.abox.root.AboxBin
 import com.yiqiu.gycore.abox.root.RootShell
 import java.net.HttpURLConnection
 import java.net.URL
@@ -54,8 +53,11 @@ data class DownloadedFile(val path: String, val size: Long, val name: String, va
  *
  * 资产关键词：**Aboxapp-<版本号>.apk**（大小写不敏感）。同一 release 里的模块 zip、
  * abox 裸二进制、其它平台产物一律不当作本应用的新版——装上的是 APK，不是二进制。
- * 「当前版本」取的是设备上 abox 的 version（与 release tag 同一条版本线），
- * 「最新」取 release tag；口径与 Wails 版 updateservice.go 一致。
+ * 「当前版本」取 **APK 自己的 versionName**——检查的是「这个应用要不要升级」，
+ * 不是设备上那个二进制的版本；拿不到时留空，绝不拿空串当 0.0.0：那样任何 release
+ * 都会被判成「可更新」，用户点下去装到的却是旧版。
+ * 「最新」取**第一条带 Aboxapp-*.apk 的 release**：v0.2-beta / v0.1-beta 那种只发
+ * 二进制和模块 zip 的 release 不能当候选，否则界面说可更新、下载又说没有资产。
  * GitHub 直连不稳，API 与下载地址各按一份代理前缀依次回退（列表见 companion 注释）。
  *
  * 三个公开入口整段跑在 [Dispatchers.IO] 上：这里用的是 `HttpURLConnection`，
@@ -65,37 +67,42 @@ data class DownloadedFile(val path: String, val size: Long, val name: String, va
 class AppUpdater(
     private val context: Context,
     private val shell: RootShell,
-    private val bin: AboxBin,
     private val settings: SettingsStore,
     private val tr: Tr,
     private val logs: com.yiqiu.gycore.abox.core.LogBus,
 ) {
 
     suspend fun check(): Outcome<UpdateInfo> = withContext(Dispatchers.IO) {
-        var b = bin.detect()
-        if (b.isEmpty()) b = "abox"
-        var current = ""
-        val v = shell.run(Paths.quote(b) + " version", 15)
-        if (v.failure == null && v.exitCode == 0) {
-            current = Versions.parse(v.stdout.lineSequence().firstOrNull()?.trim() ?: "")
-        }
+        val current = appVersion()
         val (releases, source, err) = fetchReleases()
         // err 本身已经是完整句子（超时那条是），别再套一层「检查更新失败：」
         if (err != null) return@withContext Outcome.fail(err)
-        val latest = releases.firstOrNull()?.tag ?: ""
+        cacheReleases = releases
+        cacheAt = System.currentTimeMillis()
+        val newest = releases.firstOrNull { it.hasApk }
+            ?: return@withContext Outcome.fail(tr[R.string.update_no_apk_online])
+        val latest = newest.tag
         Outcome.ok(
             UpdateInfo(
                 current = current,
                 latest = latest,
-                hasUpdate = latest.isNotEmpty() && Versions.cmp(latest, current) > 0,
+                hasUpdate = Versions.newer(latest, current),
                 releases = releases,
                 source = source,
             )
         )
     }
 
+    /** APK 自己的版本名；读不到包信息就返回空串，让调用方按「不知道」处理而不是按 0 比。 */
+    private fun appVersion(): String {
+        val raw = runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull().orEmpty()
+        return Versions.parse(raw).ifEmpty { "" }
+    }
+
     suspend fun changelog(tag: String): Outcome<Changelog> = withContext(Dispatchers.IO) {
-        val (releases, _, err) = fetchReleases()
+        val (releases, _, err) = releasesCached()
         if (err != null) return@withContext Outcome.fail(tr[R.string.update_changelog_failed, err])
         val rel = releases.firstOrNull { it.tag == tag }
             ?: return@withContext Outcome.fail(tr[R.string.update_changelog_not_found, tag])
@@ -109,7 +116,7 @@ class AppUpdater(
      */
     suspend fun download(tag: String, assetName: String = ""): Outcome<DownloadedFile> =
         withContext(Dispatchers.IO) {
-            val (releases, _, err) = fetchReleases()
+            val (releases, _, err) = releasesCached()
             if (err != null) return@withContext Outcome.fail(tr[R.string.update_release_fetch_failed, err])
             val rel = releases.firstOrNull { it.tag == tag }
                 ?: return@withContext Outcome.fail(tr[R.string.update_tag_not_found, tag])
@@ -171,12 +178,41 @@ class AppUpdater(
 
     private var lastError = ""
 
+    /**
+     * 刚点过「检查更新」就别再为下载重跑一遍 API：fetchReleases 只有 15 秒总预算，
+     * 二次拉取既慢又可能因为某个源抖动而失败，把已经拿到的列表用掉。
+     * 缓存超过 [CACHE_MS] 就重新拉（用户可能挂着界面等新版）。
+     */
+    private var cacheAt = 0L
+    private var cacheReleases: List<Release> = emptyList()
+
+    private suspend fun releasesCached(): Triple<List<Release>, String, String?> {
+        val fresh = cacheReleases.isNotEmpty() && System.currentTimeMillis() - cacheAt < CACHE_MS
+        if (fresh) return Triple(cacheReleases, tr[R.string.update_source_cache], null)
+        val r = fetchReleases()
+        if (r.third == null) {
+            cacheReleases = r.first
+            cacheAt = System.currentTimeMillis()
+        }
+        return r
+    }
+
+    /**
+     * 资产下载逐源回退。总预算只限制「还开不开下一个源」——真正的传输时间不能塞进
+     * connectTimeout，否则 27MB 的包会被自己的读取超时掐断。
+     */
     private fun openAsset(asset: Asset): HttpURLConnection? {
         val attempts = ArrayList<Attempt>()
+        val deadline = System.currentTimeMillis() + DOWNLOAD_BUDGET_MS
         for (p in DOWNLOAD_PROXIES) {
+            val left = deadline - System.currentTimeMillis()
+            if (left < MIN_ATTEMPT_MS) {
+                attempts.add(Attempt("…", "no budget"))
+                break
+            }
             val url = p + asset.url
             val source = sourceName(p)
-            val (conn, why) = open(url, 30_000)
+            val (conn, why) = open(url, CONNECT_MS, ASSET_READ_MS)
             if (conn == null) {
                 recordAttempt(attempts, source, url, why)
                 continue
@@ -218,7 +254,8 @@ class AppUpdater(
             }
             val url = p + API
             val source = sourceName(p)
-            val (conn, why) = open(url, left.toInt())
+            // 连接阶段按剩余预算收窄；读响应体给足一个源的固定上限
+            val (conn, why) = open(url, minOf(left, CONNECT_MS.toLong()).toInt(), API_READ_MS)
             if (conn == null) {
                 recordAttempt(attempts, source, url, why)
                 continue
@@ -313,10 +350,10 @@ class AppUpdater(
      * 打开连接。成功返回 (连接, "")，失败返回 (null, 原因短 token)。
      * 旧版把状态码包成 IOException 又整个吞掉，只剩「HTTP fail」——这里把原因带出来。
      */
-    private fun open(url: String, timeoutMs: Int): Pair<HttpURLConnection?, String> = try {
+    private fun open(url: String, connectMs: Int, readMs: Int = connectMs): Pair<HttpURLConnection?, String> = try {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = timeoutMs
-            readTimeout = timeoutMs
+            connectTimeout = connectMs
+            readTimeout = readMs
             instanceFollowRedirects = true
             setRequestProperty("User-Agent", "aboxapp/1.0")
             setRequestProperty("Accept", "application/json")
@@ -337,7 +374,12 @@ class AppUpdater(
         private const val API = "https://api.github.com/repos/$REPO/releases?per_page=10"
 
         /**
-         * 代理前缀，按 2026-12-08 有网 PC 的 curl 实测排序（响应体已核对，非仅状态码）：
+         * 代理前缀，按 2026-12-09 真机（LineageOS 24，adb shell 里跑系统 curl）实测排序：
+         * - API：gh-proxy.org 1.2s / gh-proxy.com 1.4–1.7s / 直连 1.1s，都回真 JSON ✅
+         * - 资产 Range 下载：ghfast.top 1.4s、直连 2.2s、gh-proxy.org 3.0s 都是 206+2048 字节；
+         *   gh-proxy.com **第一次 25 秒 0 字节超时**，重试才 2.2s（裸二进制那条 10.9s）。
+         *   它仍然能用，所以留在下载列表里，但不再排第一——一个抖动就吃掉整段等待。
+         * 历史实测（2026-12-08，有网 PC）：
          * - gh-proxy.com：api.github.com 透传 200 且返回真 JSON；资产 Range 下载 206 ✅
          * - gh-proxy.org：同上（实测最快，API ~0.4s）✅
          * - ghfast.top（owner 历史可用镜像）：资产下载 206 ✅；但 api.github.com 回
@@ -346,8 +388,19 @@ class AppUpdater(
          * 连接超时）、mirror.ghproxy.cn（200 却回 HTML 壳的假镜像）。
          * 直连放最后：测试机（LineageOS）到 GitHub 不通，只在网络环境正常时兜底。
          */
-        private val API_PROXIES = listOf("https://gh-proxy.com/", "https://gh-proxy.org/", "")
-        private val DOWNLOAD_PROXIES = listOf("https://gh-proxy.com/", "https://gh-proxy.org/", "https://ghfast.top/", "")
+        private val API_PROXIES = listOf("https://gh-proxy.org/", "https://gh-proxy.com/", "")
+        private val DOWNLOAD_PROXIES = listOf("https://gh-proxy.org/", "https://ghfast.top/", "https://gh-proxy.com/", "")
+
+        /** 建立连接的等待上限：连不上就尽快换下一个源，别把预算耗在握手 */
+        private const val CONNECT_MS = 8_000
+        /** API 响应体读取上限 */
+        private const val API_READ_MS = 12_000
+        /** 资产传输的读取上限：按单次 read 计时，不是整包限时 */
+        private const val ASSET_READ_MS = 60_000
+        /** 资产下载逐源回退的总预算（只限制开新源） */
+        private const val DOWNLOAD_BUDGET_MS = 40_000L
+        /** release 列表的复用窗口：检查完紧接着下载，不必再打一次 API */
+        private const val CACHE_MS = 5 * 60_000L
 
         /** 检查更新的总预算：15 秒，各源分摊 */
         const val BUDGET_MS = 15_000L

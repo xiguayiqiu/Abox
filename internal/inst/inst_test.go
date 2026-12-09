@@ -38,7 +38,9 @@ func TestParseShare(t *testing.T) {
 		guest string
 		bad   bool
 	}{
-		{"/sdcard", "/sdcard", "/sdcard", false},
+		// /sdcard 是 /storage/emulated/0 的软链接，解析时归一到真身：留着两种写法，
+		// 「内部存储子目录默认挂 /storage」这条判断就会一边认出一边认不出
+		{"/sdcard", "/storage/emulated/0", "/storage/emulated/0", false},
 		{"/data/x:/mnt/x", "/data/x", "/mnt/x", false},
 		{"/tmp/", "/tmp", "/tmp", false},
 		// 相对路径按当前目录展开，避免把 ./shared 原样 bind 进容器
@@ -100,38 +102,14 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	}
 }
 
-// 目录模式：来源类型要能存下来；旧 meta 没有这个字段时按 ext4 处理。
-func TestSourceKindRoundTrip(t *testing.T) {
-	withHome(t)
-	m := &Meta{Name: "dirsrc", Image: "/data/rootfs-alpine", Source: SrcDir, State: StateStopped}
-	if err := m.Save(); err != nil {
-		t.Fatal(err)
-	}
-	got, err := Load("dirsrc")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !got.FromDir() || got.SourceKind() != SrcDir {
-		t.Fatalf("目录来源没存下来: %+v", got)
-	}
-	old := &Meta{Name: "old", Image: "/data/old.ext4"}
-	if old.SourceKind() != SrcImage || old.FromDir() {
-		t.Error("没写 Source 的旧元数据应按 ext4 处理")
-	}
-}
-
-// Rootfs() 是卸载与回收要找的 chroot 根：优先 meta 里写的 Mount，
-// 旧 meta 或没写时按来源类型推（目录模式就是目录本身）。
+// Rootfs() 是卸载与回收要找的 chroot 根：优先 meta 里写的 Mount，没写时就是来源目录。
 func TestRootfsPath(t *testing.T) {
 	withHome(t)
-	if got := (&Meta{Name: "a", Image: "/data/a.ext4", Mount: "/x/rootfs"}).Rootfs(); got != "/x/rootfs" {
+	if got := (&Meta{Name: "a", Image: "/data/alpine-rootfs", Mount: "/data/alpine-rootfs"}).Rootfs(); got != "/data/alpine-rootfs" {
 		t.Errorf("Mount 写明了就该用它: %s", got)
 	}
-	if got := (&Meta{Name: "b", Image: "/data/dir-rootfs", Source: SrcDir}).Rootfs(); got != "/data/dir-rootfs" {
-		t.Errorf("目录模式的根就是目录本身: %s", got)
-	}
-	if got := (&Meta{Name: "c", Image: "/data/c.ext4"}).Rootfs(); got != RootfsDir("c") {
-		t.Errorf("ext4 且没写 Mount 时按目录布局推: %s", got)
+	if got := (&Meta{Name: "b", Image: "/data/dir-rootfs"}).Rootfs(); got != "/data/dir-rootfs" {
+		t.Errorf("没写 Mount 时根就是目录本身: %s", got)
 	}
 }
 
@@ -232,10 +210,98 @@ func TestPathsUnderHome(t *testing.T) {
 	if got := MetaPath("x"); filepath.Base(got) != "meta.json" {
 		t.Errorf("MetaPath = %s", got)
 	}
-	if got := RootfsDir("x"); filepath.Base(got) != "rootfs" {
-		t.Errorf("RootfsDir = %s", got)
-	}
 	if got := LockPath("x"); filepath.Base(got) != "lock" {
 		t.Errorf("LockPath = %s", got)
+	}
+}
+
+func TestParsePorts(t *testing.T) {
+	got, err := ParsePorts([]string{"8080,3000", " 22 ", "8080"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 去重 + 升序：meta.json 与界面展示都要稳定，不能随传参顺序变
+	if len(got) != 3 || got[0] != 22 || got[1] != 3000 || got[2] != 8080 {
+		t.Fatalf("端口解析异常: %v", got)
+	}
+	if empty, err := ParsePorts(nil); err != nil || len(empty) != 0 {
+		t.Fatalf("空值应为空列表: %v %v", empty, err)
+	}
+	for _, bad := range []string{"0", "65536", "abc", "8080,", "1e3", "-1"} {
+		if _, err := ParsePorts([]string{bad}); err == nil {
+			t.Errorf("%q 应被拒绝", bad)
+		}
+	}
+	// 错误信息要点名坏值：`-fd 80,abc` 只说「格式不对」等于让人重新猜一遍
+	_, err = ParsePorts([]string{"80,abc"})
+	if err == nil || !strings.Contains(err.Error(), `"abc"`) {
+		t.Fatalf("错误信息应点名坏值，收到: %v", err)
+	}
+}
+
+// 自启声明要跟着 meta.json 存下来：卡片重启、App 透传都靠它把 -x 带回去。
+func TestInitRoundTrip(t *testing.T) {
+	withHome(t)
+	m := &Meta{Name: "initsrc", Image: "/data/alpine-rootfs", Net: NetShared, State: StateStopped,
+		Init: []string{"runsvdir -P /etc/sv", "nginx"}, NoInit: true}
+	if err := m.Save(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load("initsrc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Init) != 2 || got.Init[1] != "nginx" || !got.NoInit {
+		t.Fatalf("自启声明没存下来: %+v", got)
+	}
+	clean, err := CleanInit(got.Init)
+	if err != nil || len(clean) != 2 {
+		t.Fatalf("已存声明回读校验失败: %v %#v", err, clean)
+	}
+}
+
+// 内部存储的子目录默认挂到 /storage，其余仍走同路径：
+// 这条默认是在 abox 侧兜的，不是只在 App 表单里写死——老方案存的是不带 guest 的裸路径，
+// 每次启动都会在容器里长出 /storage/emulated/0/Download 那种深路。
+func TestParseShareStorageDefault(t *testing.T) {
+	for _, c := range []struct {
+		spec  string
+		host  string
+		guest string
+	}{
+		{"/sdcard/Download", "/storage/emulated/0/Download", "/storage"},
+		{"/storage/emulated/0/Abox", "/storage/emulated/0/Abox", "/storage"},
+		{"/storage/emulated/0", "/storage/emulated/0", "/storage/emulated/0"}, // 整个根不特殊对待
+		{"/data/local/tmp/share", "/data/local/tmp/share", "/data/local/tmp/share"},
+		{"/sdcard/Download:/mnt/dl", "/storage/emulated/0/Download", "/mnt/dl"},
+	} {
+		sh, err := ParseShare(c.spec)
+		if err != nil {
+			t.Fatalf("%s: %v", c.spec, err)
+		}
+		if sh.Host != c.host || sh.Guest != c.guest {
+			t.Errorf("ParseShare(%q) = %s → %s，期望 %s → %s", c.spec, sh.Host, sh.Guest, c.host, c.guest)
+		}
+	}
+}
+
+// 同一个容器内落点被两条 -s 抢时：内部存储的换名字，其余直接报错而不是悄悄叠上去。
+func TestParseSharesGuestCollision(t *testing.T) {
+	got, err := ParseShares([]string{"/sdcard/Download", "/sdcard/Abox"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0].Guest != "/storage" || got[1].Guest != "/storage/Abox" {
+		t.Errorf("第二条该换落点: %+v", got)
+	}
+	if _, err := ParseShares([]string{"/data/x", "/data/x"}); err == nil {
+		t.Error("同一路径挂两次该报错，而不是叠起来让人以为都生效了")
+	}
+	// 显式写了同一个 guest 也要拦住
+	if _, err := ParseShares([]string{"/sdcard/a:/mnt/s", "/sdcard/b:/mnt/s"}); err == nil {
+		t.Error("显式冲突该报错")
+	}
+	if got, err := ParseShares(nil); err != nil || len(got) != 0 {
+		t.Errorf("没有 -s 时该是空列表: %v %v", got, err)
 	}
 }

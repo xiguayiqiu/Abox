@@ -55,13 +55,18 @@ data class Share(
 data class InstanceRow(
     val name: String = "",
     val image: String = "",
-    /** image / dir；空按 image 处理（兼容旧 meta）。 */
-    val source: String = "",
     val shell: String = "",
     val net: String = "",
     val shares: List<Share> = emptyList(),
     val dns: List<String> = emptyList(),
+    /** -fd 声明的对外暴露端口（共享网络栈下只作声明与展示）。 */
+    val ports: List<Int> = emptyList(),
+    // 实例记录的默认用户；重启时要带回去，否则一次重启就把 -u 抹成 root
+    val user: String = "",
     val state: String = "",
+    /** 自启命令（--exec 存进 meta 的那份）；空列表表示走容器里的 /etc/abox.init.d。 */
+    val init: List<String> = emptyList(),
+    @SerialName("no_init") val noInit: Boolean = false,
     @SerialName("last_error") val lastError: String = "",
     @SerialName("degrade_note") val degradeNote: String = "",
     @SerialName("created_at") val createdAt: String = "",
@@ -92,6 +97,11 @@ data class StartRequest(
     val shell: String = "",
     // 容器内默认用户（abox start -u）；空就是 root。
     val user: String = "",
+    // 对外暴露的端口（abox start -fd），逗号分隔的原始输入；空就是不声明。
+    val ports: String = "",
+    /** 自启命令（abox start -x），一行一条，顺序就是执行顺序。
+     *  留空 = 不声明，改由容器里的 /etc/abox.init.d 决定——所以「空」是有意义的状态。 */
+    val init: String = "",
 )
 
 @Serializable
@@ -104,3 +114,24 @@ data class DirListing(val path: String, val entries: List<DirEntry>)
 
 /** abox status -n <name> -j 之外，界面还想要会话列表；结构原样透传。 */
 typealias InstanceDetail = kotlinx.serialization.json.JsonObject
+
+/** arun 的一个服务（`arun ls -j` 的 services 数组元素）。 */
+@Serializable
+data class ServiceRow(
+    val name: String = "",
+    val state: String = "",
+    val pid: Int = 0,
+    val up: String = "",
+    val exits: Int = 0,
+    @SerialName("last_code") val lastCode: Int = 0,
+    @SerialName("last_signal") val lastSignal: String = "",
+    @SerialName("next_retry") val nextRetry: String = "",
+    /** 服务自己的运行账号（定义里的 user）；空就是容器默认身份。 */
+    val user: String = "",
+    /** 按需拉起的监听地址；非空表示这个服务平时不跑，等第一个连接。 */
+    val listen: List<String> = emptyList(),
+    /** 定义里有 down 标记。为 true 且 state=running 就是「有人手动起的」，不是没停用。 */
+    val down: Boolean = false,
+    val restart: String = "",
+    val log: String = "",
+)

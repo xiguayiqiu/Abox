@@ -34,7 +34,7 @@ func newCheckCmd() *cobra.Command {
 
 判定规则：
   - root 与挂载命名空间是底线，缺一样就什么都跑不了
-  - 来源只有 rootfs 目录一种（ext4 磁盘模式已移除）
+  - 来源只有 rootfs 目录一种（abox rootfs 解包得到）
   - 网络命名空间不可用时，只剩共享 Android 网络这一种模式`,
 		Args: cobra.NoArgs,
 		Example: `  abox check                       # 只看这台机器

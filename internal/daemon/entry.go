@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
-"strings"
+	"strings"
 	"syscall"
 
 	"golang.org/x/sys/unix"
@@ -63,7 +63,7 @@ func RunEntry(args []string) error {
 	if err := dropPrivilege(o); err != nil {
 		return err
 	}
-	env := environ()
+	env := childEnv()
 	// syscall.Exec 走的是裸 execve，不做 PATH 查找；chroot 之后按容器内 PATH 自己解析。
 	target := resolveInPath(argv[0], env)
 	if err := syscall.Exec(target, argv, env); err != nil {
@@ -102,7 +102,8 @@ func envValue(env []string, key string) string {
 	return ""
 }
 
-func environ() []string {
+// childEnv 组装子进程最终看到的环境：继承 daemon/holder 的，再补上缺的 HOME/PATH。
+func childEnv() []string {
 	env := os.Environ()
 	if os.Getenv("HOME") == "" {
 		env = append(env, "HOME=/root")

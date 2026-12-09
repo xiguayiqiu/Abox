@@ -11,9 +11,6 @@
 *.img
 *.raw
 prd.md
-# abox go:embed 的内置 e2fsprogs（make e2fsprogs 生成，不入库；空目录靠 .gitkeep 保留）
-internal/e2fs/data/*/*
-!internal/e2fs/data/*/.gitkeep
 
 # Magisk 模块：源码入库，打包时塞进去的二进制不入库
 Abox-module/build/
@@ -43,3 +40,6 @@ scripts/device-check*.log
 .vscode/
 .DS_Store
 Thumbs.db
+# Arun 的本机调试产物（正式产物走 dist/ 与 bin/）
+/Arun/arun
+/Arun/bin/

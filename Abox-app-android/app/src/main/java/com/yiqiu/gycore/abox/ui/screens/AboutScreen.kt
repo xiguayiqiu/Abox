@@ -17,13 +17,20 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -32,18 +39,23 @@ import com.yiqiu.gycore.abox.ui.components.MCard
 import com.yiqiu.gycore.abox.ui.components.Mono
 import com.yiqiu.gycore.abox.ui.components.StatusChip
 import com.yiqiu.gycore.abox.ui.components.Tone
+import com.yiqiu.gycore.abox.update.AppUpdater
+import com.yiqiu.gycore.abox.update.UpdateInfo
+import kotlinx.coroutines.launch
 
 /**
- * 关于页：身份、版本、许可与协议状态。
+ * 关于页：身份、版本、检查更新、许可与协议状态。
  *
- * 参数由 Activity 一次性读好传进来（PackageManager 的版本号、settings 里的同意时间）：
- * 这一页不该碰设备，也不该因为顺手挂个 ViewModel 就发出 su 调用。
+ * 参数由 Activity 一次性读好传进来（PackageManager 的版本号、settings 里的同意时间、
+ * app 级的 [AppUpdater]）：这一页可以联网查发布版，但仍然不碰设备——
+ * 顺手挂个 ViewModel 就会把 su 探测的口子一起带进来。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AboutScreen(
     versionName: String,
     versionCode: String,
+    updater: AppUpdater,
     agreedAt: String,
     onBack: () -> Unit,
     onReopenWelcome: () -> Unit,
@@ -94,6 +106,8 @@ fun AboutScreen(
                 AboutRow(stringResource(R.string.about_version_name), versionName.ifEmpty { "—" })
                 AboutRow(stringResource(R.string.about_version_code), versionCode)
             }
+
+            UpdateCard(updater)
 
             MCard(title = stringResource(R.string.about_license_title), actions = {
                 // 协议名是标识符，不译；和同意页那颗 chip 同一写法
@@ -149,5 +163,82 @@ private fun AboutRow(label: String, value: String) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Mono(value)
+    }
+}
+
+/**
+ * 检查更新：GitHub Releases 直连经常连得上但很慢，四个源共用 15 秒预算，
+ * 超时就明确提示「超时请使用科学上网继续~」，不要让人对着转圈看到一分钟。
+ *
+ * 失败提示落在卡片自己的 [notice] 里：关于页没有 ViewModel，为了一句话去挂 VM
+ * 等于把 su 探测重新引进这页。
+ */
+@Composable
+private fun UpdateCard(updater: AppUpdater) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var info by remember { mutableStateOf<UpdateInfo?>(null) }
+    var checking by remember { mutableStateOf(false) }
+    var downloading by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf("") }
+
+    MCard(title = stringResource(R.string.update_check_title), actions = {
+        OutlinedButton(
+            onClick = {
+                checking = true
+                scope.launch {
+                    val res = updater.check()
+                    checking = false
+                    if (res.ok) info = res.data else notice = res.error.orEmpty()
+                }
+            },
+            enabled = !checking && !downloading,
+        ) { Text(if (checking) stringResource(R.string.update_entry_checking) else stringResource(R.string.update_check_btn)) }
+    }) {
+        val i = info
+        if (i != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.update_current_version), style = MaterialTheme.typography.bodyMedium)
+                Mono(i.current.ifEmpty { "—" })
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.update_latest_version), style = MaterialTheme.typography.bodyMedium)
+                Mono(i.latest.ifEmpty { "—" })
+                StatusChip(
+                    stringResource(if (i.hasUpdate) R.string.update_update_available else R.string.update_up_to_date),
+                    if (i.hasUpdate) Tone.STALE else Tone.RUNNING,
+                )
+            }
+            if (i.hasUpdate) {
+                Button(
+                    enabled = !downloading,
+                    onClick = {
+                        downloading = true
+                        scope.launch {
+                            val res = updater.download(i.latest)
+                            downloading = false
+                            val file = res.data
+                            if (file != null) {
+                                notice = context.getString(R.string.update_apk_downloaded)
+                                runCatching {
+                                    context.startActivity(updater.installIntent(file.path))
+                                }
+                            } else {
+                                notice = res.error ?: context.getString(R.string.update_download_failed)
+
+                            }
+                        }
+                    },
+                ) { Text(stringResource(R.string.update_download_btn)) }
+            }
+        }
+        if (notice.isNotEmpty()) {
+            Text(
+                notice,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+        }
     }
 }

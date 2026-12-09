@@ -30,10 +30,12 @@ const MaxFrame = 1 << 20
 
 // 请求里的 op 取值。
 const (
-	OpExec    = "exec"
-	OpShell   = "shell"
-	OpList    = "list"
-	OpKill    = "kill"
+	OpExec  = "exec"
+	OpShell = "shell"
+	OpList  = "list"
+	OpKill  = "kill"
+	// OpResize 改一个已存在会话的窗口尺寸（App 这类管道客户端只能靠它同步尺寸）。
+	OpResize  = "resize"
 	OpStatus  = "status"
 	OpStop    = "stop"
 	OpCleanup = "cleanup"

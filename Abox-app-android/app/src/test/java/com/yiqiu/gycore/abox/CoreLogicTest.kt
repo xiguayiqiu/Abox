@@ -65,3 +65,192 @@ class CoreLogicTest {
         assertEquals("'it'\\''s'", com.yiqiu.gycore.abox.core.Paths.quote("it's"))
     }
 }
+
+/**
+ * LanAddress 只跑在真机上才有意义，这里能钉住的是它的输出形状：
+ * 要么空（没连 Wi-Fi、或枚举被拒），要么一个点分四段 IPv4——绝不能是 IPv6、
+ * 也不能是 127.x，否则卡片上「局域网 192.168.x.x:8000」就变成误导。
+ */
+class LanAddressTest {
+    @Test
+    fun shapeIsUsable() {
+        val v = com.yiqiu.gycore.abox.core.LanAddress.get()
+        if (v.isEmpty()) return
+        val parts = v.split(".")
+        assertEquals("点分四段: $v", 4, parts.size)
+        parts.forEach { assertTrue("每段是数字: $v", it.toIntOrNull() != null) }
+        assertFalse("不该是回环: $v", v.startsWith("127."))
+        val first = parts[0].toInt()
+        assertTrue(
+            "该是站点内地址（10/8、172.16/12、192.168/16）: $v",
+            first == 10 || (first == 172 && parts[1].toInt() in 16..31) || (first == 192 && parts[1].toInt() == 168),
+        )
+    }
+}
+
+/**
+ * /proc/net 解析的样本是从真机容器里 cat 回来的原文（Alpine，共享 Android 的 netns）。
+ *
+ * 挑这些行是因为它们各自会咬人一口：
+ * · tcp6 全零地址 = 绑在 :: 上，局域网可达；
+ * · tcp6 里 FFFF0000 + 小端 IPv4 = v4-mapped，端口照样在冒号后面；
+ * · uid 不是容器账号的行必须被丢掉——共享 netns 下这张表是整机的，
+ *   不按 uid 过滤就会把 Android 自己的监听当成容器的服务。
+ */
+class ProcNetTest {
+    private val sample = """
+        # me 0
+        # tcp
+        # tcp6
+           0: 00000000000000000000000000000000:4DEF 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000 10197        0 225554 1 0000000000000000 100 0 0 10 0
+           1: 00000000000000000000000000000000:1F40 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000 0        0 2396282 1 0000000000000000 37 4 28 10 1400
+           2: 0000000000000000FFFF00000100007F:0016 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000 0        0 1 1 0000000000000000 100 0 0 10 0
+        # udp
+          445: 00000000:AB61 00000000:0000 87 00000000:00000000 00:00000000 00000000  1001        0 34977 2 0000000000000000 0
+          446: 00000000:1F40 00000000:0000 07 00000000:00000000 00:00000000 00000000  0        0 34978 2 0000000000000000 0
+          447: 0100007F:0044 00000000:0000 01 00000000:00000000 00:00000000 00000000  0        0 34979 2 0000000000000000 0
+    """.trimIndent()
+
+    @Test
+    fun `只留容器自己的监听并按端口排序`() {
+        val got = com.yiqiu.gycore.abox.core.ProcNet.parse(sample)
+        // 10197 / 1001 那两条属于 Android，必须被 uid 过滤掉；01 状态的 ESTABLISHED 也不算监听
+        assertEquals(listOf("tcp:22", "tcp:8000", "udp:8000"), got.map { "${it.proto}:${it.port}" })
+        // tcp:8000 那条来自 tcp6 的全零地址（双栈 socket 同时收 IPv4），所以是 :: 而不是 0.0.0.0
+        assertEquals(listOf("::ffff:127.0.0.1", "::", "0.0.0.0"), got.map { it.bind })
+        assertEquals(listOf(false, true, true), got.map { it.lanReachable })
+    }
+
+    @Test
+    fun `v6 全零地址算局域网可达`() {
+        val one = com.yiqiu.gycore.abox.core.ProcNet.parse(
+            "# me 0\n# tcp6\n   0: " + "0".repeat(32) + ":1F90 00000000000000000000000000000000:0000 0A 0 0 0 0 0 1 1 0\n"
+        )
+        assertEquals(1, one.size)
+        assertEquals("::", one[0].bind)
+        assertTrue(one[0].lanReachable)
+        assertEquals(8080, one[0].port)   // 0x1F90
+    }
+
+    @Test
+    fun `坏行与端口为零的行直接丢掉`() {
+        val junk = "# me 0\n# tcp\n   x: not-an-address 0000 0A 0 0 0 0 0 0 0\n   1: 00000000:0000 00000000:0000 0A 0 0 0 0 0 0 0\n"
+        assertTrue(com.yiqiu.gycore.abox.core.ProcNet.parse(junk).isEmpty())
+    }
+}
+
+/**
+ * 共享目录表单的规范化与校验。
+ *
+ * 这些规则错在界面上表现为「加了却没挂上」，是最难查的一类，所以抽成纯函数测掉。
+ */
+class SharePathTest {
+    private val root = com.yiqiu.gycore.abox.core.Paths.SHARABLE_ROOT
+
+    @Test
+    fun `sdcard 软链接归一化成同一个根`() {
+        val norm = com.yiqiu.gycore.abox.core.SharePath
+        assertEquals("$root/Download", norm.normalize("/sdcard/Download"))
+        assertEquals("$root/Download", norm.normalize("/sdcard/Download/"))
+        assertEquals("$root/a/b", norm.normalize("  /sdcard/a/b  "))
+        // 同一个目录的两种写法必须落成同一个串，否则能加两遍
+        assertEquals(norm.normalize("/sdcard/Download"), norm.normalize("$root/Download"))
+    }
+
+    @Test
+    fun `宿主与容器路径的写法`() {
+        val norm = com.yiqiu.gycore.abox.core.SharePath
+        assertEquals("$root/Download:/mnt/dl", norm.normalize("/sdcard/Download:/mnt/dl"))
+        // 容器内路径和宿主一样时不必重复写出来
+        assertEquals("$root/Download", norm.normalize("$root/Download:$root/Download"))
+        assertEquals("", norm.normalize(""))
+        assertEquals("", norm.normalize(":"))
+    }
+
+    @Test
+    fun `只收可共享根下面的目录`() {
+        val check = com.yiqiu.gycore.abox.core.SharePath::check
+        val noAccess = false
+        assertEquals(
+            com.yiqiu.gycore.abox.core.SharePath.Reason.BAD_HOST,
+            check("/data/local/tmp/x", emptyList(), noAccess),
+        )
+        // 整个根本身不共享：那是把全部内部存储递进容器，理由要单独说清楚
+        assertEquals(
+            com.yiqiu.gycore.abox.core.SharePath.Reason.ROOT_ITSELF,
+            check(root, emptyList(), noAccess),
+        )
+        assertEquals(
+            com.yiqiu.gycore.abox.core.SharePath.Reason.ROOT_ITSELF,
+            check("$root/", emptyList(), noAccess),
+        )
+        assertEquals(
+            com.yiqiu.gycore.abox.core.SharePath.Reason.BAD_GUEST,
+            check("$root/Download:relative", emptyList(), noAccess),
+        )
+        assertEquals(
+            com.yiqiu.gycore.abox.core.SharePath.Reason.DUPLICATE,
+            check("$root/Download", listOf("$root/Download"), noAccess),
+        )
+        // 没给「所有文件访问」时 /storage 会被读成空的而不是报错，这时不判存在性
+        assertEquals(
+            com.yiqiu.gycore.abox.core.SharePath.Reason.OK,
+            check("$root/Download", emptyList(), noAccess),
+        )
+        assertEquals(
+            com.yiqiu.gycore.abox.core.SharePath.Reason.NO_DIR,
+            check("$root/不存在-的目录", emptyList(), true),
+        )
+    }
+}
+
+/**
+ * 容器内落点的默认值：选中的目录内容直接出现在 /storage 下。
+ *
+ * 第一条占 /storage，第二条自动挪到 /storage/<目录名>——同一个 guest 挂两个目录时
+ * 后一条会盖掉前一条，那种「加了却没生效」最难查，所以宁可换个落点也不让它重。
+ */
+class ShareGuestTest {
+    private val sp = com.yiqiu.gycore.abox.core.SharePath
+    private val root = com.yiqiu.gycore.abox.core.Paths.SHARABLE_ROOT
+
+    @Test
+    fun `第一条落在 storage 上`() {
+        val (spec, reason) = sp.make("/sdcard/Download", emptyList(), false)
+        assertEquals(com.yiqiu.gycore.abox.core.SharePath.Reason.OK, reason)
+        assertEquals("$root/Download:/storage", spec)
+    }
+
+    @Test
+    fun `第二条自动换落点`() {
+        val first = "$root/Abox:/storage"
+        val (spec, reason) = sp.make("/sdcard/Download", listOf(first), false)
+        assertEquals(com.yiqiu.gycore.abox.core.SharePath.Reason.OK, reason)
+        assertEquals("$root/Download:/storage/Download", spec)
+    }
+
+    @Test
+    fun `显式写出来的容器路径照用户的来`() {
+        val (spec, reason) = sp.make("$root/Download:/mnt/dl", emptyList(), false)
+        assertEquals(com.yiqiu.gycore.abox.core.SharePath.Reason.OK, reason)
+        assertEquals("$root/Download:/mnt/dl", spec)
+    }
+
+    @Test
+    fun `同一个落点被占了要明说`() {
+        val taken = sp.make("$root/Abox:/storage", listOf("$root/Download:/storage"), false)
+        assertEquals(com.yiqiu.gycore.abox.core.SharePath.Reason.GUEST_TAKEN, taken.second)
+    }
+
+    @Test
+    fun `根目录本身仍然被拒`() {
+        assertEquals(
+            com.yiqiu.gycore.abox.core.SharePath.Reason.ROOT_ITSELF,
+            sp.make(root, emptyList(), false).second,
+        )
+        assertEquals(
+            com.yiqiu.gycore.abox.core.SharePath.Reason.BAD_HOST,
+            sp.make("/data/local/tmp/x", emptyList(), false).second,
+        )
+    }
+}

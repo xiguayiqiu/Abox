@@ -29,6 +29,71 @@ class Installer(
 
     private fun log(session: String, kind: String, line: String) = logs.emit(session, kind, line)
 
+    /**
+     * 把内置的 arun 装进一个 rootfs 目录，并放好自启入口。
+     *
+     * 写四样：`/usr/local/bin/arun`、中英文手册页（`/usr/share/man/man8/arun.8.gz` 与
+     * `/usr/share/man/zh_CN/man8/arun.8.gz`，gzip 的 roff，`man arun` 直接能看；缺资产就跳过）、
+     * 空的 `/etc/arun.d`、以及
+     * `/etc/abox.init.d/00-arun`（内容就一句 `exec arun init`）。
+     * 于是**方案的自启命令留空也自带服务管理**——定义在容器里，不在方案里，
+     * 打包迁移时跟着 rootfs 一起走。00-arun 已存在时不动它：用户改过就有他的理由。
+     *
+     * 一次 su 往返做完，全程走脚本文件而不是内联引号（`su -c` 内联会被外层 shell 展开）。
+     */
+    suspend fun installArun(rootfs: String, force: Boolean = false, session: String = "install"): Outcome<String> {
+        if (rootfs.isEmpty()) return Outcome.fail(tr[R.string.abox_rootfs_missing])
+        val want = assets.arunVersion().ifEmpty { "unknown" }
+        val staged = assets.stageArunToCache() ?: return Outcome.fail(tr[R.string.abox_arun_not_embedded])
+        // 手册页是可选的：不在就只装二进制，别把一次安装整个拖失败
+        val manEn = assets.stageAsset(EmbeddedAssets.ARUN_MAN_ASSET, "arun-man-staged")?.absolutePath.orEmpty()
+        val docZh = assets.stageAsset(EmbeddedAssets.ARUN_DOC_ZH_ASSET, "arun-doc-zh-staged")?.absolutePath.orEmpty()
+        val script = """
+R=${Paths.quote(rootfs)}
+V=${Paths.quote(want)}
+S=${Paths.quote(staged.absolutePath)}
+ME=${Paths.quote(manEn)}
+DZ=${Paths.quote(docZh)}
+ARUN_INIT=${Paths.quote(Paths.ARUN_INIT_CMD)}
+BIN="${'$'}R/usr/local/bin/arun"
+if [ "${'$'}{FORCE}" != "1" ] && [ -x "${'$'}BIN" ] && [ "${'$'}(cat "${'$'}BIN.version" 2>/dev/null)" = "${'$'}V" ]; then
+  echo "SKIP already ${'$'}V"
+  exit 0
+fi
+mkdir -p "${'$'}R/usr/local/bin" "${'$'}R/etc/abox.init.d" "${'$'}R/etc/arun.d" "${'$'}R/var/log/arun" || { echo "FAIL mkdir"; exit 1; }
+mv -f "${'$'}S" "${'$'}BIN" || { echo "FAIL mv"; exit 1; }
+chmod 0755 "${'$'}BIN"
+printf '%s\n' "${'$'}V" > "${'$'}BIN.version"
+if [ ! -f "${'$'}R/etc/abox.init.d/00-arun" ]; then
+  printf '%s\n' '#!/bin/sh' "exec ${'$'}ARUN_INIT" > "${'$'}R/etc/abox.init.d/00-arun"
+  chmod 0755 "${'$'}R/etc/abox.init.d/00-arun"
+elif grep -q '^exec arun supervise${'$'}' "${'$'}R/etc/abox.init.d/00-arun"; then
+  # 命令从 supervise 改名成 init：只改写还是旧默认内容的那份，
+  # 用户自己动过的文件一律不碰
+  printf '%s\n' '#!/bin/sh' "exec ${'$'}ARUN_INIT" > "${'$'}R/etc/abox.init.d/00-arun"
+  chmod 0755 "${'$'}R/etc/abox.init.d/00-arun"
+  echo "MIGRATE 00-arun"
+fi
+if [ -n "${'$'}ME" ] && [ -f "${'$'}ME" ]; then
+  mkdir -p "${'$'}R/usr/share/man/man8"
+  mv -f "${'$'}ME" "${'$'}R/usr/share/man/man8/arun.8.gz" && chmod 0644 "${'$'}R/usr/share/man/man8/arun.8.gz"
+fi
+if [ -n "${'$'}DZ" ] && [ -f "${'$'}DZ" ]; then
+  mkdir -p "${'$'}R/usr/share/doc/arun"
+  mv -f "${'$'}DZ" "${'$'}R/usr/share/doc/arun/arun.zh.txt" && chmod 0644 "${'$'}R/usr/share/doc/arun/arun.zh.txt"
+fi
+echo "OK ${'$'}V"
+""".replace("${'$'}{FORCE}", if (force) "1" else "0")
+        val r = shell.run(script, 90)
+        val out = (r.stdout + r.stderr).trim()
+        log(session, if (r.ok) "ok" else "fail", "装入 arun（${rootfs}）: $out")
+        if (r.failure != null) return Outcome.fail(describe(r.failure))
+        if (!r.ok) return Outcome.fail(tr[R.string.abox_arun_install_failed, out.take(120)])
+        // 回给界面的是版本号本身而不是脚本原文（"OK 0.1.0" / "SKIP already 0.1.0"）：
+        // 卡片上要显示的是「装好了，版本 0.1.0」，不是让我再猜一次脚本格式
+        return Outcome.ok(want)
+    }
+
     /** 检查 root、落点二进制、PATH 链接与旧模块残留。 */
     suspend fun status(): Outcome<InstallStatus> {
         val st = InstallStatus(
@@ -368,7 +433,7 @@ exit 0
      * 移除本 App 装的东西：落点二进制、我们建的、确实指向落点的那些 PATH 软链接，
      * 外加旧模块残留。
      *
-     * **不碰** `/data/adb/abox`：那是用户实例和 ext4 磁盘的家。
+     * **不碰** `/data/adb/abox`：那是用户实例与 rootfs 目录的家。
      * 结果按 REMOVED/UNLINKED/FAILED 标记判定，不看退出码——脚本里的测试语句会让
      * 「本来就没什么可删」这种情况以非零码收场，界面就把它报成「卸载失败」。
      */

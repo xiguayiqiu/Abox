@@ -16,7 +16,6 @@ import (
 
 	"abox/internal/img"
 	"abox/internal/inst"
-	"abox/internal/loopdev"
 	"abox/internal/mnt"
 	"abox/internal/netcfg"
 	"abox/internal/wire"
@@ -24,7 +23,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// holderWaitTime 是等待容器就绪的上限：首次挂载 ext4 + 网络编排可能较慢。
+// holderWaitTime 是等待容器就绪的上限：首次挂载与网络编排可能较慢。
 const holderWaitTime = 60 * time.Second
 
 // Spawn 以脱离终端的方式启动实例守护进程，父进程立即返回。
@@ -118,14 +117,10 @@ func (d *supervisor) run() error {
 	return waitErr
 }
 
-// setup 准备好 chroot 根（ext4 挂载或 rootfs 目录）、拉起 holder、编排网络。
+// setup 准备好 chroot 根（rootfs 目录）、拉起 holder、编排网络。
 func (d *supervisor) setup() error {
 	m := d.m
-	if m.FromDir() {
-		if err := d.prepareDirRootfs(); err != nil {
-			return err
-		}
-	} else if err := d.attachImage(); err != nil {
+	if err := d.checkRootfs(); err != nil {
 		return err
 	}
 	if err := d.startHolder(); err != nil {
@@ -134,63 +129,40 @@ func (d *supervisor) setup() error {
 	return m.Save()
 }
 
-// attachImage 把 ext4 镜像挂到 loop 设备并挂载成 chroot 根。
-func (d *supervisor) attachImage() error {
-	m := d.m
-	if err := img.RequireTools(); err != nil {
-		return err
-	}
-	if _, err := os.Stat(m.Image); err != nil {
-		return fmt.Errorf("镜像不可用: %w", err)
-	}
-	if err := mnt.EnsureDir(m.Mount, 0o755); err != nil {
-		return err
-	}
-	// 磁盘还挂在别的 loop 设备上：通常是另一个实例（或上一轮没回收干净的进程）在用。
-	if busy, ok := loopdev.BoundDevice(m.Image); ok {
-		return fmt.Errorf("磁盘 %s 已经挂在 %s 上：用 abox ps 找出对应别名后 abox stop，"+
-			"或手工 losetup -d %s", m.Image, busy, busy)
-	}
-	dev, err := loopdev.Attach(m.Image, false)
-	if err != nil {
-		return err
-	}
-	m.LoopDev = dev
-	if err := mnt.Mount(dev, m.Mount, "ext4", 0, "discard"); err != nil {
-		_ = loopdev.Detach(dev)
-		m.LoopDev = ""
-		if errors.Is(err, syscall.EIO) {
-			return fmt.Errorf("挂载 ext4 时内核返回 I/O error：%s 读不出数据。"+
-				"这台机器的内核可能不允许把 loop 叠在该位置的文件上（/data 用 fscrypt/inlinecrypt 加密时就是这样），"+
-				"也可能只是这块镜像坏了。前者改用目录模式：abox start -r <rootfs 目录> -n <别名>；"+
-				"后者用 abox img mkfs 重新格式化。底层错误: %w", dev, err)
-		}
-		return fmt.Errorf("挂载 ext4 失败（内核可能没有 ext4 或 loop 模块）: %w", err)
-	}
-	return nil
-}
-
-// prepareDirRootfs 直接用一个解包好的 rootfs 目录当 chroot 根。
+// checkRootfs 确认那个目录真能当 chroot 根。
 //
-// 这条路径不碰 loop 设备也不碰 e2fsprogs，原厂内核上 loop 被 APEX 占满的机器照样能跑，
 // 代价是发行版就住在宿主目录里：容器看到的 /bin/sh 就是那个目录下的文件。
-func (d *supervisor) prepareDirRootfs() error {
+func (d *supervisor) checkRootfs() error {
 	m := d.m
 	st, err := os.Stat(m.Image)
 	if err != nil {
 		return fmt.Errorf("rootfs 目录不可用: %w", err)
 	}
 	if !st.IsDir() {
-		return fmt.Errorf("%s 不是目录：目录模式用 abox start -r，镜像模式直接把它当位置参数", m.Image)
+		return fmt.Errorf("%s 不是目录：先解包成目录再启动（abox rootfs <压缩包> <目录>，然后 abox start -r <目录>）", m.Image)
 	}
 	if !img.DirLooksPopulated(m.Image) {
 		return fmt.Errorf("%s 里不像装了发行版（找不到 /bin/sh、/etc/os-release、/usr/bin）；"+
 			"先把 rootfs 解包进去，例如 tar -xpf alpine.tar.gz -C %s", m.Image, m.Image)
 	}
-	if m.Mount != m.Image {
-		m.Mount = m.Image
-	}
+	// chroot 根就是目录本身，不新建挂载点。
+	m.Mount = m.Image
 	return nil
+}
+
+// initSpecFor 把元数据翻译成 holder 听得懂的自启意图。
+//
+// 优先级写死在这里而不是 holder 里：`--no-init` 压过 `--exec`，`--exec` 压过
+// 容器目录，命令行上一条 `-x` 就能盖掉镜像里那一堆脚本，试起来不用改 rootfs。
+func initSpecFor(m *inst.Meta) initSpec {
+	switch {
+	case m.NoInit:
+		return initSpec{Mode: initModeOff}
+	case len(m.Init) > 0:
+		return initSpec{Mode: initModeCmds, Cmds: m.Init}
+	default:
+		return initSpec{Mode: initModeDir}
+	}
 }
 
 // startHolder 用 unshare 直接创建容器命名空间，并等它报告就绪。
@@ -211,6 +183,7 @@ func (d *supervisor) startHolder() error {
 	// 刻意不含 CLONE_NEWPID：unshare 出的 PID 命名空间处于“待激活”状态，
 	// Go 运行时此时创建线程会 EINVAL。发行版进程共享内核 PID 视图，符合类 chroot 定位。
 	shares, _ := json.Marshal(m.Shares)
+	init, _ := json.Marshal(initSpecFor(m))
 	hlog, err := os.OpenFile(inst.HolderLog(m.Name), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
 		return err
@@ -232,6 +205,7 @@ func (d *supervisor) startHolder() error {
 			"--user", m.User,
 			"--net", m.Net,
 			"--shares", string(shares),
+			"--init", string(init),
 			"--self", selfPath(),
 		)
 		c.Stdin = specR
@@ -457,18 +431,7 @@ func (d *supervisor) wait() error {
 	return nil
 }
 
-// cleanup 释放挂载、loop、网络设备。
-// aliveHolders 给错误信息用：还活着的占用者 pid。
-func aliveHolders(mount string) []int {
-	var out []int
-	for _, pid := range holdersOf(mount) {
-		if inst.Alive(pid) {
-			out = append(out, pid)
-		}
-	}
-	return out
-}
-
+// cleanup 释放挂载与网络设备。
 func (d *supervisor) cleanup() {
 	m := d.m
 	fmt.Fprintf(os.Stderr, "abox daemon(%s) 回收资源\n", m.Name)
@@ -490,7 +453,7 @@ func (d *supervisor) cleanup() {
 	if d.ln != nil {
 		_ = d.ln.Close()
 	}
-	// holder 退出后，仍留在容器 mount ns 里的会话进程会把 ext4 挂载占住，先清场。
+	// holder 退出后，仍留在容器 mount ns 里的会话进程会把 rootfs 占住，先清场。
 	if n := killNamespace(m); n > 0 {
 		fmt.Fprintf(os.Stderr, "abox daemon: 回收了 %d 个残留的容器进程\n", n)
 	}
@@ -498,24 +461,6 @@ func (d *supervisor) cleanup() {
 		fmt.Fprintf(os.Stderr, "abox daemon: 回收了 %d 个仍在使用 %s 的进程\n", n, m.Mount)
 	}
 	unmountAndWait(m.Mount)
-	if m.LoopDev != "" {
-		var err error
-		// 延迟卸载落地需要时间，重试到内核真正把设备放开。
-		for i := 0; i < 25; i++ {
-			if err = loopdev.Detach(m.LoopDev); err == nil && !loopdev.Bound(m.Image) {
-				break
-			}
-			killMountUsers(m.Mount)
-			time.Sleep(100 * time.Millisecond)
-		}
-		if loopdev.Bound(m.Image) {
-			fmt.Fprintf(os.Stderr, "abox daemon: %s 仍被占用，占用进程: %v\n",
-				m.Image, aliveHolders(m.Mount))
-		} else if err != nil {
-			fmt.Fprintf(os.Stderr, "abox daemon: 释放 %s 失败: %v\n", m.LoopDev, err)
-		}
-		m.LoopDev = ""
-	}
 	for _, f := range []string{"ctl.sock", "session.sock", "resolv.conf"} {
 		_ = os.Remove(filepath.Join(inst.Dir(m.Name), f))
 	}
@@ -530,7 +475,6 @@ func (d *supervisor) markStopped(fail error) {
 	m.State = inst.StateStopped
 	m.DaemonPid = 0
 	m.HolderPid = 0
-	m.LoopDev = ""
 	m.LastError = ""
 	m.DegradeNote = ""
 	if fail != nil {
@@ -570,7 +514,7 @@ func Stop(name string, wait time.Duration) error {
 	return Cleanup(m)
 }
 
-// Residue 判断一个已停止的实例是否还留着实际资源（挂载、loop 绑定、实例锁）。
+// Residue 判断一个已停止的实例是否还留着实际资源（挂载、实例锁）。
 //
 // 只有真有残留才需要 Cleanup，避免对正常停止的别名报“正在回收”这种误导性输出。
 func Residue(m *inst.Meta) bool {
@@ -578,9 +522,6 @@ func Residue(m *inst.Meta) bool {
 		return false
 	}
 	if hasLeftoverMounts(m) {
-		return true
-	}
-	if !m.FromDir() && loopdev.Bound(m.Image) && runningUserOf(m.Image, m.Name) == "" {
 		return true
 	}
 	// 旧版本（网络隔离尚未移除时）启动的实例可能还留着 veth 与 NAT 链。
@@ -592,17 +533,14 @@ func Residue(m *inst.Meta) bool {
 
 // hasLeftoverMounts 看实例还占着哪些挂载。
 //
-// ext4 模式看挂载点本身；rootfs 目录模式下目录不是挂载点，
-// 但容器要用的 dev/proc/sys/tmp 都挂在它下面，得看整棵子树。
+// rootfs 目录本身不是挂载点，但容器要用的 dev/proc/sys/tmp 都挂在它下面，
+// 所以得看整棵子树才知道有没有卸干净。
 func hasLeftoverMounts(m *inst.Meta) bool {
 	root := m.Rootfs()
 	if root == "" {
 		return false
 	}
-	if m.FromDir() {
-		return mnt.MountedUnder(root)
-	}
-	return mnt.Mounted(root)
+	return mnt.MountedUnder(root)
 }
 
 // Cleanup 手工回收一个失去守护进程的实例。
@@ -639,32 +577,9 @@ func Cleanup(m *inst.Meta) error {
 		killMountUsers(m.Mount)
 		unmountAndWait(m.Mount)
 	}
-	// loop 释放要等延迟卸载真正落地；meta 里的 LoopDev 可能已经丢了，
-	// 所以再按镜像文件本身兜一遍。rootfs 目录模式压根没有 loop 设备。
-	var loopErr error
-	if !m.FromDir() && runningUserOf(m.Image, m.Name) == "" {
-		for i := 0; i < 20; i++ {
-			if m.LoopDev != "" {
-				loopErr = loopdev.Detach(m.LoopDev)
-			}
-			loopdev.FreeBacking(m.Image)
-			if !loopdev.Bound(m.Image) {
-				loopErr = nil
-				break
-			}
-			killMountUsers(m.Mount)
-			time.Sleep(100 * time.Millisecond)
-		}
-		if loopdev.Bound(m.Image) {
-			errs = append(errs, fmt.Sprintf("loop 仍被占用（%v）", loopErr))
-		}
-	} else if owner := runningUserOf(m.Image, m.Name); owner != "" && !m.FromDir() {
-		fmt.Fprintf(os.Stderr, "abox: %s 正被实例 %q 使用，loop 设备保持不动\n", m.Image, owner)
-	}
 	m.State = inst.StateStopped
 	m.DaemonPid = 0
 	m.HolderPid = 0
-	m.LoopDev = ""
 	m.DegradeNote = ""
 	_ = m.Save()
 	if len(errs) > 0 {
@@ -718,6 +633,16 @@ func KillSession(name, id string, force bool) error {
 	return err
 }
 
+// ResizeSession 改实例里某个会话的窗口大小：holder 对它的 PTY 发 TIOCSWINSZ，
+// 内核给前台进程组发 SIGWINCH，程序自己重画。
+//
+// 这是给**管道客户端**（App、网页终端）准备的通道：它们没有 tty，abox 问不到尺寸，
+// 少了这条容器里的 PTY 就永远停在 80x24，vim 之类的全屏程序按错误尺寸排版。
+func ResizeSession(name, id string, cols, rows int) error {
+	_, err := sessionControl(name, wire.Request{Op: wire.OpResize, Session: id, Cols: cols, Rows: rows})
+	return err
+}
+
 // startFailure 组织启动失败原因：优先用守护进程写回元数据的错误，其次日志尾巴。
 func startFailure(requested, current *inst.Meta) string {
 	if current.LastError != "" {
@@ -727,30 +652,9 @@ func startFailure(requested, current *inst.Meta) string {
 	return "未见错误记录，日志：" + tail(inst.DaemonLog(current.Name), 800)
 }
 
-// runningUserOf 返回正在使用该来源的别名（排除自己）。
-//
-// 一块磁盘可以被多个别名的 meta 引用（复制过、手工改过 meta、崩溃留下的残留），
-// 而「按镜像解绑 loop」是按路径全局查找的：不做这一步就会把别人正在挂载使用的
-// 文件系统从底下抽掉。
-func runningUserOf(image, self string) string {
-	if image == "" {
-		return ""
-	}
-	list, err := inst.List()
-	if err != nil {
-		return ""
-	}
-	for _, x := range list {
-		if x.Name != self && x.Image == image && x.Running() {
-			return x.Name
-		}
-	}
-	return ""
-}
-
 // holdersOf 列出仍然把 root 目录或工作目录指在 mount 下的进程（pid, 命令行）。
 //
-// 延迟卸载（MNT_DETACH）会让超级块在这些进程退出前一直存活，loop 设备因此解不开。
+// 延迟卸载（MNT_DETACH）会让超级块在这些进程退出前一直存活。
 func holdersOf(mount string) []int {
 	var out []int
 	entries, err := os.ReadDir("/proc")

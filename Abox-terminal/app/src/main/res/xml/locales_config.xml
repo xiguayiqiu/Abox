@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- 系统「应用语言」里可选的两种语言；与 values-zh / values 资源限定符一致。 -->
-<locale-config xmlns:android="http://schemas.android.com/apk/res/android">
-    <locale android:name="zh-CN" />
-    <locale android:name="en-US" />
-</locale-config>

@@ -16,8 +16,8 @@ import (
 
 	"abox/internal/inst"
 	"abox/internal/mnt"
-"abox/internal/passwd"
 	"abox/internal/netcfg"
+	"abox/internal/passwd"
 	"abox/internal/wire"
 
 	"golang.org/x/sys/unix"
@@ -51,7 +51,23 @@ type holderOpts struct {
 	Net    string
 	Self   string
 	Shares []inst.Share
+	Init   initSpec
 }
+
+// initSpec 是守护进程交给 holder 的自启意图。
+//
+// 三种模式而不是「一个布尔 + 一个列表」：`--exec` 是覆盖容器目录的显式入口，
+// 而 `--no-init` 是容器里放坏了脚本时的逃生门，三者语义互斥，混在一个字段里迟早串味。
+type initSpec struct {
+	Mode string   `json:"mode"`
+	Cmds []string `json:"cmds,omitempty"`
+}
+
+const (
+	initModeDir  = "dir"  // 扫容器里的 /etc/abox.init.d
+	initModeCmds = "cmds" // 只用 --exec 给的命令
+	initModeOff  = "off"  // --no-init：什么都不起
+)
 
 // specMsg 是守护进程通过 stdin 交给 holder 的网络结果。
 type specMsg struct {
@@ -77,6 +93,7 @@ func RunHolder(args []string) error {
 		net:      opts.Net,
 		shares:   opts.Shares,
 		self:     opts.Self,
+		init:     opts.Init,
 		sessions: make(map[string]*session),
 		reaper:   newReaper(),
 	}
@@ -91,13 +108,14 @@ type holder struct {
 	rootfs string
 	sock   string
 	shell  string
-	user string
+	user   string
 	// acct 是 user 解析出来的容器账号；nil 就是 root（不改身份）。
-	acct *passwd.User
+	acct   *passwd.User
 	net    string
 	self   string
 	shares []inst.Share
 	resolv string
+	init   initSpec
 
 	ln       net.Listener
 	mu       sync.Mutex
@@ -141,6 +159,7 @@ func (h *holder) serve() error {
 	go h.reaper.run()
 	h.watchSignals()
 	h.notifyReady()
+	h.startInit()
 
 	for {
 		c, err := ln.Accept()
@@ -304,6 +323,8 @@ func (h *holder) handleConn(c *wire.Conn) {
 		h.opList(c)
 	case wire.OpKill:
 		h.opKill(c, req)
+	case wire.OpResize:
+		h.opResize(c, req)
 	case wire.OpStatus:
 		h.opStatus(c)
 	case "shutdown":
@@ -424,6 +445,29 @@ func (h *holder) opKill(c *wire.Conn, req wire.Request) {
 		return
 	}
 	_ = c.WriteEvent(wire.Event{Kind: wire.KindOK, Session: s.id})
+}
+
+// opResize 改一个已存在会话的窗口大小：holder 对它持有的 PTY 发 TIOCSWINSZ，
+// 内核随即给前台进程组发 SIGWINCH，vim 这类程序自己重画。
+//
+// 会话号不存在必须报错，不能静默成功：App 在会话已经退出后仍可能发来一次 resize，
+// 回一句 OK 会让它以为尺寸已经同步好，之后每一行错位都会被算到渲染层头上。
+func (h *holder) opResize(c *wire.Conn, req wire.Request) {
+	id := req.Session
+	if id == "" {
+		id = "1" // 与 opShell 的缺省会话号一致
+	}
+	s := h.session(id)
+	if s == nil || s.finished() {
+		_ = c.WriteEvent(wire.Event{Kind: wire.KindError,
+			Message: "会话 " + id + " 不存在（abox sessions -n " + h.name + " 看现有会话）"})
+		return
+	}
+	if err := s.resize(req.Cols, req.Rows); err != nil {
+		_ = c.WriteEvent(wire.Event{Kind: wire.KindError, Message: err.Error()})
+		return
+	}
+	_ = c.WriteEvent(wire.Event{Kind: wire.KindOK, Session: id})
 }
 
 func (h *holder) opStatus(c *wire.Conn) {
@@ -572,10 +616,18 @@ func parseHolderArgs(args []string) (holderOpts, error) {
 			}
 		case "--self":
 			o.Self = val
+		case "--init":
+			if err := json.Unmarshal([]byte(val), &o.Init); err != nil {
+				return o, fmt.Errorf("解析自启配置失败: %w", err)
+			}
 		}
 	}
 	if o.Rootfs == "" || o.Sock == "" {
 		return o, errors.New("__holder 需要 --rootfs 与 --sock")
+	}
+	if o.Init.Mode == "" {
+		// 旧守护进程不会传 --init：默认按容器目录走
+		o.Init.Mode = initModeDir
 	}
 	return o, nil
 }
@@ -605,4 +657,129 @@ func existsInRootfs(rootfs, p string) bool {
 	}
 	_, err := os.Lstat(full)
 	return err == nil
+}
+
+// initLogDir 是本次实例的自启日志目录：socket 就在实例目录里，从它反推最稳。
+func (h *holder) initLogDir() string {
+	return filepath.Join(filepath.Dir(h.sock), "init")
+}
+
+// pickInitScripts 列出容器自启目录里要跑的东西，按文件名升序。
+//
+// 返回的第二个值是「被跳过的项与原因」，全部写进 holder 日志：一个脚本没跑起来
+// 却查不到为什么，是自启功能最容易让人放弃的地方。
+// 目录不存在不算错——绝大多数容器根本不会放东西进去。
+func pickInitScripts(rootfs string) (run []string, skipped []string) {
+	dir := filepath.Join(rootfs, inst.InitDirInContainer)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, nil
+	}
+	for _, e := range entries {
+		name := e.Name()
+		rel := inst.InitDirInContainer + "/" + name
+		switch {
+		case e.IsDir():
+			// 子目录是给人分组用的（我们不递归），当异常报只会刷屏
+			continue
+		case strings.HasPrefix(name, "."):
+			continue // 编辑器留下的 .swp/.orig 之类，不值得单独解释
+		case strings.HasSuffix(name, ".disabled"), strings.HasSuffix(name, "~"):
+			skipped = append(skipped, rel+" 已停用（后缀 .disabled / ~）")
+			continue
+		}
+		// 符号链接要跟到目标：rc.d 那套「启用=建软链」的做法在这里照样能用。
+		st, serr := os.Stat(filepath.Join(rootfs, rel))
+		if serr != nil || st.IsDir() {
+			skipped = append(skipped, rel+" 指向不存在或是目录")
+			continue
+		}
+		if st.Mode()&0o111 == 0 {
+			skipped = append(skipped, rel+" 没有可执行位（chmod +x "+rel+"）")
+			continue
+		}
+		run = append(run, rel)
+	}
+	return run, skipped
+}
+
+// startInit 在容器就绪后把自启项各起成一个分离会话。
+//
+// 只负责「起一次」，不负责「挂了就再拉起来」：重启策略、依赖顺序、日志轮转是
+// runit / s6 那类监督器的活，用户在容器目录里放一个 `exec runsvdir -P /etc/sv`
+// 就全有了。ABox 多做一套期望态只会多出第二个要 debug 的监督器。
+func (h *holder) startInit() {
+	if h.init.Mode == initModeOff {
+		fmt.Fprintf(os.Stderr, "abox holder(%s): 已按 --no-init 跳过自启\n", h.name)
+		return
+	}
+	var items []initItem
+	switch h.init.Mode {
+	case initModeCmds:
+		for _, c := range h.init.Cmds {
+			items = append(items, initItem{Label: "exec", Argv: []string{"/bin/sh", "-c", c}, Show: c})
+		}
+	default:
+		run, skipped := pickInitScripts(h.rootfs)
+		for _, rel := range skipped {
+			fmt.Fprintf(os.Stderr, "abox holder(%s): 自启跳过 %s\n", h.name, rel)
+		}
+		for _, rel := range run {
+			items = append(items, initItem{
+				Label: filepath.Base(rel), Argv: []string{rel}, Show: rel,
+			})
+		}
+	}
+	if len(items) == 0 {
+		return
+	}
+	if len(items) > inst.MaxInitEntries {
+		fmt.Fprintf(os.Stderr, "abox holder(%s): 自启条目 %d 个，只起前 %d 个\n",
+			h.name, len(items), inst.MaxInitEntries)
+		items = items[:inst.MaxInitEntries]
+	}
+	logDir := h.initLogDir()
+	for i, it := range items {
+		n := i + 1
+		log := filepath.Join(logDir, fmt.Sprintf("%d-%s.log", n, sanitizeLogPart(it.Label)))
+		s, err := h.newSession(sessionSpec{
+			ID:      fmt.Sprintf("init-%d", n),
+			Argv:    it.Argv,
+			Persist: true,
+			LogFile: log,
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "abox holder(%s): 自启 %d) %s 起不来: %v\n", h.name, n, it.Show, err)
+			continue
+		}
+		fmt.Fprintf(os.Stderr, "abox holder(%s): 自启 %d) %s -> pid=%d 日志 %s\n",
+			h.name, n, it.Show, s.pid, log)
+	}
+}
+
+// initItem 是一条自启记录：容器目录里的脚本，或 --exec 给出的一行命令。
+type initItem struct {
+	Label string
+	Argv  []string
+	Show  string
+}
+
+// sanitizeLogPart 把日志文件名里的字符收进安全集：别名与脚本名不该能逃出目录。
+func sanitizeLogPart(s string) string {
+	out := make([]rune, 0, len(s))
+	for _, r := range s {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_', r == '.':
+			out = append(out, r)
+		default:
+			out = append(out, '_')
+		}
+	}
+	if len(out) > 40 {
+		out = out[:40]
+	}
+	if len(out) == 0 {
+		return "init"
+	}
+	return string(out)
 }

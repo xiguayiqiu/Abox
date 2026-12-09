@@ -98,5 +98,5 @@ app/src/main/java/com/yiqiu/gycore/abox/
 
 - 欢迎流程只实现了「同意条款」这一关，环境确认 / 安装 / 上手三步还没迁。
 - 引导页（Guide）、目录选择器（PathPicker）、发行版下载界面（CloudRepo）、更新卡片界面、Doctor 弹窗未迁。
-- 启动图标暂时用 `drawable/abox_logo.png`，没有自适应图标；需要按 `Abox-terminal/scripts/gen-android-icons.sh` 的路子补一个。
+- 启动图标暂时用 `drawable/abox_logo.png`，没有自适应图标；要补就自己出一套各尺寸图层，别再依赖已删除的独立终端工程脚本。
 - 未真机跑过：二进制安装/清理、软重启兜底链、rootfs 下载都要在设备上验证。

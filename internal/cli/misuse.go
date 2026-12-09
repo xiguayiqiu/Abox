@@ -8,7 +8,7 @@ import (
 // operationForms 是「操作名 → 正确写法」。
 //
 // 之所以要专门认一遍：`abox start -n alpine enter` 这类写法里，enter 会被当成
-// 第 1 个位置参数（发行版来源），于是用户看到「磁盘不可用: stat .../enter」，
+// 第 1 个位置参数（rootfs 目录），于是用户看到「rootfs 目录不可用: stat .../enter」，
 // 完全猜不到自己其实是想进实例。
 var operationForms = map[string]string{
 	"enter":    "abox -n %s enter",
@@ -31,7 +31,7 @@ func misuseHint(word, alias string) string {
 	}
 	w := strings.ToLower(strings.Trim(word, "/"))
 	if form, ok := operationForms[w]; ok {
-		return fmt.Sprintf("%q 是操作名，不是磁盘或 rootfs 目录。要进入已经启动的实例请写：%s",
+		return fmt.Sprintf("%q 是操作名，不是 rootfs 目录。要进入已经启动的实例请写：%s",
 			word, useForm(form, alias))
 	}
 	if best, dist := nearestOperation(w); best != "" && dist <= 2 && len(w) >= 3 {

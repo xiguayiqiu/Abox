@@ -6,15 +6,19 @@ import com.yiqiu.gycore.abox.abox.AboxCli.Companion.splitMarks
 import com.yiqiu.gycore.abox.abox.AboxCli.Companion.validAliasName
 import com.yiqiu.gycore.abox.core.Outcome
 import com.yiqiu.gycore.abox.core.Paths
+import com.yiqiu.gycore.abox.core.PortListen
+import com.yiqiu.gycore.abox.core.ProcNet
 import com.yiqiu.gycore.abox.core.Tr
 import com.yiqiu.gycore.abox.core.json
 import com.yiqiu.gycore.abox.root.AboxBin
 import com.yiqiu.gycore.abox.root.RootShell
 import com.yiqiu.gycore.abox.root.describe
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * abox CLI 的调用面。容器逻辑一律留在二进制里，App 只负责拼命令、解 JSON、给界面读数——
@@ -107,7 +111,40 @@ class AboxCli(
             args.add("-u")
             args.add(req.user.trim())
         }
+        // 自启：一行一条，按顺序传给 abox（可重复的 -x）。整段空白就是不声明，
+        // 让容器里的 /etc/abox.init.d 自己说话。
+        val cmds = req.init.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        if (cmds.size > MAX_INIT_CMDS) {
+            return Outcome.fail(tr[R.string.abox_init_too_many, MAX_INIT_CMDS, cmds.size])
+        }
+        cmds.forEach {
+            args.add("-x")
+            args.add(it)
+        }
+        if (req.ports.isNotBlank()) {
+            // 坏端口在提交前就拒：`-fd 8080,` 少一个端口比整个启动失败难查得多
+            val normalized = normalizePorts(req.ports)
+                ?: return Outcome.fail(tr[R.string.abox_ports_invalid])
+            args.add("-fd")
+            args.add(normalized)
+        }
         return runText(120, args)
+    }
+
+    /**
+     * 与 Go 侧 `inst.ParsePorts` 同一套规则：只收 1-65535，逗号分隔，去重升序。
+     * 空项、非数字、越界一律返回 null；没有有效端口也返回 null（调用方只在非空时进来）。
+     */
+    private fun normalizePorts(raw: String): String? {
+        val out = sortedSetOf<Int>()
+        raw.split(",").forEach { piece ->
+            val token = piece.trim()
+            if (token.isEmpty()) return null
+            val n = token.toIntOrNull() ?: return null
+            if (n !in 1..65535) return null
+            out.add(n)
+        }
+        return out.joinToString(",").ifEmpty { null }
     }
 
     suspend fun stop(name: String, force: Boolean = false, keep: Boolean = false): Outcome<Unit> {
@@ -121,7 +158,7 @@ class AboxCli(
     suspend fun stopAll(): Outcome<Unit> = runText(120, listOf("stop", "all"))
 
     /**
-     * 删掉方案记录的 rootfs 落点（解包目录或 ext4 镜像）。
+     * 删掉方案记录的 rootfs 落点（解包出来的目录）。
      *
      * 之前只认 `ABOX_HOME` 底下的路径，可解包区在 `/data/local/Abox/Roofs`——
      * 两个前缀不相交，于是「删方案顺带删 rootfs」这条路**从来没成功过**，一律 BADPATH。
@@ -162,6 +199,86 @@ class AboxCli(
             args = listOf("-n", name, "exec=$command", "-j"),
         )
     }
+
+    /**
+     * 容器里的服务清单（`arun ls -j`）。
+     *
+     * 三种结局要分开：容器里没装 arun、装了但监督进程没跑、跑着但列表为空——
+     * 界面对这三件事的动作完全不同（装入 / 起实例 / 建定义），混成「空列表」就都没法用。
+     */
+    suspend fun arunList(name: String): ArunList {
+        val out = runArun(name, "ls -j") ?: return ArunList(error = tr[R.string.abox_bad_output])
+        if (out.code == 127 || (out.stdout.isBlank() && out.stderr.contains("not found"))) {
+            return ArunList(missing = true)
+        }
+        if (out.code != 0 && out.stdout.isBlank()) {
+            return ArunList(error = out.stderr.ifBlank { tr[R.string.abox_exec_failed] })
+        }
+        val payload = runCatching {
+            json.decodeFromString(ArunListPayload.serializer(), out.stdout)
+        }.getOrNull()
+            ?: return ArunList(error = tr[R.string.abox_bad_output])
+        return ArunList(rows = payload.services, supervisorDown = !payload.supervising)
+    }
+
+    /** 下发一个 arun 操作；返回 null 表示成功，否则是给人看的原因。 */
+    suspend fun arunRun(name: String, op: String, svc: String): String? {
+        // 名字要拼进容器里的一条命令：空白会拆出第二个参数，引号会改掉整条命令的边界
+        if (svc.isEmpty() || svc.any { c -> c.isWhitespace() || c == '\'' || c == '"' }) {
+            return tr[R.string.abox_service_name_invalid, svc]
+        }
+        val out = runArun(name, "$op $svc") ?: return tr[R.string.abox_bad_output]
+        if (out.code == 0) return null
+        return out.stderr.ifBlank { out.stdout }.ifBlank { tr[R.string.abox_exit_code, out.code] }
+    }
+
+    /** 取服务日志末尾若干行：读文件不要求监督进程活着，崩完之后更要看得着日志。 */
+    suspend fun arunLogs(name: String, svc: String, lines: Int = 120): String? =
+        runArun(name, "logs $svc -n $lines")?.let { out ->
+            if (out.code == 0) out.stdout else (out.stderr.ifBlank { out.stdout })
+        }
+
+    /**
+     * 容器进程正在监听的端口（tcp LISTEN + udp 已绑定）。
+     *
+     * 共享 netns 下 `/proc/net/tcp` 是整机的监听表，所以取数时带上 `id -u`，
+     * 由 [ProcNet.parse] 按 uid 只留容器自己的（root 或实例的 -u 账号）。
+     */
+    suspend fun networkPorts(name: String): Outcome<List<PortListen>> {
+        // 标记行必须用双引号：单引号会让 $(id -u) 原样输出，uid 过滤就失效了
+        val cmd = "echo \"# me ${'$'}(id -u)\"; " +
+            "for f in /proc/net/tcp /proc/net/tcp6; do [ -r ${'$'}f ] && echo \"# tcp\" && sed 1d ${'$'}f; done; " +
+            "for f in /proc/net/udp /proc/net/udp6; do [ -r ${'$'}f ] && echo \"# udp\" && sed 1d ${'$'}f; done"
+        val r = exec(name, cmd)
+        if (!r.ok) return Outcome.fail(r.error ?: tr[R.string.abox_exec_failed])
+        val obj = r.data as? JsonObject ?: return Outcome.fail(tr[R.string.abox_bad_output])
+        val out = (obj["stdout"] as? JsonPrimitive)?.content.orEmpty()
+        if (out.isEmpty()) return Outcome.fail(tr[R.string.abox_procnet_missing])
+        return Outcome.ok(ProcNet.parse(out))
+    }
+
+    /** 在容器里跑一条 `arun …` 并解开 abox exec 的那层 JSON。 */
+    private suspend fun runArun(name: String, args: String): ExecPayload? {
+        val r = exec(name, "arun $args")
+        if (!r.ok) return null
+        val el = r.data ?: return null
+        return runCatching { json.decodeFromJsonElement(ExecPayload.serializer(), el) }.getOrNull()
+    }
+
+    /** abox `exec -j` 回的对象（我们只关心这三项）。 */
+    @Serializable
+    private data class ExecPayload(
+        val stdout: String = "",
+        val stderr: String = "",
+        val code: Int = 0,
+    )
+
+    /** arun ls -j 的载荷：{"supervising":bool,"services":[…]} */
+    @Serializable
+    private data class ArunListPayload(
+        val supervising: Boolean = false,
+        val services: List<ServiceRow> = emptyList(),
+    )
 
     suspend fun listDir(path: String): Outcome<DirListing> {
         val target = path.ifEmpty { "/data/local/tmp" }
@@ -269,13 +386,18 @@ class AboxCli(
     private fun describe(t: Throwable): String = com.yiqiu.gycore.abox.root.describe(t)
 
     companion object {
+        /** 与 Go 侧 `inst.MaxInitEntries` 同一个上限：提交前拦住比让 abox 报错好查。 */
+        const val MAX_INIT_CMDS = 32
+
         fun isArchivePath(p: String): Boolean {
             val l = p.lowercase()
             return listOf(".tar", ".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.zst", ".tzst").any { l.endsWith(it) }
         }
 
         fun validAliasName(s: String): Boolean {
-            if (s.isEmpty() || s.startsWith(".")) return false
+            // 上限 32：与 abox 侧 nameRe 的 `[A-Za-z0-9][A-Za-z0-9._-]{0,31}` 对齐，
+            // 长的存进去也只会在使用时被 abox 拒掉，报错点离操作越远越难查。
+            if (s.isEmpty() || s.length > 32 || s.startsWith(".")) return false
             return s.all { (it.isLetterOrDigit() && it.code < 128) || it == '.' || it == '_' || it == '-' }
         }
 
@@ -295,3 +417,11 @@ class AboxCli(
 
 private fun <T> decode(serializer: KSerializer<T>, raw: String): T? =
     runCatching { json.decodeFromString(serializer, raw.trim()) }.getOrNull()
+
+/** arunList 的结果：missing 与 supervisorDown 互斥地描述「为什么列表是空的」。 */
+data class ArunList(
+    val rows: List<ServiceRow> = emptyList(),
+    val missing: Boolean = false,
+    val supervisorDown: Boolean = false,
+    val error: String? = null,
+)

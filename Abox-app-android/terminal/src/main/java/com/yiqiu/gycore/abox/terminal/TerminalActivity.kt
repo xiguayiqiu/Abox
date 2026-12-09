@@ -3,16 +3,23 @@ package com.yiqiu.gycore.abox.terminal
 import android.content.ClipboardManager
 import android.content.ClipData
 import android.content.Context
+import android.graphics.SurfaceTexture
+import android.media.MediaPlayer
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.Surface
+import android.view.TextureView
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.widget.ImageButton
 import android.widget.LinearLayout
+import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.activity.addCallback
 import androidx.appcompat.app.AlertDialog
@@ -29,6 +36,9 @@ class TerminalActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_NAME = "instance"
         const val EXTRA_SESSION = "session"
+
+        /** 尺寸变化后等多久再同步：够覆盖一次软键盘动画。 */
+        const val RESIZE_DEBOUNCE_MS = 250L
     }
 
     private lateinit var prefs: TermPrefs
@@ -51,10 +61,23 @@ class TerminalActivity : AppCompatActivity() {
     private var shiftDown = false
 
     private val main = Handler(Looper.getMainLooper())
-    private var pendingStty: Runnable? = null
-    private var lastSttyCols = -1
+    private var pendingResize: Runnable? = null
+    /** 上一次告诉容器的尺寸，用来吃掉重复的 layout 回调（键盘动画会连着报好几次）。 */
+    private var lastSentSize = 0 to 0
     // 本页创建时用的主题；偏好被外部改掉后返回本页时整页重建换肤
     private var appliedTheme = ""
+
+    // 视频背景：TextureView 出画面、MediaPlayer 出帧，透明度只是 View.setAlpha
+    private var videoView: TextureView? = null
+    private var videoPlayer: MediaPlayer? = null
+    /** 正在放的路径。只有它变了才重建播放器——调透明度不该让画面闪一下。 */
+    private var playingPath: String? = null
+    private var videoWidth = 0
+    private var videoHeight = 0
+
+    /** 背景尺寸的基准：终端区没被键盘压矮时的宽高，见 applyVideoLayout 的注释。 */
+    private var videoHolderWidth = 0
+    private var videoHolderHeight = 0
 
     /** TerminalRenderer 收的是像素；偏好按 sp 存，调用前换算。 */
     private fun fontPx(sp: Int): Int =
@@ -88,7 +111,7 @@ class TerminalActivity : AppCompatActivity() {
 
         override fun onCopyTextToClipboard(session: TerminalSession, text: String) {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            cm.setPrimaryClip(ClipData.newPlainText("Abox-Terminal", text))
+            cm.setPrimaryClip(ClipData.newPlainText("Abox", text))
         }
 
         override fun onPasteTextFromClipboard(session: TerminalSession) {
@@ -201,6 +224,12 @@ class TerminalActivity : AppCompatActivity() {
         titleText = findViewById(R.id.term_title)
         statusText = findViewById(R.id.term_status)
         terminalView = findViewById(R.id.terminal_view)
+        videoView = findViewById(R.id.background_video)
+        // adjustResize 下软键盘会改终端区高度：TextureView 的尺寸必须跟着重算，否则画面当场走形。
+        // 挂在父容器而不是 TextureView 上——它自己的尺寸正是我们要改的。
+        (videoView?.parent as? View)?.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            applyVideoLayout()
+        }
         sessionStrip = findViewById(R.id.session_strip)
         // setTextSize 传 mRenderer==null 时默认用 MONOSPACE 字体；字体族随后由 applyAppearance 套用
         terminalView.setTerminalViewClient(bridge)
@@ -214,7 +243,7 @@ class TerminalActivity : AppCompatActivity() {
         window.setLightStatusBar(false)
         wireBack()
         action(R.id.btn_close, R.string.close) { finish() }
-        action(R.id.btn_fit, R.string.fit) { sendStty(true) }
+        action(R.id.btn_fit, R.string.fit) { syncWinsize(force = true) }
         action(R.id.btn_paste, R.string.paste) { pasteFromClipboard() }
         action(R.id.btn_reconnect, R.string.reconnect) { reconnect() }
 
@@ -240,6 +269,7 @@ class TerminalActivity : AppCompatActivity() {
         terminalView.setTypeface(prefs.typeface)
         // 解码结果按「路径+修改时间」缓存，只有第一次（或换图）真的解，onResume 重复调不花钱
         terminalView.setTerminalBackground(prefs.backgroundBitmap, prefs.backgroundAlpha)
+        applyVideoBackground()
         terminalView.updateSize()
         applyCursorBlink()
     }
@@ -259,6 +289,8 @@ class TerminalActivity : AppCompatActivity() {
         }
         // 字号/字体/光标即时生效
         if (session?.emulator != null) applyAppearance()
+        // 背景视频跟会话无关：设置页改过路径或透明度，回到这页就得跟上
+        applyVideoBackground()
         refreshSessions()
         // 设置页可能改了按键表，两边只共用偏好、没有回调
         rebuildKeyRows()
@@ -326,9 +358,17 @@ class TerminalActivity : AppCompatActivity() {
                 text = k.label
                 contentDescription = k.label
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                setOnClickListener { pressKey(k) }
+                setOnClickListener {
+                    keyHaptic(this)
+                    pressKey(k)
+                }
                 if (k.longPayload.isNotEmpty()) {
-                    setOnLongClickListener { sendPayload(k.longPayload); true }
+                    // 长按是另一个 payload（比如 - 长按出 |），没有反馈就分不清自己按到了哪个
+                    setOnLongClickListener {
+                        keyHaptic(this)
+                        sendPayload(k.longPayload)
+                        true
+                    }
                 }
             }
             if (k.payload in SpecialKeys.STICKY) {
@@ -337,6 +377,11 @@ class TerminalActivity : AppCompatActivity() {
             row!!.addView(key)
         }
         refreshSticky()
+    }
+
+    /** 按键触感：档位来自终端设置，系统触感关了则整体无效。 */
+    private fun keyHaptic(v: android.view.View) {
+        prefs.keyHapticConstant()?.let { v.performHapticFeedback(it) }
     }
 
     /**
@@ -382,7 +427,8 @@ class TerminalActivity : AppCompatActivity() {
             return
         }
         statusText.text = getString(R.string.connecting)
-        val cmd = AboxEnv.shellCommandFor(instanceName, sessionNo)
+        val size = terminalView.preferredWindowSize()
+        val cmd = AboxEnv.shellCommandFor(instanceName, sessionNo, cols = size[0], rows = size[1])
         if (cmd == null) {
             statusText.text = getString(R.string.no_abox)
             return
@@ -394,12 +440,10 @@ class TerminalActivity : AppCompatActivity() {
         val s = PipeTerminalSession(
             argv, env, prefs.scrollback, bridge,
             { main.post { /* 退出提示走 onSessionFinished，这里只留扩展位 */ } },
-            { cols, _ ->
-                if (prefs.sttyOnResize && cols != lastSttyCols) sendStty(false)
-            },
+            { _, _ -> syncWinsize(force = false) },
         )
         session = s
-        lastSttyCols = -1
+        lastSentSize = size[0] to size[1]
         terminalView.attachSession(s)
         terminalView.requestFocus()
     }
@@ -551,23 +595,33 @@ class TerminalActivity : AppCompatActivity() {
     }
 
     /**
-     * 本地侧是裸管道，abox 进程没有控制终端、收不到 SIGWINCH，容器里的会话 PTY 一直是
-     * 建会话时的 80x24；靠往会话里写一行 stty 纠正，随后 \f（Ctrl-L）重画屏幕。
-     * 与旧 Abox-app 终端的「适配」同款。
+     * 把视图的行列数告诉容器里的会话 PTY。
+     *
+     * 本地是裸管道：abox 进程没有控制终端、收不到 SIGWINCH，尺寸只能显式传——建会话时走
+     * `shell --rows/--cols`，之后走 `abox resize`（holder 对 PTY 发 TIOCSWINSZ，内核再给
+     * 前台进程组发 SIGWINCH，程序自己重画）。
+     *
+     * 原来这里往会话里打字 `stty rows … cols …` + Ctrl-L。代价是那串字符会进到**程序的输入**：
+     * vim 正在跑的时候转个屏或弹键盘，`s t t y` + Enter 就被当成命令执行，画面当场被改——
+     * 这就是「vim 兼容性差」里最隐蔽的一条。
+     *
+     * 延时合并：软键盘弹出与转屏会连着报好几次尺寸，逐次起一个 su 进程没必要。
      */
-    private fun sendStty(force: Boolean) {
+    private fun syncWinsize(force: Boolean) {
         val s = session ?: return
         if (!s.isRunning) return
-        val emu = s.emulator ?: return
-        lastSttyCols = emu.mColumns
-        val seq = "stty rows ${emu.mRows} cols ${emu.mColumns} 2>/dev/null\r\u000c"
-        if (!force && pendingStty != null) main.removeCallbacks(pendingStty!!)
+        if (!force) pendingResize?.let { main.removeCallbacks(it) }
         val r = Runnable {
-            pendingStty = null
-            writeString(seq)
+            pendingResize = null
+            val emu = session?.emulator ?: return@Runnable
+            val cols = emu.mColumns
+            val rows = emu.mRows
+            if (cols to rows == lastSentSize) return@Runnable
+            lastSentSize = cols to rows
+            Thread { AboxEnv.resizeSession(instanceName, sessionNo, cols, rows) }.start()
         }
-        pendingStty = r
-        main.postDelayed(r, if (force) 0L else 700L)
+        pendingResize = r
+        main.postDelayed(r, if (force) 0L else RESIZE_DEBOUNCE_MS)
     }
 
     private fun pasteFromClipboard() {
@@ -575,7 +629,11 @@ class TerminalActivity : AppCompatActivity() {
         val clip = cm.primaryClip
         if (clip == null || clip.itemCount == 0) return
         val text = clip.getItemAt(0).coerceToText(this).toString()
-        if (text.isNotEmpty()) writeString(text)
+        if (text.isEmpty()) return
+        // 走仿真器的 paste()：它按 ?2004 决定要不要包 bracketed paste 标记，
+        // 并把 \n 归一成 \r。裸写的话多行粘贴在 vim 里会被 autoindent 串成楼梯。
+        val emu = session?.emulator
+        if (emu != null) emu.paste(text) else writeString(text)
     }
 
     /**
@@ -600,8 +658,151 @@ class TerminalActivity : AppCompatActivity() {
         }
     }
 
+    override fun onPause() {
+        super.onPause()
+        // 看不见就停解码：终端挂着不动时不该继续吃电
+        runCatching { if (videoPlayer?.isPlaying == true) videoPlayer?.pause() }
+    }
+
     override fun onDestroy() {
         super.onDestroy()
+        releaseVideo()
         session?.finishIfRunning()
+    }
+
+    /**
+     * 套用视频背景：路径决定放哪个文件，透明度走 [View.setAlpha]（GPU 合成，零逐帧代价）。
+     *
+     * TextureView 的 surface 在首帧布局前是 null，所以挂 listener 等它就绪再绑播放器；
+     * 这方法会被反复调（onCreate / onResume / 从设置页返回），靠 [playingPath] 比对
+     * 保证同一个文件不会重复起播。
+     */
+    private fun applyVideoBackground() {
+        val view = videoView ?: return
+        val path = prefs.backgroundVideo.takeIf { UserImages.exists(it) }
+        terminalView.setHasVideoBackground(path != null)
+        if (path == null) {
+            releaseVideo()
+            view.surfaceTextureListener = null
+            view.visibility = View.GONE
+            return
+        }
+        val t = prefs.backgroundAlpha.coerceIn(TermPrefs.MIN_TRANSPARENCY, TermPrefs.MAX_TRANSPARENCY)
+        view.alpha = 1f - t / 100f
+        view.visibility = View.VISIBLE
+        val surface = view.surfaceTexture
+        if (surface != null) bindVideo(path, surface) else view.surfaceTextureListener = videoSurfaceListener
+    }
+
+    private val videoSurfaceListener = object : TextureView.SurfaceTextureListener {
+        override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
+            val path = prefs.backgroundVideo
+            if (UserImages.exists(path)) bindVideo(path, surface)
+        }
+
+        override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
+            applyVideoLayout()
+        }
+
+        /** 返回 true 表示 surface 由我们自己释放；播放器必须在这之前放掉。 */
+        override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+            releaseVideo()
+            return true
+        }
+
+        override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
+    }
+
+    private fun bindVideo(path: String, surface: SurfaceTexture) {
+        if (playingPath == path && videoPlayer != null) {
+            runCatching { if (videoPlayer?.isPlaying != true) videoPlayer?.start() }
+            return
+        }
+        releaseVideo()
+        val player = MediaPlayer()
+        try {
+            player.setDataSource(path)
+            player.isLooping = true
+            // 背景视频不该出声：音量归零比换音频流可靠，也不会去抢音频焦点
+            player.setVolume(0f, 0f)
+            player.setOnVideoSizeChangedListener { _, width, height ->
+                videoWidth = width
+                videoHeight = height
+                main.post { applyVideoLayout() }
+            }
+            player.setOnPreparedListener {
+                it.setSurface(Surface(surface))
+                applyVideoLayout()
+                runCatching { it.start() }
+            }
+            player.setOnErrorListener { _, _, _ -> onVideoFailed(); true }
+            player.prepareAsync()
+            videoPlayer = player
+            playingPath = path
+        } catch (_: Exception) {
+            runCatching { player.release() }
+            onVideoFailed()
+        }
+    }
+
+    /** 设备解码不了（编码不支持、文件坏了、权限被收回）就当没有背景，不能把终端拖死。 */
+    private fun onVideoFailed() {
+        releaseVideo()
+        videoView?.let {
+            it.visibility = View.GONE
+            it.surfaceTextureListener = null
+        }
+        terminalView.setHasVideoBackground(false)
+    }
+
+    /**
+     * 让 TextureView 自己按视频比例取尺寸、居中盖住终端区——等价 ImageView 的 centerCrop。
+     *
+     * 不用 `setTransform` 那套矩阵：它的前提是「合成器把视频原样铺进 buffer」，各家行为并不一致，
+     * 于是要么拽变形、要么再叠一层拉伸；更要命的是软键盘弹出（adjustResize 改终端区高度）时
+     * 矩阵停在旧尺寸上，画面当场就走形了。这里尺寸由 layout 决定，改高度就重算，没有陈旧状态。
+     */
+    private fun applyVideoLayout() {
+        val view = videoView ?: return
+        val holder = view.parent as? View ?: return
+        val width = holder.width
+        val height = holder.height
+        if (width <= 0 || height <= 0 || videoWidth <= 0 || videoHeight <= 0) return
+        // 基准取「最矮也放得下的那块稳定尺寸」：软键盘只是把终端区压矮，不该让背景跟着重算。
+        // 宽度变了按转屏处理（重新立基准），高度只认更大的值。
+        if (width != videoHolderWidth) {
+            videoHolderWidth = width
+            videoHolderHeight = height
+        } else if (height > videoHolderHeight) {
+            videoHolderHeight = height
+        }
+        val scale = maxOf(
+            videoHolderWidth.toFloat() / videoWidth.toFloat(),
+            videoHolderHeight.toFloat() / videoHeight.toFloat(),
+        )
+        val params = view.layoutParams
+        val layoutWidth = Math.round(videoWidth * scale)
+        val layoutHeight = Math.round(videoHeight * scale)
+        val gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        if (params.width == layoutWidth && params.height == layoutHeight &&
+            (params as? FrameLayout.LayoutParams)?.gravity == gravity
+        ) return
+        params.width = layoutWidth
+        params.height = layoutHeight
+        (params as? FrameLayout.LayoutParams)?.gravity = gravity
+        view.layoutParams = params
+    }
+
+    private fun releaseVideo() {
+        videoPlayer?.let {
+            runCatching { if (it.isPlaying) it.pause() }
+            runCatching { it.release() }
+        }
+        videoPlayer = null
+        playingPath = null
+        videoWidth = 0
+        videoHeight = 0
+        videoHolderWidth = 0
+        videoHolderHeight = 0
     }
 }

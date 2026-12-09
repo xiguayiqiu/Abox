@@ -1,6 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 内置终端「特殊按键」编辑页文案（中文）。键与 values/strings.xml 里的 special_keys_* 一一对应。 -->
+<!--
+  主应用通用文案（中文）：应用名 + 内置终端「特殊按键」编辑页。
+  键与 values/strings.xml 一一对应。
+-->
 <resources>
+    <!-- 桌面名字走翻译目录，不再标 translatable=false：中文环境仍叫 Abox（品牌不译），
+         但以后要按语言改名只动这一行，不用再去改 manifest。 -->
+    <string name="app_name">Abox</string>
+
     <string name="special_keys_title">特殊按键</string>
     <string name="special_keys_summary_default">默认（%1$d 颗）</string>
     <string name="special_keys_summary_custom">已自定义（%1$d 颗）</string>

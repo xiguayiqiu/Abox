@@ -78,9 +78,9 @@ func TestDegradeNoteReadable(t *testing.T) {
 
 // 诊断文案必须给出能照抄的命令，而不是只把 errno 抛回来。
 func TestNSAdvice(t *testing.T) {
-	m := &inst.Meta{Name: "alpine", Image: "/data/alpine.ext4", Net: inst.NetNone}
+	m := &inst.Meta{Name: "alpine", Image: "/data/alpine-rootfs", Net: inst.NetNone}
 	net := nsAdvice(m, []nsItem{{key: "net"}})
-	for _, want := range []string{"-net", "abox start /data/alpine.ext4 -n alpine", "不会替你把不联网"} {
+	for _, want := range []string{"-net", "abox start -r /data/alpine-rootfs -n alpine", "不会替你把不联网"} {
 		if !strings.Contains(net, want) {
 			t.Errorf("net 被拒的提示里缺 %q:\n%s", want, net)
 		}
@@ -91,16 +91,16 @@ func TestNSAdvice(t *testing.T) {
 			t.Errorf("mount 被拒的提示里缺 %q:\n%s", want, mnt)
 		}
 	}
-	dir := &inst.Meta{Name: "alpine", Image: "/data/alpine-rootfs", Source: inst.SrcDir, Net: inst.NetNone}
+	dir := &inst.Meta{Name: "alpine", Image: "/data/alpine-rootfs", Net: inst.NetNone}
 	d := nsAdvice(dir, []nsItem{{key: "net"}})
 	if !strings.Contains(d, "abox start -r /data/alpine-rootfs") {
-		t.Errorf("目录来源的命令该带 -r:\n%s", d)
+		t.Errorf("来源命令该带 -r:\n%s", d)
 	}
 }
 
 // holder 一次都没拉起来时，错误里要能看出试了什么、下一步做什么。
 func TestHolderStartErrorReadable(t *testing.T) {
-	m := &inst.Meta{Name: "alpine", Image: "/data/alpine.ext4", Net: inst.NetNone}
+	m := &inst.Meta{Name: "alpine", Image: "/data/alpine-rootfs", Net: inst.NetNone}
 	err := holderStartError(m, []string{
 		"unshare(mount+uts+ipc+net): operation not permitted",
 		"unshare(mount+ipc+net): operation not permitted",

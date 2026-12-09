@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.Typeface
+import android.view.HapticFeedbackConstants
 
 /** 终端外观与行为偏好，全部落在 SharedPreferences。独立于主应用可能已有的 Prefs。 */
 class TermPrefs(context: Context) {
@@ -51,13 +52,22 @@ class TermPrefs(context: Context) {
 
     /** 默认字号（sp）。 */
     var fontSizeSp: Int
-        get() = sp.getInt("font_size", 15)
+        get() = sp.getInt("font_size", 15).coerceIn(MIN_FONT, MAX_FONT)
         set(v) = sp.edit().putInt("font_size", v).apply()
 
     /** 背景图片：`/storage/emulated/0/Abox/Background/` 里某张图的绝对路径；空串就是不用背景。 */
     var backgroundImage: String
         get() = sp.getString("background_image", "") ?: ""
         set(v) = sp.edit().putString("background_image", v).apply()
+
+    /**
+     * 背景视频：同一目录里某个视频文件的绝对路径，空串就是不用。
+     * 与 [backgroundImage] 互斥（选一个会清空另一个），但分成两个键存：
+     * 图片那条已经发出去了，动它的语义会把老用户的设置读成视频路径。
+     */
+    var backgroundVideo: String
+        get() = sp.getString("background_video", "") ?: ""
+        set(v) = sp.edit().putString("background_video", v).apply()
 
     /** 背景透明度：0 = 图片完全显示，100 = 完全透明。存的是「透明度」而不是 alpha，界面上才不用反着说。 */
     var backgroundAlpha: Int
@@ -78,6 +88,35 @@ class TermPrefs(context: Context) {
         get() = sp.getBoolean("cursor_blink", true)
         set(v) = sp.edit().putBoolean("cursor_blink", v).apply()
 
+    /**
+     * 特殊按键的振动档位：off / light / normal / heavy。默认 normal：按下去没有触感，
+     * 长按与单击在手感上分不出来。
+     *
+     * 走 View.performHapticFeedback 而不是 Vibrator：前者不需要 VIBRATE 权限，
+     * 而且自动尊重系统的「触摸反馈」开关——用户在系统里关了触感，这里就不该硬震。
+     * 档位靠不同的 HapticFeedbackConstants 拉开手感，见 [keyHapticConstant]。
+     *
+     * 旧版只有布尔 key_haptics（默认开）：没写过新键时按它翻译一次，关→off、开→normal。
+     */
+    var keyHaptics: String
+        get() {
+            sp.getString(KEY_HAPTICS_LEVEL, null)?.let {
+                return if (it in KEY_HAPTICS_LEVELS) it else LEVEL_NORMAL
+            }
+            return if (sp.getBoolean(LEGACY_KEY_HAPTICS, true)) LEVEL_NORMAL else LEVEL_OFF
+        }
+        set(v) = sp.edit()
+            .putString(KEY_HAPTICS_LEVEL, if (v in KEY_HAPTICS_LEVELS) v else LEVEL_NORMAL)
+            .apply()
+
+    /** 档位对应的 HapticFeedbackConstants；off 返回 null。 */
+    fun keyHapticConstant(level: String = keyHaptics): Int? = when (level) {
+        LEVEL_OFF -> null
+        LEVEL_LIGHT -> HapticFeedbackConstants.KEYBOARD_TAP
+        LEVEL_HEAVY -> HapticFeedbackConstants.LONG_PRESS
+        else -> HapticFeedbackConstants.VIRTUAL_KEY
+    }
+
     /** 响铃：silent / vibrate / sound。 */
     var bell: String
         get() = sp.getString("bell", "vibrate") ?: "vibrate"
@@ -87,11 +126,6 @@ class TermPrefs(context: Context) {
     var scrollback: Int
         get() = sp.getInt("scrollback", 2000)
         set(v) = sp.edit().putInt("scrollback", v).apply()
-
-    /** 列数变化（转屏/分屏）后自动写 stty + 清屏。 */
-    var sttyOnResize: Boolean
-        get() = sp.getBoolean("stty_on_resize", true)
-        set(v) = sp.edit().putBoolean("stty_on_resize", v).apply()
 
     /** 底部特殊按键表（JSON 字符串）；没配过或配坏了都用 SpecialKeys.DEFAULT。 */
     var specialKeys: String
@@ -113,8 +147,10 @@ class TermPrefs(context: Context) {
         sp.edit().putInt("last_session_$instance", session).apply()
 
     companion object {
-        const val MIN_FONT = 10
-        const val MAX_FONT = 28
+        // 字号区间：2sp 到 40sp。下限留给「一屏塞下整份输出的」极端需求，
+        // 上限到 40 是因为再大就只剩几个字，编辑类操作已经没法用了。
+        const val MIN_FONT = 2
+        const val MAX_FONT = 40
         // 光标闪烁周期（ms），落在 TerminalView 允许区间内
         const val CURSOR_BLINK_RATE_MS = 500
 
@@ -122,5 +158,15 @@ class TermPrefs(context: Context) {
         const val MIN_TRANSPARENCY = 0
         const val MAX_TRANSPARENCY = 100
         const val DEFAULT_TRANSPARENCY = 30
+
+        // 特殊按键振动档位，顺序就是设置页里的选项顺序。
+        const val LEVEL_OFF = "off"
+        const val LEVEL_LIGHT = "light"
+        const val LEVEL_NORMAL = "normal"
+        const val LEVEL_HEAVY = "heavy"
+        val KEY_HAPTICS_LEVELS = listOf(LEVEL_OFF, LEVEL_LIGHT, LEVEL_NORMAL, LEVEL_HEAVY)
+
+        private const val KEY_HAPTICS_LEVEL = "key_haptics_level"
+        private const val LEGACY_KEY_HAPTICS = "key_haptics"
     }
 }

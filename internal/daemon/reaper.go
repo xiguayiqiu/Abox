@@ -1,6 +1,6 @@
 // Package daemon 实现 abox 的两个常驻角色：
 //
-//	__daemon  守护进程：挂载 ext4、编排网络、持有实例生命周期
+//	__daemon  守护进程：准备 rootfs 挂载、编排网络、持有实例生命周期
 //	__holder  容器会话进程：在新命名空间里充当容器 PID 1，派生 exec/shell 会话
 //	__entry   一次性入口：setsid + 抢控制终端 + chroot 后 exec 真实命令
 package daemon

@@ -73,15 +73,9 @@ func TestSourceSpecMakesPathsAbsolute(t *testing.T) {
 }
 
 func TestSourceDisplayHelpers(t *testing.T) {
-	dir := &inst.Meta{Image: "/data/local/tmp/alpine-rootfs", Source: inst.SrcDir}
+	dir := &inst.Meta{Image: "/data/local/tmp/alpine-rootfs"}
 	if sourceShown(dir) != "/data/local/tmp/alpine-rootfs/" {
-		t.Errorf("目录来源该带尾斜杠: %s", sourceShown(dir))
-	}
-	if startSourceFlag(dir) != "-r " {
-		t.Errorf("目录来源重启要提示 -r: %q", startSourceFlag(dir))
-	}
-	if sourceLabel() != "rootfs 目录" {
-		t.Error("来源叫法不对")
+		t.Errorf("来源该带尾斜杠: %s", sourceShown(dir))
 	}
 }
 

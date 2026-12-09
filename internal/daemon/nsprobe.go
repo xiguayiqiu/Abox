@@ -197,22 +197,14 @@ func nsAdvice(m *inst.Meta, bad []nsItem) string {
 	case saw["net"]:
 		b.WriteString("  网络空间建不起来，而「只有 lo」和「共享 Android 网络」是两种不同的承诺，\n")
 		b.WriteString("  abox 不会替你把不联网悄悄变成联网。这台机器上只能用共享网络：\n")
-		b.WriteString(fmt.Sprintf("    abox start %s%s -n %s -net", startFlag(m), m.Image, m.Name))
+		b.WriteString(fmt.Sprintf("    abox start -r %s -n %s -net", m.Image, m.Name))
 	default:
 		b.WriteString("  单项都能建、一起建不行：先按最小组合试一次，确认不是某个组合被策略拒绝：\n")
-		b.WriteString(fmt.Sprintf("    abox start %s%s -n %s -net\n", startFlag(m), m.Image, m.Name))
+		b.WriteString(fmt.Sprintf("    abox start -r %s -n %s -net\n", m.Image, m.Name))
 		b.WriteString("  abox 已经在内部试过更小的组合（退让 uts/ipc）仍失败，所以停在这里。\n")
 	}
-	b.WriteString("  完整诊断：abox doctor -i " + m.Image)
+	b.WriteString("  完整诊断：abox doctor -r " + m.Image)
 	return b.String()
-}
-
-// startFlag 复用 CLI 的写法：目录来源要带 -r。
-func startFlag(m *inst.Meta) string {
-	if m.FromDir() {
-		return "-r "
-	}
-	return ""
 }
 
 // degradeNote 解释这次启动退让了什么。

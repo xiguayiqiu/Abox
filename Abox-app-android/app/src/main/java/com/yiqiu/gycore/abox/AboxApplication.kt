@@ -29,7 +29,7 @@ class Container(app: Application) {
     val cli = AboxCli(shell, bin, tr)
     val installer = Installer(shell, bin, settings, logs, assets, tr)
     val profiles = ProfileStore(app, tr)
-    val updater = AppUpdater(app, shell, bin, settings, tr, logs)
+    val updater = AppUpdater(app, shell, settings, tr, logs)
     val cloud = CloudService(app, shell, logs)
     val otherTerminals = OtherTerminals(app, shell, settings, tr)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="en">
-    <string name="app_name" translatable="false">Abox</string>
+    <string name="app_name">Abox</string>
 
     <!--
       内置终端「特殊按键」编辑页（SpecialKeysActivity）与终端设置页里的那行入口。

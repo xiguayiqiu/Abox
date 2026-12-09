@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -16,6 +17,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +71,43 @@ fun MCard(
                 }
             }
             content()
+        }
+    }
+}
+
+/**
+ * 端口小胶囊：卡片只读展示，编辑页带 × 删除。
+ *
+ * 数字前面带冒号——那是唯一一句「这是个端口」的线索，不加文字标签（卡片只留事实）。
+ */
+@Composable
+fun PortChip(port: Int, onRemove: (() -> Unit)? = null, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val tint = scheme.onSurfaceVariant
+    Box(
+        modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(tint.copy(alpha = 0.12f))
+            .border(1.dp, tint.copy(alpha = 0.34f), RoundedCornerShape(999.dp)),
+    ) {
+        Row(
+            Modifier.padding(
+                start = 10.dp,
+                top = 4.dp,
+                end = if (onRemove == null) 10.dp else 2.dp,
+                bottom = 4.dp,
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(":$port", color = scheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            if (onRemove != null) {
+                TextButton(
+                    onClick = onRemove,
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier.size(22.dp),
+                ) { Text("×", color = scheme.onSurfaceVariant, fontSize = 15.sp) }
+            }
         }
     }
 }
@@ -167,5 +206,73 @@ fun ChipRow(label: String, modifier: Modifier = Modifier, chips: @Composable () 
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) { chips() }
+    }
+}
+
+/**
+ * 局域网地址气泡。
+ *
+ * 和端口 chips 同一个形状，但用 secondaryContainer 的实底：「往哪儿连」比「哪个端口」
+ * 更需要被看见，而纯文字行在卡片里会被划过去（截图验过）。标签由调用方传进来——
+ * 这个组件不该自己藏一句中文进去。
+ */
+@Composable
+fun LanChip(label: String, ip: String, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(scheme.secondaryContainer)
+            .border(1.dp, scheme.outlineVariant, RoundedCornerShape(999.dp)),
+    ) {
+        Row(
+            Modifier.padding(start = 10.dp, top = 4.dp, end = 12.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                label,
+                color = scheme.onSecondaryContainer.copy(alpha = 0.75f),
+                fontSize = 11.sp,
+            )
+            Text(ip, color = scheme.onSecondaryContainer, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        }
+    }
+}
+
+/**
+ * 一个带删除按钮的气泡：内容是一句短标签（共享目录就是 `Download → /sdcard/Download`）。
+ *
+ * 与 PortChip 分开是因为端口是数字、这里是一段路径，硬套一个组件会让两边的
+ * padding 与字号互相将就。
+ */
+@Composable
+fun Chip(text: String, onRemove: (() -> Unit)? = null, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(scheme.onSurfaceVariant.copy(alpha = 0.12f))
+            .border(1.dp, scheme.onSurfaceVariant.copy(alpha = 0.34f), RoundedCornerShape(999.dp)),
+    ) {
+        Row(
+            Modifier.padding(
+                start = 10.dp,
+                top = 4.dp,
+                end = if (onRemove == null) 10.dp else 2.dp,
+                bottom = 4.dp,
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(text, color = scheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            if (onRemove != null) {
+                TextButton(
+                    onClick = onRemove,
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier.size(22.dp),
+                ) { Text("×", color = scheme.onSurfaceVariant, fontSize = 15.sp) }
+            }
+        }
     }
 }

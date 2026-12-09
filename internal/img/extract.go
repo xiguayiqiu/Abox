@@ -63,7 +63,7 @@ func Extract(src, dst string, opt BuildOptions) error {
 	return s.warn(logf)
 }
 
-// warn 提醒非 root 制作镜像会丢掉文件属主。
+// warn 提醒非 root 解包会丢掉文件属主。
 func (s *extractState) warn(logf func(string, ...any)) error {
 	if unix.Geteuid() == 0 || s.foreign == 0 {
 		return nil
@@ -193,7 +193,7 @@ func writeTarFile(target string, hdr *tar.Header, r io.Reader, s *extractState) 
 	return s.own(target, hdr.Uid, hdr.Gid)
 }
 
-// own 还原属主；无特权时记数并忽略，让 mke2fs 用当前 uid 落盘。
+// own 还原属主；无特权时记数并忽略，让文件按当前 uid 落盘。
 func (s *extractState) own(path string, uid, gid int) error {
 	if uid != os.Getuid() || gid != os.Getgid() {
 		s.foreign++
@@ -304,47 +304,4 @@ func inside(root, target string) bool {
 		return false
 	}
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
-}
-
-// copySparse 按 SEEK_DATA/SEEK_HOLE 复制，避免把稀疏镜像写成实心大文件。
-func copySparse(src, dst string) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
-	if err != nil {
-		return err
-	}
-	defer out.Close()
-	size, err := in.Seek(0, io.SeekEnd)
-	if err != nil {
-		return err
-	}
-	if err := out.Truncate(size); err != nil {
-		return err
-	}
-	pos := int64(0)
-	for pos < size {
-		data, err := unix.Seek(int(in.Fd()), pos, unix.SEEK_DATA)
-		if err != nil || data >= size {
-			break // 尾部全是洞
-		}
-		hole, err := unix.Seek(int(in.Fd()), data, unix.SEEK_HOLE)
-		if err != nil || hole <= data {
-			hole = size
-		}
-		if _, err := in.Seek(data, io.SeekStart); err != nil {
-			return err
-		}
-		if _, err := out.Seek(data, io.SeekStart); err != nil {
-			return err
-		}
-		if _, err := io.CopyN(out, in, hole-data); err != nil && !errors.Is(err, io.EOF) {
-			return err
-		}
-		pos = hole
-	}
-	return out.Sync()
 }

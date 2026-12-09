@@ -24,6 +24,7 @@
     <string name="abox_remove_rootfs_blocked">%1$s 删完还在（被占用或没权限）</string>
     <string name="abox_name_command_required">别名与命令不能为空</string>
     <string name="abox_name_invalid_chars">别名不能包含空格、斜杠或引号</string>
+    <string name="abox_ports_invalid">暴露端口只收 1-65535，逗号分隔（例：8080,3000）</string>
     <string name="abox_name_source_required">别名与来源路径不能为空</string>
     <string name="abox_pick_source">请先选择 rootfs 来源</string>
     <string name="abox_rootfs_cmd_missing">设备上的 abox 都太旧、没有 rootfs 命令：请在「安装」卡片重新安装内置二进制后重试</string>
@@ -152,6 +153,7 @@
     <string name="profile_missing_profile">找不到方案：%1$s</string>
     <string name="profile_name_source_required">别名与来源不能为空</string>
     <string name="profile_not_found">没有该方案</string>
+    <string name="profile_name_taken">已经有叫「%1$s」的方案了——别名就是键，不能撞名</string>
 
     <!-- runner：提权与 abox 调用的底座文案 -->
     <!-- 1=err 2=suHint -->
@@ -196,6 +198,16 @@
     <string name="update_mkdir_dl_failed">创建下载目录失败</string>
     <string name="update_no_assets">该版本没有可下载的资产</string>
     <string name="update_no_app_apk">该版本没有 Aboxapp-&lt;版本号&gt;.apk 资产，无法作为本应用更新下载</string>
+    <string name="abox_bad_output">读不回包内容（abox exec -j 的输出格式变了？）</string>
+    <string name="abox_exit_code">容器里的命令退出码 %1$d</string>
+    <string name="abox_service_name_invalid">服务名 %q 不能传给 arun（含空格或引号）</string>
+    <string name="abox_procnet_missing">容器里没有 /proc/net/tcp 可读，端口列表拿不到</string>
+    <string name="abox_rootfs_missing">先指向一个解包好的 rootfs 目录</string>
+    <string name="abox_arun_not_embedded">这个 APK 里没带 arun（构建时先 make arun-arm64 再 make app）</string>
+    <string name="abox_arun_install_failed">装入 arun 失败：%1$s</string>
+    <string name="abox_init_too_many">自启命令最多 %1$d 条，这里写了 %2$d 条</string>
+    <string name="update_no_apk_online">最近几个 release 里都没有 Aboxapp-&lt;版本号&gt;.apk（只发了裸二进制或模块 zip），现在没有可升级到本应用的版本</string>
+    <string name="update_source_cache">沿用刚才的检查结果</string>
     <!-- 1=err -->
     <string name="update_parse_failed">解析失败: %1$s</string>
     <string name="update_proxy_direct">直连</string>
@@ -207,4 +219,12 @@
     <string name="update_tag_not_found">找不到版本 %1$s</string>
     <!-- 1=err -->
     <string name="update_write_proc_abnormal">写入进程结束异常: %1$s</string>
+    <!-- 设备上的 abox 二进制太旧：功能缺失是静默的，必须当面问一次 -->
+    <string name="abox_old_title">设备上的 abox 版本过旧</string>
+    <string name="abox_old_body">本应用需要 abox %2$s 或更新，设备上现在是 %1$s。界面依赖的命令在那份旧二进制上可能根本不存在，而且点了只是静默失败。选「立即重装」会把本应用内置的那份写到 /data/local/abox/bin/abox——正在运行的实例仍是旧进程，要停掉实例再重新起才会跑新代码。</string>
+    <string name="abox_old_unknown">版本未知</string>
+    <string name="abox_old_upgrade">立即重装</string>
+    <string name="abox_old_upgrading">正在重装…</string>
+    <string name="abox_old_later">暂不升级</string>
+    <string name="abox_upgraded_restart_hint">二进制已更新——把实例停掉再重新起，才会跑新代码</string>
 </resources>

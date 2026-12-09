@@ -1,5 +1,8 @@
 #!/system/bin/sh
-# abox 设备端状态清零：停掉所有实例、杀掉残留进程、卸载泄漏的挂载、释放 loop 绑定。
+# abox 设备端状态清零：停掉所有实例、杀掉残留进程、卸载泄漏的挂载。
+#
+# 磁盘模式（ext4 + loop）已整体删除，本脚本不再碰 loop 设备；
+# 老版本留下的绑定用 losetup -d /dev/block/loopN 手工解。
 #
 # 用法（PC）：adb push scripts/device-reset.sh /data/local/tmp/
 #            adb shell su -c sh /data/local/tmp/device-reset.sh
@@ -24,18 +27,6 @@ grep abox /proc/self/mountinfo | awk '{print $5}' | while read -r m; do
 	echo "-- umount $m"
 	umount -l "$m" 2>&1
 done
-echo "== loop 绑定残留 =="
-i=0
-while [ $i -lt 64 ]; do
-	f=/sys/class/block/loop$i/loop/backing_file
-	if [ -f "$f" ]; then
-		echo "-- loop$i -> $(cat "$f")"
-		losetup -d "/dev/block/loop$i" 2>&1 || losetup -d "/dev/loop$i" 2>&1
-	fi
-	i=$((i + 1))
-done
 echo "== 清理后 =="
 abox ps
 grep -c abox /proc/self/mountinfo
-echo "== 陈旧节点 =="
-ls /dev/loop* /dev/block/loop* 2>/dev/null | head -8

@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -290,5 +291,89 @@ func TestHelpGroupsEveryCommand(t *testing.T) {
 	}
 	if strings.Contains(buf.String(), "Additional Commands") {
 		t.Errorf("有命令没分组，落进了 Additional Commands:\n%s", buf.String())
+	}
+}
+
+// -fd 是单横线长开关（与 -net 同一套写法），必须能落到 cobra 的 --fd 上。
+// pflag 会把 `-fd` 拆成 -f -d 组合，所以这层翻译是功能本身的一部分，不是兼容装饰。
+func TestCompatFdFlag(t *testing.T) {
+	got := normalizeFlags([]string{"start", "alpine-rootfs", "-n", "alpine", "--net", "-fd", "8080,3000"})
+	want := []string{"start", "alpine-rootfs", "-n", "alpine", "--net", "--fd", "8080,3000"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("翻译结果 %v，期望 %v", got, want)
+	}
+	// `-fd=8080` 这种等号写法也要翻成 --fd=8080
+	got = normalizeFlags([]string{"start", "-fd=8080", "-n", "a"})
+	if got[1] != "--fd=8080" {
+		t.Fatalf("等号写法没翻译: %v", got)
+	}
+}
+
+// compat 重组 `abox -n X shell …` 时必须把带值的开关连值一起搬走。
+// 只搬 `--rows` 而把 44 当会话号，尺寸就静默丢了——容器里的 PTY 停在 80x24，
+// vim 按错误尺寸排版，症状看起来像渲染 bug。
+func TestCompatShellSizeFlags(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		in   []string
+		want string
+	}{
+		{"号在前", []string{"-n", "x", "shell", "2", "--rows", "44", "--cols", "133"},
+			"shell|2|--rows|44|--cols|133|-n|x"},
+		{"开关在前", []string{"-n", "x", "shell", "--rows", "60", "3"},
+			"shell|3|--rows|60|-n|x"},
+		{"不带尺寸", []string{"-n", "x", "shell", "7"}, "shell|7|-n|x"},
+	} {
+		got, ok := legacyInstanceOp(tc.in)
+		if !ok {
+			t.Fatalf("%s: 没被识别成实例操作", tc.name)
+		}
+		// 顺序不敏感：只要求集合一致，cobra 不关心开关与位置参数的相对次序
+		if strings.Join(sortedTokens(got), "|") != strings.Join(sortedTokens(strings.Split(tc.want, "|")), "|") {
+			t.Errorf("%s: 得到 %v，期望含 %v", tc.name, got, strings.Split(tc.want, "|"))
+		}
+	}
+}
+
+// exec 的 --rows 值不能被当成容器命令的一部分。
+func TestCompatExecSizeFlagNotEatenByCommand(t *testing.T) {
+	got, ok := legacyInstanceOp([]string{"-n", "x", "exec", "--tty", "--rows", "44", "stty", "size"})
+	if !ok {
+		t.Fatal("没被识别")
+	}
+	joined := strings.Join(got, " ")
+	if !strings.Contains(joined, "--rows 44") {
+		t.Fatalf("尺寸开关丢了: %v", got)
+	}
+	// 命令部分必须只剩 stty size
+	idx := -1
+	for i, a := range got {
+		if a == "stty" {
+			idx = i
+		}
+	}
+	if idx < 0 || idx+1 >= len(got) || got[idx+1] != "size" || idx+2 != len(got) {
+		t.Fatalf("容器命令被尺寸值污染: %v", got)
+	}
+}
+
+func sortedTokens(in []string) []string {
+	out := append([]string(nil), in...)
+	sort.Strings(out)
+	return out
+}
+
+// PRD 式写法里 -x 的值必须跟着开关走：`abox start -r 目录 -n x -x 'runsvdir'`
+// 少了这一步，那个命令串会被当成位置参数（shell 或来源）吃掉。
+func TestCompatInitFlagKeepsValue(t *testing.T) {
+	got := compat([]string{"start", "-r", "/data/alpine-rootfs", "-n", "x", "-x", "runsvdir -P /etc/sv"})
+	joined := strings.Join(got, " ")
+	if !strings.Contains(joined, "-x runsvdir -P /etc/sv") {
+		t.Fatalf("-x 的值被拆开了: %v", got)
+	}
+	got = compat([]string{"start", "-r", "/data/alpine-rootfs", "-n", "x", "--exec=nginx -g 'off;'", "--no-init"})
+	joined = strings.Join(got, " ")
+	if !strings.Contains(joined, "--exec=nginx -g 'off;'") || !strings.Contains(joined, "--no-init") {
+		t.Fatalf("--exec= / --no-init 没原样透传: %v", got)
 	}
 }

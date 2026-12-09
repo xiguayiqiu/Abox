@@ -2,19 +2,26 @@ package com.yiqiu.gycore.abox.terminal
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import android.os.Environment
 import java.io.File
 
 /**
- * 用户自放背景图：`/storage/emulated/0/Abox/Background/` 里的 png/jpg。
+ * 用户自放背景：`/storage/emulated/0/Abox/Background/` 里的图片与视频。
  *
- * 偏好里直接存绝对路径，空串就是「不用背景图」——背景只有一个，不像字体那样需要
- * 和内置项区分前缀。解码按最长边降采样到 [MAX_SIDE]：手机屏幕用不了 4000px 原图，
+ * 偏好里直接存绝对路径，空串就是「不用背景」——背景只有一个，不像字体那样需要
+ * 和内置项区分前缀。图片按最长边降采样到 [MAX_SIDE] 再缓存：手机屏幕用不了 4000px 原图，
  * 原样解出来一张就是几十 MB 常驻内存。
+ *
+ * 视频这里只管「有哪些文件」和「第一帧」，播放走 `TextureView + MediaPlayer`
+ * 在终端页做——逐帧解码成 Bitmap 再画是另一回事，那条路一帧几十毫秒，光标闪烁都跟着卡。
  */
 object UserImages {
 
-    private val SUFFIXES = setOf("png", "jpg", "jpeg")
+    private val IMAGE_SUFFIXES = setOf("png", "jpg", "jpeg")
+
+    /** 能放的一律列出来，能不能播是设备解码器的事（播不了会在终端页回落到无背景）。 */
+    private val VIDEO_SUFFIXES = setOf("mp4", "mkv", "webm", "mov", "3gp")
 
     /** 解码上限（像素）。再大的图先降采样，绘制时按视图尺寸缩放。 */
     private const val MAX_SIDE = 1920
@@ -23,36 +30,66 @@ object UserImages {
 
     val path: String get() = dir.absolutePath
 
-    fun list(): List<File> = runCatching {
-        dir.listFiles { f -> f.isFile && f.extension.lowercase() in SUFFIXES }
+    private fun filesWith(suffixes: Set<String>): List<File> = runCatching {
+        dir.listFiles { f -> f.isFile && f.extension.lowercase() in suffixes }
             ?.sortedBy { it.name.lowercase() } ?: emptyList()
     }.getOrDefault(emptyList())
 
-    fun exists(key: String): Boolean = key.isNotEmpty() && File(key).isFile
+    /** 背景图片列表（保持原语义：只给图片）。 */
+    fun list(): List<File> = filesWith(IMAGE_SUFFIXES)
 
-    fun label(key: String): String =
-        File(key).nameWithoutExtension.replace('_', ' ').trim().ifEmpty { key }
+    fun listVideos(): List<File> = filesWith(VIDEO_SUFFIXES)
+
+    /** 设置页那个「背景」选择器用：图片 + 视频混在一起按名字排。 */
+    fun listAll(): List<File> = filesWith(IMAGE_SUFFIXES + VIDEO_SUFFIXES)
+
+    fun isVideo(path: String): Boolean =
+        path.substringAfterLast('.', "").lowercase() in VIDEO_SUFFIXES
+
+    fun exists(path: String): Boolean = path.isNotEmpty() && File(path).isFile
+
+    fun label(path: String): String =
+        File(path).nameWithoutExtension.replace('_', ' ').trim().ifEmpty { path }
 
     private val cache = HashMap<String, Bitmap>()
 
     /** 解码并缓存；路径或文件时间变了会自动重解。失败返回 null（调用方按「无背景」处理）。 */
-    fun bitmap(key: String): Bitmap? {
-        if (key.isEmpty()) return null
-        val file = File(key)
+    fun bitmap(path: String): Bitmap? {
+        if (path.isEmpty()) return null
+        val file = File(path)
         if (!file.isFile) return null
         val id = "${file.absolutePath}|${file.lastModified()}"
         cache[id]?.let { return it }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         runCatching { BitmapFactory.decodeFile(file.absolutePath, bounds) }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        val sample = sampleSizeFor(bounds.outWidth, bounds.outHeight)
         val opts = BitmapFactory.Options().apply {
-            inSampleSize = sample
+            inSampleSize = sampleSizeFor(bounds.outWidth, bounds.outHeight)
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
         val bmp = runCatching { BitmapFactory.decodeFile(file.absolutePath, opts) }.getOrNull() ?: return null
         cache[id] = bmp
         return bmp
+    }
+
+    /**
+     * 预览用的第一帧。只给设置页那块小预览画，终端里的动图不走这里。
+     * 解一帧要几十毫秒，别在组合线程调，放 IO 协程里。
+     */
+    fun firstFrame(path: String): Bitmap? {
+        if (path.isEmpty()) return null
+        val file = File(path)
+        if (!file.isFile) return null
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(file.absolutePath)
+            // 取 0 帧最稳：有些编码首帧时间戳不为 0，getFrameAtTime(0) 会返回 null
+            retriever.frameAtTime ?: retriever.getFrameAtTime(1_000_000)
+        } catch (_: Exception) {
+            null
+        } finally {
+            runCatching { retriever.release() }
+        }
     }
 
     /** 2 的幂次降采样，落点尽量贴近但不小于「最长边 / MAX_SIDE」。 */

@@ -46,6 +46,10 @@ fun PathPickerDialog(
     vm: AboxViewModel,
     startPath: String,
     title: String = stringResource(R.string.common_picker_title),
+    // startInside = startPath 本身就是要看的那个目录（挑共享目录时是）；
+    // 默认 false 是给「挑文件」用的：那时 startPath 是一个文件路径，得先退到它的父目录。
+    // 少了这个开关，传 /storage/emulated/0 会打开 /storage/emulated，用户只看见一个 0。
+    startInside: Boolean = false,
     onDismiss: () -> Unit,
     onPick: (String) -> Unit,
 ) {
@@ -53,7 +57,8 @@ fun PathPickerDialog(
     // 起始位置：已填的来源往上退一级，空则从共享下载目录开始
     var path by remember {
         mutableStateOf(
-            startPath.substringBeforeLast('/').ifEmpty { "/sdcard/Download" }
+            if (startInside) startPath.ifEmpty { "/sdcard/Download" }
+            else startPath.substringBeforeLast('/').ifEmpty { "/sdcard/Download" }
         )
     }
     var entries by remember { mutableStateOf<List<DirEntry>>(emptyList()) }

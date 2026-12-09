@@ -10,6 +10,7 @@ import com.yiqiu.gycore.abox.TerminalShortcutActivity
 import androidx.lifecycle.AndroidViewModel
 import com.yiqiu.gycore.abox.AboxApplication
 import com.yiqiu.gycore.abox.Container
+import com.yiqiu.gycore.abox.core.AboxCompat
 import com.yiqiu.gycore.abox.core.LogLine
 import com.yiqiu.gycore.abox.R
 import com.yiqiu.gycore.abox.core.Settings
@@ -66,8 +67,35 @@ class AboxViewModel(app: Application) : AndroidViewModel(app) {
         _envLoading.value = true
         val res = container.cli.info()
         _env.value = res.data
+        _aboxOutdated.value = res.data?.let { AboxCompat.tooOld(it.version) } == true
         if (res.error != null) setMessage(res.error)
         _envLoading.value = false
+    }
+
+    private val _aboxOutdated = MutableStateFlow(false)
+    /** 设备上的 abox 低于 [com.yiqiu.gycore.abox.core.AboxCompat.MIN_ABOX_VERSION]。 */
+    val aboxOutdated: StateFlow<Boolean> = _aboxOutdated.asStateFlow()
+
+    private val _aboxUpgrading = MutableStateFlow(false)
+    val aboxUpgrading: StateFlow<Boolean> = _aboxUpgrading.asStateFlow()
+
+    /**
+     * 用 APK 内置的那份二进制重装一次——「暂不升级」之后想升，设置页的安装卡片也有同一颗按钮。
+     *
+     * 只换文件，不动任何实例：正在跑的 holder 还是旧进程，得 stop 后重起才吃到新代码，
+     * 这句必须说清楚，否则用户会以为装完立刻生效，然后回来报「升级了还是没变化」。
+     */
+    suspend fun upgradeAbox() {
+        if (_aboxUpgrading.value) return
+        _aboxUpgrading.value = true
+        val res = runCatching { container.installer.install() }.getOrNull()
+        _aboxUpgrading.value = false
+        if (res == null || !res.ok) {
+            setMessage(res?.error ?: "")
+        } else {
+            refreshEnv()
+            setMessage(container.tr[R.string.abox_upgraded_restart_hint])
+        }
     }
 
     private val _otherTerminals = MutableStateFlow<com.yiqiu.gycore.abox.guide.OtherTerminalsReport?>(null)
@@ -108,6 +136,8 @@ class AboxViewModel(app: Application) : AndroidViewModel(app) {
         val intent = Intent(context, TerminalShortcutActivity::class.java)
             .setAction(Intent.ACTION_VIEW)
             .setPackage(context.packageName)
+        // 快捷方式的 id 一旦发布就不能改：桌面按 id 认已钉的那颗，换名等于凭空多出一个、
+        // 旧的还点不动。独立终端 App 删掉了，这个字符串照旧留着。
         val shortcut = ShortcutInfoCompat.Builder(context, "abox-terminal")
             .setShortLabel(context.getString(R.string.terminal_entry_label))
             .setIcon(IconCompat.createWithResource(context, R.drawable.abox_logo))

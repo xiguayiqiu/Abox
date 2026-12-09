@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 终端界面用到的文案，默认（英文）；措辞逐字来自 Abox-terminal，勿改写。中文在 values-zh。 -->
+<!-- 终端界面用到的文案，默认（英文）；措辞沿用当初独立终端 App 那一版（工程已删除）。中文在 values-zh。 -->
 <resources>
     <string name="terminal_label">Abox Terminal</string>
 

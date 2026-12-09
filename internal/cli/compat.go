@@ -11,7 +11,7 @@ import (
 //	abox -n 别名 exec=命令 [参数...]   ->  exec -n 别名 [abox开关] -- 命令 参数...
 //	abox -n 别名 enter|shell [会话号]  ->  enter|shell [会话号] -n 别名
 //	abox -n 别名 sessions [开关]       ->  sessions -n 别名 [开关]
-//	abox start a.ext4 -n 别名 -net        -> ... --net        （裸写=共享 Android 网络）
+//	abox start -r 目录 -n 别名 -net     -> ... --net        （裸写=共享 Android 网络）
 //
 // pflag 不支持单横线的长开关名（`-net` 会被当成 -n -e -t 组合），
 // 而 PRD 就是这么写的，所以这一层必须存在；命令参数部分保持原样，
@@ -40,7 +40,7 @@ func compat(args []string) []string {
 var subcommands = map[string]bool{
 	"start": true, "stop": true,
 	"ps": true, "status": true, "exec": true, "enter": true, "shell": true,
-	"sessions": true, "sess": true,
+	"sessions": true, "sess": true, "resize": true,
 	"help": true, "version": true, "completion": true, "doctor": true,
 	"check": true,
 }
@@ -90,17 +90,26 @@ func legacyInstanceOp(args []string) ([]string, bool) {
 		flags = append(flags, normalizeFlags(tail)...)
 		return append([]string{op}, flags...), true
 	case "shell":
-		// shell 的会话号是位置参数，其余开关照抄
-		for _, t := range tail {
+		// 会话号是位置参数，开关与它的先后顺序都允许：`shell 2 --rows 44` 和
+		// `shell --rows 44 2` 得认成同一件事。带值的开关必须连值一起搬走。
+		id := ""
+		for i := 0; i < len(tail); i++ {
+			t := tail[i]
 			if isABOXFlag(t) {
+				if flagTakesValue(t) && !strings.Contains(t, "=") && i+1 < len(tail) {
+					flags = append(flags, normalizeFlags([]string{t, tail[i+1]})...)
+					i++
+					continue
+				}
 				flags = append(flags, normalizeFlags([]string{t})...)
 				continue
 			}
-			if !isNum(t) {
-				continue
+			if id == "" && isNum(t) {
+				id = t
 			}
-			flags = append([]string{"shell", t}, flags...)
-			return flags, true
+		}
+		if id != "" {
+			return append([]string{"shell", id}, flags...), true
 		}
 		return append([]string{"shell"}, flags...), true
 	}
@@ -120,8 +129,8 @@ func legacyInstanceOp(args []string) ([]string, bool) {
 			kept = append(kept, t)
 			continue
 		}
-		// -n/--name/--cwd/--env 带值，值不能当成命令参数
-		if nameOf(t) == "n" || nameOf(t) == "name" || nameOf(t) == "cwd" || nameOf(t) == "env" {
+		// 带值的开关（-n/--cwd/--env/--rows/--cols…）连值一起吃掉，值不能当成命令参数
+		if flagTakesValue(t) {
 			if strings.Contains(t, "=") {
 				flags = append(flags, normalizeFlags([]string{t})...)
 			} else if i+1 < len(cmdArgs) {
@@ -204,9 +213,8 @@ func unknownTopOp(args []string) ([]string, bool) {
 var aboxFlags = map[string]bool{
 	"n": true, "name": true, "j": true, "json": true, "tty": true, "cwd": true,
 	"env": true, "quiet": true, "home": true, "help": true, "session": true,
-	"image": true, "i": true, "out": true, "o": true, "net": true, "share": true,
-	"s": true, "force": true, "reformat": true, "mkfs": true, "label": true,
-	"size": true, "shell": true,
+	"net": true, "share": true, "s": true, "force": true, "x": true, "exec": true,
+	"rows": true, "cols": true, "shell": true,
 	// -r/--rootfs 只在 start 里出现，而 start 走 normalizeFlags 直接透传；
 	// 写进这张表反而会把 `exec=grep -r` 的 -r 从命令里抢走。
 }
@@ -217,6 +225,18 @@ func nameOf(token string) string {
 		return n
 	}
 	return t
+}
+
+// flagTakesValue 判断这个开关后面是否跟着一个独立的值 token。
+//
+// compat 重组参数时必须连值一起搬走：`shell 2 --rows 44` 里只搬 `--rows`，
+// 那个 44 会被当成会话号或容器命令的一部分，尺寸就这么丢了。
+func flagTakesValue(token string) bool {
+	switch nameOf(token) {
+	case "n", "name", "cwd", "env", "session", "shell", "rows", "cols", "x", "exec":
+		return true
+	}
+	return false
 }
 
 // isNameFlag 判断这个 token 是不是「后面要吃掉一个 token 当别名值」的写法。

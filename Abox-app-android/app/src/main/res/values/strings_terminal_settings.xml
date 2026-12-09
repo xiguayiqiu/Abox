@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   主应用侧「内置终端设置」面板的文案。键名统一带 terminal_settings_ 前缀：
-  独立终端 App 里已有一批同名资源（settings_theme、cursor_block…），加前缀避免合并冲突。
+  前缀是历史遗留：早期还有一份独立终端 App 用同名资源（settings_theme、cursor_block…），
+  那套已删除；键名保留不动，免得存量偏好读丢。
 -->
 <resources>
     <string name="terminal_settings_title">Terminal settings</string>
@@ -35,11 +36,14 @@
     <string name="terminal_settings_font_store_count">%1$d fonts</string>
 
     <!-- 背景图片：从 /storage/emulated/0/Abox/Background/ 现扫，透明度只在该项非「无」时可调 -->
-    <string name="terminal_settings_background">Background image</string>
+    <string name="terminal_settings_background">Background</string>
     <string name="terminal_settings_background_none">None</string>
     <string name="terminal_settings_background_alpha">Background transparency</string>
     <string name="terminal_settings_background_alpha_value">%1$d%%</string>
     <string name="terminal_settings_background_no_perm">No storage access</string>
+    <string name="terminal_settings_background_video_tag"> · video</string>
+    <string name="terminal_settings_background_video_preview">Video background · the preview shows its first frame</string>
+    <string name="terminal_settings_background_frame_failed">No preview frame for this video</string>
     <string name="terminal_settings_background_missing">missing</string>
 
     <string name="terminal_settings_cursor_style">Cursor style</string>
@@ -49,7 +53,12 @@
 
     <string name="terminal_settings_cursor_blink">Cursor blink</string>
 
-    <string name="terminal_settings_bell">Bell</string>
+        <string name="terminal_settings_key_haptics">Special-key vibration</string>
+    <string name="terminal_settings_key_haptics_off">Off</string>
+    <string name="terminal_settings_key_haptics_light">Light</string>
+    <string name="terminal_settings_key_haptics_normal">Standard</string>
+    <string name="terminal_settings_key_haptics_heavy">Strong</string>
+<string name="terminal_settings_bell">Bell</string>
     <string name="terminal_settings_bell_silent">Silent</string>
     <string name="terminal_settings_bell_vibrate">Vibrate</string>
     <string name="terminal_settings_bell_sound">Sound</string>
@@ -57,5 +66,4 @@
     <string name="terminal_settings_scrollback">Scrollback limit</string>
     <string name="terminal_settings_scrollback_value">%1$d lines</string>
 
-    <string name="terminal_settings_stty">Re-run stty after rotation</string>
 </resources>

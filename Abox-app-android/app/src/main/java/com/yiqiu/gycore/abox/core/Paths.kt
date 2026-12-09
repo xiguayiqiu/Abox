@@ -82,6 +82,26 @@ object Paths {
      * 0.2.1 及之前这里叫 `Roofs`（拼错的），旧方案与旧目录还指着它，
      * 所以删除与清理都认两个位置，见 [DELETABLE_ROOTFS_ROOTS]。
      */
+    /**
+     * 自启命令的默认值，也是 installArun 写进容器 00-arun 的那句。
+     *
+     * 只有一个来源：浮窗里填的、容器里写的、帮助里说的必须是同一条命令，
+     * 否则改了名字就会出现「表单说 arun init，容器里跑的是别的」。
+     */
+    /**
+     * 允许共享进容器的根：Android 上「用户点得开、装个 App 就能往里放文件」的位置只有这里。
+     * `/sdcard` 是它的软链接，表单里会归一化掉——两个写法在部分机型上解析不一致。
+     */
+    const val SHARABLE_ROOT = "/storage/emulated/0"
+
+    /**
+     * 共享目录在容器里的默认落点：选的那个目录的**内容**直接出现在 /storage 下。
+     * 与 Android 上「/storage 就是内部存储」的直觉一致，省掉 /storage/emulated/0/xxx 那种深路。
+     */
+    const val SHARABLE_GUEST = "/storage"
+
+    const val ARUN_INIT_CMD = "arun init"
+
     const val ROOTFS_ROOT = "/data/local/Abox/Rootfs"
     const val LEGACY_ROOTFS_ROOT = "/data/local/Abox/Roofs"
 

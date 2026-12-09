@@ -67,7 +67,7 @@ public class PipeTerminalSession extends TerminalSession {
         try {
             mProcess = pb.start();
         } catch (IOException e) {
-            byte[] msg = ("\r\n[Abox-Terminal] 无法启动进程: " + e.getMessage() + "\r\n")
+            byte[] msg = ("\r\n[Abox] 无法启动进程: " + e.getMessage() + "\r\n")
                     .getBytes(StandardCharsets.UTF_8);
             mEmulator.append(msg, msg.length);
             notifyScreenUpdate();

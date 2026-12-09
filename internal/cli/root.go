@@ -61,7 +61,7 @@ func newRoot() *cobra.Command {
 
 单个静态二进制同时是 CLI、实例守护进程和容器会话进程，push 到设备就能用。
 
-  # 1. 制作 rootfs 目录（纯 Go 解包，不需要 root，也不需要 loop 挂载）
+  # 1. 制作 rootfs 目录（纯 Go 解包，不需要 root，也不依赖外部工具）
   abox rootfs ubuntu.tar.gz /data/adb/abox/ubuntu-rootfs
   abox start -r /data/adb/abox/ubuntu-rootfs -n ubuntu --net
 
@@ -70,7 +70,7 @@ func newRoot() *cobra.Command {
   adb shell su -c 'mkdir -p /data/local/abox/bin && mv /data/local/tmp/abox.new /data/local/abox/bin/abox && chmod 755 /data/local/abox/bin/abox'
 
   #    make push 会原子写到 /data/local/abox/bin/abox，并把软链接补进 root shell 的 PATH
-  #    来源只有一个：解包好的 rootfs 目录，直接 chroot，不占 loop 设备
+  #    来源只有一个：解包好的 rootfs 目录，直接 chroot 那个目录
   abox start -r /data/adb/abox/ubuntu-rootfs -n ubuntu -net
 
   # 3. 用起来
@@ -124,6 +124,7 @@ ColorOS/OxygenOS 设备在 eBPF 层丢掉容器 netns 的流量，做出来也�
 		withGroup(newEnterCmd(), "use"),
 		withGroup(newShellCmd(), "use"),
 		withGroup(newSessionsCmd(), "use"),
+		withGroup(newResizeCmd(), "use"),
 		withGroup(newDoctorCmd(), "misc"),
 		withGroup(newCheckCmd(), "misc"),
 		withGroup(newVersionCmd(), "misc"),

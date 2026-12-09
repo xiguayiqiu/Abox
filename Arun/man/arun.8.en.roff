@@ -1,0 +1,334 @@
+.\" arun(8) —— English manual page, installed as /usr/share/man/man8/arun.8.gz
+.TH ARUN 8 "2026-12-09" "arun 0.1.0" "System management"
+.SH NAME
+arun \- a tiny service manager for Linux containers (ABox)
+.SH SYNOPSIS
+.B arun init
+.br
+.BI "arun [ -j ] ls"
+.br
+.BI "arun { start | stop | restart } " name
+.br
+.BI "arun [ -j ] status " name
+.br
+.BI "arun [ -n " lines "] [ -f ] logs " name
+.br
+.BI "arun add " name " --cmd " string
+.RI "[ --user " name "] [--listen " addr "] [--forward " addr ]
+.RI "[ --restart " policy "] [--timeout " dur "] [--depends " list ]
+.RI "[ --env " list "] [--no-start]"
+.br
+.BI "arun rm " name
+.br
+.BI "arun { enable | disable } " name
+.br
+.B arun reload
+.br
+.B arun install
+.RB "[ --force ]"
+.br
+.B arun version
+.SH DESCRIPTION
+The
+.B arun
+daemon supervises services defined as directories under
+.IR /etc/arun.d .
+It is designed to run inside an ABox container, where the process manager
+.B abox
+starts it once and then only reaps it.
+.PP
+The division of labour is deliberate:
+.B abox
+starts programs once when an instance is ready and collects every process when
+the instance stops.
+.B arun
+owns the part
+.B abox
+refuses to do, which is keeping a process running and acting on individual
+services.
+.SH COMMANDS
+.TP
+.B init
+Supervise in the foreground: bind the listeners of on-demand services, start
+the rest in dependency order, relaunch crashed services with backoff, and
+serve control requests on
+.IR /run/arun/ctl.sock .
+Never forks into the background, so it stays inside the ABox session and is
+collected by
+.IR "abox stop" .
+.TP
+.B ls
+List services with state, pid, uptime, exit count, last result, restart
+policy, run-as user and listen addresses.
+With
+.B -j
+prints JSON.
+.TP
+.BI "{ start | stop | restart } " name
+Act on one service.
+Starting a running service and stopping a stopped one are no-ops, so scripts
+need not check the state first.
+Starting a service marked
+.I down
+is allowed on purpose \- disabling means "do not start it automatically", not
+"nobody may start it".
+.B stop
+runs the optional
+.I stop
+script, sends SIGTERM to the whole process group and escalates to SIGKILL
+after
+.IR timeout .
+.TP
+.BI "status " name
+Details of one service, human readable or
+.BR -j .
+.TP
+.BI "logs " name
+Print the tail of the service log.
+Reads the file directly, so it still works after the service died and the
+supervisor is gone.
+.B -f
+follows.
+.TP
+.BI "add " name " --cmd " string
+Write a definition and start it.
+If the service is already running it is stopped first, because
+.B add
+means "replace this definition and make it take effect".
+.TP
+.BI "rm " name
+Stop the service, then remove its definition directory.
+.TP
+.BI "{ enable | disable } " name
+Create or remove the
+.I down
+marker.
+Disabling takes away both the process and, for on-demand services, the listener.
+.I down
+only gates automatic startup: a deliberate
+.B start
+still works and does not clear the marker, and
+.B reload
+will not kill a service a human started by hand.
+.TP
+.B reload
+Rescan
+.I /etc/arun.d
+without restarting the supervisor.
+Editing
+.I run
+does not relaunch a live service; that is a deliberate
+.IR restart .
+.TP
+.B install
+Install this binary into the current container: copy it to
+.IR /usr/local/bin/arun ,
+create
+.I /etc/arun.d
+and
+.I /var/log/arun
+, and write the
+.I /etc/abox.init.d/00-arun
+autostart script. The ABox app does this when it creates a container; this
+command is for people who only use the
+.B abox
+CLI and copied
+.B arun
+into the container by hand.
+Same version is skipped unless
+.B --force
+is given, and an existing
+.I 00-arun
+is only rewritten when it still holds the old default body, so a hand-written
+script is never touched.
+.TP
+.B version
+Print the version.
+.SH DEFINITIONS
+Each service is a directory
+.IR /etc/arun.d/name/ ,
+containing:
+.TP
+.I run
+Required, executable.
+Start with a shebang and use
+.B exec
+so the process the supervisor waits on is your service.
+.TP
+.I stop
+Optional, executable.
+Cleanup run before the signal.
+.TP
+.I down
+If present, the service is disabled.
+.TP
+.I restart
+One of
+.IR always " (default), " on-failure ", " no .
+.TP
+.I timeout
+Grace period between SIGTERM and SIGKILL, default 5s.
+Accepts
+.IR 5s ", " 1500ms ", " 2m .
+.TP
+.I depends
+One name per line.
+Only an ordering hint: a missing or failing dependency does not block this
+service.
+.TP
+.I environment
+One
+.I KEY=VALUE
+per line, appended after the base environment.
+.TP
+.I user
+Run as this container account.
+Switching identity happens before
+.BR exec ,
+so the supervisor itself must be root.
+.TP
+.I listen
+One address per line; makes the service start on demand.
+.TP
+.I forward
+In proxy mode, the address the service really binds.
+.SH "ON-DEMAND START"
+When
+.I listen
+is set the supervisor holds the listener and the process only comes up on the
+first connection, reported as
+.IR waiting .
+Addresses are
+.IR /path.sock ", " :8080 ", " 127.0.0.1:8080 ,
+or with an explicit
+.I unix:
+or
+.I tcp:
+prefix.
+.TP
+.B fd:
+Hand the listening descriptor to the service (passed from descriptor 3, with
+LISTEN_FDS and ARUN_LISTEN_FDS set).
+The supervisor then closes its own copy; the socket stays open because the
+child holds a descriptor.
+No LISTEN_PID is set: the pid is only known after the fork, by which time the
+environment is already fixed, so programs that insist on checking it should
+use proxy mode.
+.TP
+.B "no prefix"
+The supervisor proxies to
+.I forward
+for the lifetime of the service.
+Works with ordinary programs that know nothing about socket activation, at the
+cost of one user-space copy and of the service no longer seeing the real peer.
+.PP
+Notes:
+.RS
+.IP \(bu 2
+A
+.I listen
+file that mixes prefixed and unprefixed lines is not fd mode: one port with two
+behaviours is the hardest bug to reproduce.
+.IP \(bu 2
+A disabled service holds no listener, and
+.B enable
+takes it up again.
+.IP \(bu 2
+.B init
+skips services that are waiting or disabled when it starts everything up.
+.RE
+.SH "AUTOSTART FROM ABOX"
+Put one file in the container:
+.EX
+#!/bin/sh
+exec arun init
+.EE
+.PP
+as
+.I /etc/abox.init.d/00-arun
+and
+.B abox
+will start the supervisor as soon as the instance is ready.
+The Abox app writes this file, the binary and an empty
+.I /etc/arun.d
+while creating a container, which is why leaving the profile autostart field
+empty still gives you service management.
+.SH OPTIONS
+.TP
+.BI --root " dir"
+Operate on another filesystem tree (default
+.IR / ).
+.TP
+.B -j
+Machine-readable JSON.
+Field names and state values are English and never localized.
+.TP
+.BI --lang " zh\fI|\fIen"
+UI language; otherwise taken from ARUN_LANG, LC_ALL, LANGUAGE, LANG in that
+order.
+Unset or
+.I C
+falls back to the source language, Chinese.
+.PP
+The variable has to be exported: in sh and ash a bare
+.I LANG=en_US.UTF-8
+line only sets a shell-local variable that child processes never see.
+Use
+.IR "export LANG=en_US.UTF-8" ,
+or the inline form
+.IR "LANG=en_US.UTF-8 arun ls" ,
+or in fish
+.IR "set -x LANG en_US.UTF-8" .
+.B arun --lang
+bypasses all of that..SH ENVIRONMENT
+.TP
+.B ARUN
+Set to
+.I 1
+for every supervised process, so init scripts can tell they are under
+.BR arun .
+.SH FILES
+.TP
+.I /etc/arun.d/name/
+service definition
+.TP
+.IR /run/arun/ctl.sock ", " /run/arun/init.pid
+supervisor control socket and pid file
+.TP
+.I /var/log/arun/name.log
+service log, rotated by size (default 512KB, 3 kept)
+.TP
+.I /usr/share/doc/arun/arun.zh.txt
+Chinese documentation. It is plain text on purpose: groff's man macros turn
+justification back on after every
+.BR .SH ", " .TP " and " .PP ,
+and Chinese has no spaces to break lines at, so a Chinese man page gets its few
+remaining spaces stretched into gaps (or warns "cannot adjust line"). mandoc
+breaks CJK but groff does not, and a page that looks right in one distro and
+broken in another is worse than a text file that always looks right.
+.SH "EXIT STATUS"
+0 on success, non-zero with a message on stderr otherwise.
+Errors crossing the control socket travel as stable codes plus arguments and
+are rendered by the client, so a supervisor started under one locale cannot
+leak its language into another client's output.
+.SH CAVEATS
+The supervisor never runs a health check and does not rotate logs by age;
+use the distribution's own logrotate for that.
+There is no dependency contract:
+.I depends
+only orders startup.
+A container has no PID namespace, so
+.BR reboot " and " poweroff
+inside it talk to the device init and reboot the phone \- never put them in a
+service script.
+.SH "SEE ALSO"
+.BR abox (1),
+.BR runsvdir (8),
+.IR /usr/share/doc/arun/arun.zh.txt
+.SH HISTORY
+Written for ABox, which deliberately does not run an init system: there is no
+PID namespace, no cgroup and no dbus, so
+.B systemd
+cannot come up and
+.B OpenRC
+only starts scripts without supervising them.

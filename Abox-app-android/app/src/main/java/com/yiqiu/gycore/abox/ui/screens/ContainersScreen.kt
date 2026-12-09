@@ -2,6 +2,8 @@ package com.yiqiu.gycore.abox.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Spacer
@@ -44,7 +47,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.yiqiu.gycore.abox.R
+import com.yiqiu.gycore.abox.NetworkActivity
+import com.yiqiu.gycore.abox.ServicesActivity
 import com.yiqiu.gycore.abox.abox.InstanceRow
+import com.yiqiu.gycore.abox.core.LanAddress
 import com.yiqiu.gycore.abox.abox.StartRequest
 import com.yiqiu.gycore.abox.ui.AboxViewModel
 import com.yiqiu.gycore.abox.ui.components.CloudRepoDialog
@@ -53,6 +59,7 @@ import com.yiqiu.gycore.abox.ui.components.dialogStayOpen
 import com.yiqiu.gycore.abox.ui.components.MCard
 import com.yiqiu.gycore.abox.ui.components.PathPickerDialog
 import com.yiqiu.gycore.abox.ui.components.Mono
+import com.yiqiu.gycore.abox.ui.components.LanChip
 import com.yiqiu.gycore.abox.ui.components.StatusChip
 import com.yiqiu.gycore.abox.ui.components.Tone
 import kotlinx.coroutines.Dispatchers
@@ -77,9 +84,13 @@ private fun toneFor(state: String): Tone = when (state) {
 }
 
 /** 容器页：实例列表 + 启停 + 新建（目录模式，压缩包先解包），对应 Vue 版 ContainersView。 */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current
     var rows by remember { mutableStateOf<List<InstanceRow>>(emptyList()) }
+    // 每次列表刷新时重新取一次：Wi-Fi 换了 IP，卡片上的地址也该跟着换
+    val lan = remember(rows) { LanAddress.get() }
     var showAll by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf("") }
     var createOpen by remember { mutableStateOf(false) }
@@ -177,6 +188,33 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                                 StatusChip(stateLabel(row.state), toneFor(row.state))
                             }
                             Mono(row.image)
+                            // 卡片只留「往哪儿连」这一件事：端口与自启的明细都在
+                            // 「网络」「服务」两页里，重复在卡片上只会把根目录那行挤走
+                            if (row.net == "shared" && lan.isNotEmpty()) {
+                                SelectionContainer {
+                                    LanChip(
+                                        stringResource(R.string.containers_lan_label),
+                                        lan,
+                                        modifier = Modifier.padding(top = 4.dp),
+                                    )
+                                }
+                            }
+                            if (row.net == "shared" && lan.isEmpty()) {
+                                Text(
+                                    stringResource(R.string.containers_lan_none),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 4.dp),
+                                )
+                            }
+                            if (row.net != "shared") {
+                                Text(
+                                    stringResource(R.string.containers_lan_loopback),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 4.dp),
+                                )
+                            }
                             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (row.state == "running") {
                                     Button(
@@ -198,7 +236,24 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                                         onClick = {
                                             busy = row.name
                                             scope.launch {
-                                                val r = c.cli.start(StartRequest(name = row.name, source = row.image, net = row.net == "shared"))
+                                                // 重启必须带上实例记录里的设置：只传名字+来源+网络
+                                                // 等于一次重启就把 DNS、共享目录、默认用户、暴露端口抹回默认值。
+                                                val r = c.cli.start(
+                                                    StartRequest(
+                                                        name = row.name,
+                                                        source = row.image,
+                                                        net = row.net == "shared",
+                                                        dns = row.dns.joinToString(","),
+                                                        shell = row.shell,
+                                                        user = row.user,
+                                                        shares = row.shares.map { share ->
+                                                            if (share.host == share.guest) share.host
+                                                            else "${share.host}:${share.guest}"
+                                                        },
+                                                        ports = row.ports.joinToString(","),
+                                                        init = row.init.joinToString("\n"),
+                                                    ),
+                                                )
                                                 if (!r.ok) vm.setMessage(r.error ?: startFailedText)
                                                 busy = ""
                                                 refresh()
@@ -214,6 +269,20 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                                     },
                                     enabled = busy.isEmpty(),
                                 ) { Text(stringResource(R.string.containers_open_terminal)) }
+                                // 「服务」只在运行中给：这一页的每次读取都要 exec 进容器，
+                                // 实例停了问不到东西，摆个灰按钮只会让人以为是坏了
+                                TextButton(
+                                    onClick = {
+                                        ctx.startActivity(ServicesActivity.intent(ctx, row.name))
+                                    },
+                                    enabled = busy.isEmpty() && row.state == "running",
+                                ) { Text(stringResource(R.string.services_entry)) }
+                                TextButton(
+                                    onClick = {
+                                        ctx.startActivity(NetworkActivity.intent(ctx, row.name))
+                                    },
+                                    enabled = busy.isEmpty() && row.state == "running",
+                                ) { Text(stringResource(R.string.network_entry)) }
                             }
                         }
                     }
@@ -236,6 +305,16 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                                     if (st.isNotEmpty()) StatusChip(stateLabel(st), toneFor(st))
                                 }
                                 Mono(pr.source)
+                                if (pr.init.isNotBlank()) {
+                                    Text(
+                                        stringResource(
+                                            R.string.containers_profile_init,
+                                            pr.init.lines().count { it.isNotBlank() },
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                                 // 只有改过默认用户才占一行：root 是常态，写出来只是噪音
                                 if (pr.user.isNotBlank()) {
                                     Text(
@@ -244,7 +323,13 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                // 四个动作在窄屏放不进一行：Row 会把每个压到最小宽度，
+                                // 中文标签就一字一行竖起来。与内置终端那张卡同一个坑，用 FlowRow 换行。
+                                FlowRow(
+                                    modifier = Modifier.padding(top = 8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
                                     Button(
                                         onClick = {
                                             busy = pr.name
@@ -267,6 +352,23 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                                         onClick = { deleting = pr },
                                         enabled = busy.isEmpty() && st != "running",
                                     ) { Text(stringResource(R.string.containers_delete_profile)) }
+                                    // 装入/重装 arun：创建容器时会自动装，但命令行建的容器、
+                                    // 装失败的容器、以及换了新版 arun 的容器都要能手动补一次。
+                                    // force = true：这是人明确按下的「重装」，不该被版本相同悄悄跳过。
+                                    TextButton(
+                                        onClick = {
+                                            busy = pr.name
+                                            scope.launch {
+                                                val r = c.installer.installArun(pr.source, force = true)
+                                                busy = ""
+                                                vm.setMessage(
+                                                    if (r.ok) uiContext.getString(R.string.services_installed, r.data.orEmpty())
+                                                    else r.error ?: uiContext.getString(R.string.containers_arun_failed)
+                                                )
+                                            }
+                                        },
+                                        enabled = busy.isEmpty() && pr.source.isNotBlank(),
+                                    ) { Text(stringResource(R.string.containers_install_arun)) }
                                 }
                             }
                         }

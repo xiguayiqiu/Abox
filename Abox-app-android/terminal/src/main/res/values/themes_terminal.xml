@@ -11,7 +11,7 @@
 
     <style name="Theme.AboxTerminal.Embedded.DayNight" parent="Theme.Material3.DayNight.NoActionBar" />
 
-    <!-- 以下两个样式供 activity_terminal 使用，取值来自 Abox-terminal -->
+    <!-- 以下两个样式供 activity_terminal 使用 -->
     <style name="TermActionIcon">
         <item name="android:layout_width">36dp</item>
         <item name="android:layout_height">36dp</item>

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 网络页（NetworkActivity）文案（中文）：模式、局域网地址、真实监听与端口声明 -->
+<resources>
+    <string name="network_title">网络</string>
+    <string name="network_entry">网络</string>
+    <string name="network_refresh">重新读取</string>
+    <string name="network_mode_title">网络模式</string>
+    <string name="network_mode_shared">共享 Android 网络</string>
+    <string name="network_mode_loopback">仅回环</string>
+    <string name="network_mode_shared_help">容器与 Android 是同一个 network namespace：容器里 bind 0.0.0.0 的服务就直接挂在这个地址上。abox 不做端口映射，也不下发任何防火墙规则。</string>
+    <string name="network_mode_loopback_help">这个实例省略了 --net，容器里只有 lo：任何端口都从局域网连不到。要对外可达，先停掉实例，勾上「共享 Android 网络」再启动。</string>
+    <string name="network_listening_title">容器进程正在监听的端口</string>
+    <string name="network_listening_empty">容器里的进程还没有在监听任何端口——服务没起来，或者只连了外面。上面声明过的端口不代表真的通了。</string>
+    <string name="network_reach_lan">局域网可达</string>
+    <string name="network_reach_local">仅本机</string>
+    <string name="network_declared_title">声明的端口（--fd）</string>
+    <string name="network_declared_empty">没有声明端口</string>
+    <string name="network_declared_help">--fd 只是记录与展示，abox 不做映射；真正决定能不能连上的是上面的绑定地址。</string>
+</resources>

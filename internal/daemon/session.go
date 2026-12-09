@@ -7,11 +7,13 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"abox/internal/environ"
 	"abox/internal/ptyx"
 	"abox/internal/wire"
 
@@ -32,6 +34,9 @@ type sessionSpec struct {
 	Rows    int
 	Term    string
 	Persist bool
+	// LogFile 非空时把 stdout/stderr 另抄一份到这个宿主路径：自启会话没有客户端连着，
+	// 光靠内存里的回放缓冲，停一次实例就什么都没留下了。
+	LogFile string
 }
 
 // session 是容器内一个运行中的进程，stdio 由 holder 转发给若干客户端。
@@ -49,6 +54,7 @@ type session struct {
 	inW  *os.File // 非 tty 时写子进程 stdin
 	outR *os.File // 非 tty 时读 stdout
 	errR *os.File
+	logf *os.File // LogFile 打开后的落盘句柄
 
 	mu      sync.Mutex
 	pumps   sync.WaitGroup
@@ -75,6 +81,8 @@ func (h *holder) newSession(spec sessionSpec) (*session, error) {
 		s.id = "s-" + strconv.FormatInt(time.Now().UnixNano(), 36)
 	}
 	if err := s.start(spec); err != nil {
+		// 半路上失败也要把已经打开的管道与日志句柄收掉，否则每失败一次漏一批 fd。
+		s.closeFDs()
 		return nil, err
 	}
 	h.mu.Lock()
@@ -125,14 +133,24 @@ func (h *holder) baseEnv(spec sessionSpec) []string {
 	if spec.Tty {
 		env = append(env, "TERM="+term)
 	}
-	if lang := os.Getenv("LANG"); lang != "" {
-		env = append(env, "LANG="+lang)
-	}
+	// 语言变量整组带过去（ARUN_LANG / LC_ALL / LC_MESSAGES / LANGUAGE / LANG）：
+	// 只传 LANG 的话，容器里 `export LC_ALL=en_US.UTF-8` 这类写法就等于没设
+	env = append(env, environ.From(os.Environ())...)
 	env = append(env, spec.Env...)
 	return env
 }
 
 func (s *session) start(spec sessionSpec) error {
+	if spec.LogFile != "" {
+		if err := os.MkdirAll(filepath.Dir(spec.LogFile), 0o755); err != nil {
+			return fmt.Errorf("建自启日志目录: %w", err)
+		}
+		f, err := os.OpenFile(spec.LogFile, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+		if err != nil {
+			return fmt.Errorf("打开自启日志 %s: %w", spec.LogFile, err)
+		}
+		s.logf = f
+	}
 	args := s.h.entryArgs(spec)
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Env = s.h.baseEnv(spec)
@@ -235,7 +253,11 @@ func (s *session) emit(t wire.FrameType, p []byte) {
 		*dst = append((*dst)[:0], (*dst)[len(*dst)-maxReplay:]...)
 	}
 	clients := append([]*wire.Conn(nil), s.clients...)
+	logf := s.logf
 	s.mu.Unlock()
+	if logf != nil {
+		_, _ = logf.Write(p)
+	}
 	for _, c := range clients {
 		_ = c.WriteFrame(t, p)
 	}
@@ -444,12 +466,12 @@ func (s *session) closeFDs() {
 		_ = s.pty.Close()
 		s.pty = nil
 	}
-	for _, f := range []*os.File{s.inW, s.outR, s.errR} {
+	for _, f := range []*os.File{s.inW, s.outR, s.errR, s.logf} {
 		if f != nil {
 			_ = f.Close()
 		}
 	}
-	s.inW, s.outR, s.errR = nil, nil, nil
+	s.inW, s.outR, s.errR, s.logf = nil, nil, nil, nil
 }
 
 func (s *session) info() wire.SessionInfo {

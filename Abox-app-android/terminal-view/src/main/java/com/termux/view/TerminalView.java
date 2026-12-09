@@ -69,6 +69,25 @@ public final class TerminalView extends View {
     private final Paint mBackgroundPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final Rect mBackgroundDst = new Rect();
 
+    /** ?2026 同步输出的兜底重绘延时（毫秒）。 */
+    private static final long SYNC_RENDER_MAX_MS = 500L;
+    private final Runnable mSyncFlush = new Runnable() {
+        @Override
+        public void run() {
+            invalidate();
+        }
+    };
+
+    /** 背景尺寸的基准宽高，见 {@link #drawBackground(Canvas)}。 */
+    private int mBackgroundBaseWidth;
+    private int mBackgroundBaseHeight;
+
+    /**
+     * 底下垫了视频层（TextureView）时为 true：那时本视图必须报告自己非不透明，
+     * 否则合成器认为这里被画满了，视频一帧都不会露出来。
+     */
+    private boolean mHasVideoBackground;
+
     public TerminalViewClient mClient;
 
     private TextSelectionCursorController mTextSelectionCursorController;
@@ -492,8 +511,25 @@ public final class TerminalView extends View {
 
         mEmulator.clearScrollCounter();
 
-        invalidate();
+        requestRender();
         if (mAccessibilityEnabled) setContentDescription(getText());
+    }
+
+    /**
+     * 一次重绘请求。?2026 同步输出期间先记账、不画，等这一帧结束再画一次：
+     * vim 全屏重排时把中间态画出来，就是肉眼可见的撕裂与闪动。
+     *
+     * 那个延时是兜底而不是主路径——程序开了同步却忘了关（崩溃、被 kill、只写了一半协议）
+     * 时，屏幕不能永远停在旧帧上。正常结束时 onScreenUpdated 会再进来一次并立刻画。
+     */
+    private void requestRender() {
+        if (mEmulator != null && mEmulator.isSynchronizedOutputActive()) {
+            removeCallbacks(mSyncFlush);
+            postDelayed(mSyncFlush, SYNC_RENDER_MAX_MS);
+            return;
+        }
+        removeCallbacks(mSyncFlush);
+        invalidate();
     }
 
     /** This must be called by the hosting activity in {@link Activity#onContextMenuClosed(Menu)}
@@ -532,27 +568,58 @@ public final class TerminalView extends View {
      *   催一次，在绘制里解码或建 Shader 会直接把终端拖住。
      */
     public void setTerminalBackground(Bitmap bitmap, int transparencyPercent) {
+        if (mBackgroundBitmap != bitmap) {
+            mBackgroundBaseWidth = 0;
+            mBackgroundBaseHeight = 0;
+        }
         mBackgroundBitmap = bitmap;
         int clamped = Math.max(0, Math.min(100, transparencyPercent));
         mBackgroundPaint.setAlpha(255 - (255 * clamped) / 100);
         invalidate();
     }
 
-    /** 等比铺满并居中裁切（center crop）：终端是长条区域，拉伸变形比裁掉边缘更难接受。 */
+    /**
+     * 当前视图能容纳的行列数，与 {@link #updateSize()} 同一套算法。
+     *
+     * 存在的理由：App 与网页终端都是管道客户端，abox 进程问不到它们的终端尺寸，
+     * 只能由视图把「我这儿多少行多少列」显式告诉调用方（`shell --rows/--cols`、
+     * `abox resize`）。算法只在这一份，别处再算一遍就会漂。
+     */
+    public int[] preferredWindowSize() {
+        int viewWidth = getWidth();
+        int viewHeight = getHeight();
+        if (mRenderer == null || viewWidth == 0 || viewHeight == 0) return new int[]{80, 24};
+        int cols = Math.max(4, (int) (viewWidth / mRenderer.mFontWidth));
+        int rows = Math.max(4, (viewHeight - mRenderer.mFontLineSpacingAndAscent) / mRenderer.mFontLineSpacing);
+        return new int[]{cols, rows};
+    }
+
+    /**
+     * 等比铺满并顶对齐居中（center crop 的顶对齐版）：终端是长条区域，拉伸变形比裁掉边缘更难接受。
+     *
+     * 尺寸基准只认「更宽」或「更高」的历史值：软键盘弹出会把本视图压矮，若每次都按当前画布重算，
+     * 背景图会跟着缩放并往上跑。这里让基准保持稳定，键盘盖住的只是下缘，画面一动不动。
+     */
     private void drawBackground(Canvas canvas) {
         Bitmap bitmap = mBackgroundBitmap;
         if (bitmap == null) return;
         int viewWidth = canvas.getWidth();
         int viewHeight = canvas.getHeight();
         if (viewWidth == 0 || viewHeight == 0) return;
+        if (viewWidth != mBackgroundBaseWidth) {
+            // 宽度变了当转屏处理，重新立基准
+            mBackgroundBaseWidth = viewWidth;
+            mBackgroundBaseHeight = viewHeight;
+        } else if (viewHeight > mBackgroundBaseHeight) {
+            mBackgroundBaseHeight = viewHeight;
+        }
         float scale = Math.max(
-                (float) viewWidth / (float) bitmap.getWidth(),
-                (float) viewHeight / (float) bitmap.getHeight());
+                (float) mBackgroundBaseWidth / (float) bitmap.getWidth(),
+                (float) mBackgroundBaseHeight / (float) bitmap.getHeight());
         int scaledWidth = Math.round(bitmap.getWidth() * scale);
         int scaledHeight = Math.round(bitmap.getHeight() * scale);
-        mBackgroundDst.set(
-                (viewWidth - scaledWidth) / 2, (viewHeight - scaledHeight) / 2,
-                (viewWidth + scaledWidth) / 2, (viewHeight + scaledHeight) / 2);
+        int horizontalOffset = (mBackgroundBaseWidth - scaledWidth) / 2;
+        mBackgroundDst.set(horizontalOffset, 0, horizontalOffset + scaledWidth, scaledHeight);
         canvas.drawBitmap(bitmap, null, mBackgroundDst, mBackgroundPaint);
     }
 
@@ -563,7 +630,15 @@ public final class TerminalView extends View {
 
     @Override
     public boolean isOpaque() {
-        return true;
+        // 画了半透明背景图、或底下有视频层时都不算不透明
+        return mBackgroundBitmap == null && !mHasVideoBackground;
+    }
+
+    /** 声明「底下有一层视频背景」，见 {@link #isOpaque()} 的注释。 */
+    public void setHasVideoBackground(boolean hasVideoBackground) {
+        if (mHasVideoBackground == hasVideoBackground) return;
+        mHasVideoBackground = hasVideoBackground;
+        invalidate();
     }
 
     /**

@@ -4,7 +4,7 @@ import android.content.Context
 import java.io.ByteArrayOutputStream
 import java.io.File
 
-/** APK 里内置的安装资产：只有 abox 二进制（由 make 阶段拷进 assets/）。 */
+/** APK 里内置的安装资产：abox 二进制，以及要装进容器的 arun（都由 make 阶段拷进 assets/）。 */
 class EmbeddedAssets(private val context: Context) {
 
     /** 整包读进内存，只在实际写入时用（几十 MB，状态检查别调它）。 */
@@ -47,8 +47,53 @@ class EmbeddedAssets(private val context: Context) {
         }
     }.getOrNull()
 
+    /** 内置 arun（容器内的服务管理器）导出到 cacheDir；没打进来时返回 null。 */
+    fun stageArunToCache(): File? = runCatching {
+        val dst = File(context.cacheDir, ARUN_STAGE_NAME)
+        context.assets.open(ARUN_ASSET).use { input -> dst.outputStream().use { input.copyTo(it) } }
+        if (dst.length() == 0L) {
+            dst.delete()
+            return null
+        }
+        dst
+    }.getOrNull()
+
+    /**
+     * 内置 arun 自己的版本线（它和 abox 同号但独立演进）。
+     *
+     * 单独记一个文件而不是问 `arun version`：装进容器后要判断「版本变了没」，
+     * 一次 su 往返比在容器里跑二进制便宜，而且容器可能压根没在跑。
+     */
+    fun arunVersion(): String = runCatching {
+        val text = read(ARUN_ASSET_VERSION)?.toString(Charsets.UTF_8).orEmpty()
+        text.trim()
+    }.getOrDefault("")
+
+    /**
+     * 把任意内置资产导出到 cacheDir，供 root 侧 mv 一次；资产不在就返回 null。
+     *
+     * 手册页走这里：旧 APK 或只跑了 `make android` 时 assets/ 里没有它们，
+     * 装 arun 的动作不该因此整体失败——少一份手册页和少一个二进制是两个量级的问题。
+     */
+    fun stageAsset(asset: String, stageName: String): File? = runCatching {
+        val dst = File(context.cacheDir, stageName)
+        context.assets.open(asset).use { input -> dst.outputStream().use { input.copyTo(it) } }
+        if (dst.length() == 0L) {
+            dst.delete()
+            return null
+        }
+        dst
+    }.getOrNull()
+
+    fun hasArunMan(): Boolean = runCatching { context.assets.open(ARUN_MAN_ASSET).close() }.isSuccess
+
     companion object {
         const val ABOX_ASSET = "abox"
+        const val ARUN_ASSET = "arun"
+        const val ARUN_MAN_ASSET = "arun.8.gz"
+        const val ARUN_DOC_ZH_ASSET = "arun.zh.txt"
+        private const val ARUN_ASSET_VERSION = "arun.version"
         private const val STAGE_NAME = "abox-staged"
+        private const val ARUN_STAGE_NAME = "arun-staged"
     }
 }

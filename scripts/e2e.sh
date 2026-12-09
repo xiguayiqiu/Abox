@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# abox 端到端验证：镜像制作 -> 启动 -> exec/enter/shell -> 共享目录 -> 两种网络模式 -> 停止回收
+# abox 端到端验证：rootfs 解包 -> 启动 -> exec/enter/shell -> 共享目录 -> 两种网络模式 -> 停止回收
 #
 # PC：sudo ./scripts/e2e.sh
 # 设备内（已 root 的 adb shell）：把二进制和脚本一起 push，直接 ./e2e.sh
 set -uo pipefail
 
 BIN=${ABOX_BIN:-$(cd "$(dirname "$0")/.." && pwd)/bin/abox}
-# /tmp 常是 tmpfs，loop 挂载会失败，默认放真实磁盘目录。
+# /tmp 常是 tmpfs（重启即失、也不能承载 chroot 的权限），默认放真实磁盘目录。
 WORK=${E2E_WORK:-$HOME/.cache/abox-e2e}
 ROOTFS=${E2E_ROOTFS:-$WORK/alpine-minirootfs.tar.gz}
 NAME=${E2E_NAME:-e2e}
@@ -269,7 +269,7 @@ abox stop -n "${NAME}a" >/dev/null 2>&1
 abox stop -n "${NAME}b" >/dev/null 2>&1
 check "全部停止" "[ \$(abox ps | grep -c running) -eq 0 ]"
 
-log "10. rootfs 目录模式（-r，不占 loop 设备）"
+log "10. rootfs 目录模式（-r）"
 DIR="$WORK/rootfs-dir"
 rm -rf "$DIR" "$WORK/empty-dir"
 mkdir -p "$DIR" "$WORK/empty-dir"
@@ -278,9 +278,9 @@ check "rootfs 目录解包成功" "[ -e '$DIR/bin/sh' ] || [ -L '$DIR/bin/sh' ]"
 echo keep-me >"$DIR/host-file.txt"
 abox start -r "$DIR" -n "${NAME}dir" -net >"$WORK/log-rstart.txt" 2>&1
 check "-r 目录启动成功" "grep -q '已就绪' '$WORK/log-rstart.txt'"
-check "启动横幅标出目录模式" "grep -q 'rootfs 目录' '$WORK/log-rstart.txt'"
+check "启动横幅标出 rootfs 来源" "grep -q 'rootfs 目录' '$WORK/log-rstart.txt'"
 check "目录模式读到发行版" "abox -n ${NAME}dir exec='cat /etc/alpine-release' | grep -q '^[0-9]'"
-check "目录模式不占 loop 设备" "! abox status -n ${NAME}dir | grep -q 块设备"
+check "status 列出 rootfs 来源" "abox status -n ${NAME}dir | grep -q '^rootfs '"
 check "ps 的来源列带尾斜杠" "abox ps | grep -q 'rootfs-dir/'"
 check "容器写入直接落进目录" "abox -n ${NAME}dir exec='echo hi > /from-container.txt' && grep -qx hi '$DIR/from-container.txt'"
 check "宿主文件容器可见" "abox -n ${NAME}dir exec='cat /host-file.txt' | grep -q keep-me"
@@ -331,12 +331,111 @@ abox start -r "$DIR" -n ${NAME}usr >"$WORK/log-rusr0.txt" 2>&1
 check "不带 -u 就是 root" "grep -q '已就绪' '$WORK/log-rusr0.txt' && abox -n ${NAME}usr exec='id -u' | grep -q '^0$'"
 abox stop -n "${NAME}usr" >/dev/null 2>&1
 
-log "11. 目录模式正常启动（不再有 loop 预检）"
+log "10c. 自启（容器目录 / --exec 覆盖 / --no-init）"
+INITD="$DIR/etc/abox.init.d"
+rm -rf "$INITD"; rm -f "$DIR/init-marker.txt" "$DIR/init-cmd.txt" "$DIR/init-noexec.txt"
+mkdir -p "$INITD"
+printf '#!/bin/sh\necho INIT-DIR > /init-marker.txt\necho marker-started\n' > "$INITD/10-marker"
+chmod +x "$INITD/10-marker"
+# 会话只在进程活着时列得出来，跑完就收——要验 sessions 可见性就得有条真常驻的
+printf '#!/bin/sh\necho KEEP-ALIVE\nwhile :; do sleep 5; done\n' > "$INITD/15-keep"
+chmod +x "$INITD/15-keep"
+# 故意不给可执行位：跳过必须留下可读的原因，而不是让人猜脚本为什么没跑
+printf '#!/bin/sh\necho NOEXEC > /init-noexec.txt\n' > "$INITD/20-noexec"
+abox start -r "$DIR" -n "${NAME}ini" -net >"$WORK/log-ini.txt" 2>&1
+check "自启横幅说明来源是容器目录" "grep -q '自启.*容器目录' '$WORK/log-ini.txt'"
+i=0; while [ $i -lt 20 ] && [ ! -f "$DIR/init-marker.txt" ]; do sleep 0.5; i=$((i + 1)); done
+check "容器目录的脚本跑起来了" "grep -q INIT-DIR '$DIR/init-marker.txt'"
+check "没有可执行位的脚本被跳过" "! test -e '$DIR/init-noexec.txt'"
+check "holder 日志点名跳过原因" "grep -q '没有可执行位' '$ABOX_HOME/instances/${NAME}ini/holder.log'"
+check "常驻的自启项在 sessions 里看得见" "abox sessions -n ${NAME}ini | grep -q 'init-2'"
+check "跑完的自启项不留在会话表里" "! abox sessions -n ${NAME}ini | grep -q 'init-1'"
+check "自启输出落到实例目录的 init/" "grep -q marker-started '$ABOX_HOME/instances/${NAME}ini/init/1-10-marker.log'"
+abox stop -n "${NAME}ini" >/dev/null 2>&1
+check "停止实例后自启进程没留下" "! abox ps -a | grep -q '${NAME}ini'"
+# 归属判据和 abox 自己回收时用的那条一样：/proc/<pid>/root 还指向这个 rootfs 就是没收干净
+LEFT=$(for x in /proc/[0-9]*; do [ "$(readlink "$x/root" 2>/dev/null)" = "$DIR" ] && basename "$x"; done | tr '\n' ' ')
+check "停止后没有进程还 root 在这个 rootfs 上" "test -z \"$LEFT\""
+
+# --exec 覆盖容器目录：试一条命令不该要求改镜像
+rm -f "$DIR/init-marker.txt"
+abox start -r "$DIR" -n "${NAME}inic" -net -x "echo INIT-CMD > /init-cmd.txt" >"$WORK/log-inic.txt" 2>&1
+check "--exec 横幅说明它覆盖了容器目录" "grep -q '覆盖容器目录' '$WORK/log-inic.txt'"
+i=0; while [ $i -lt 20 ] && [ ! -f "$DIR/init-cmd.txt" ]; do sleep 0.5; i=$((i + 1)); done
+check "--exec 的命令跑起来了" "grep -q INIT-CMD '$DIR/init-cmd.txt'"
+check "覆盖后容器目录的脚本不再跑" "! test -e '$DIR/init-marker.txt'"
+check "status 显示 --exec 的条数" "abox status -n ${NAME}inic | grep -q '自启.*--exec 的 1 条'"
+abox stop -n "${NAME}inic" >/dev/null 2>&1
+
+# --no-init 是逃生门：坏脚本的容器也要能被起来
+rm -f "$DIR/init-marker.txt"
+abox start -r "$DIR" -n "${NAME}inid" -net --no-init >"$WORK/log-inid.txt" 2>&1
+check "--no-init 横幅说明跳过了自启" "grep -q '已按 --no-init 跳过' '$WORK/log-inid.txt'"
+abox -n ${NAME}inid exec='echo alive' | grep -q alive
+check "--no-init 后容器目录脚本确实没跑" "! test -e '$DIR/init-marker.txt'"
+check "--no-init 后没有自启会话" "! abox sessions -n ${NAME}inid | grep -q 'init-'"
+abox stop -n "${NAME}inid" >/dev/null 2>&1
+check "-x 的空值被拒绝" "{ abox start -r '$DIR' -n ${NAME}inie -x '' 2>&1 || true; } | grep -q '自启命令不能是空的'"
+rm -rf "$INITD"; rm -f "$DIR/init-marker.txt" "$DIR/init-cmd.txt" "$DIR/init-noexec.txt"
+
+log "10d. arun（abox 自启把监督进程带起来，容器内管服务）"
+ARUN_BIN=${ARUN_BIN:-$(cd "$(dirname "$0")/.." && pwd)/bin/arun}
+# 判活靠 pid 文件，且必须落在 rootfs 里：/var/run 在 Alpine 是指向 /run 的软链，
+# 而 abox 给容器新挂了 tmpfs 在 /run，写进去的东西宿主看不见，还会随实例消失。
+PIDF="$DIR/var/log/arun-probe.pid"
+if [ ! -x "$ARUN_BIN" ]; then
+	echo "  跳过：没有 $ARUN_BIN（make arun-host）"
+else
+	rm -rf "$DIR/etc/arun.d" "$DIR/etc/abox.init.d" "$DIR/usr/local/bin/arun"
+	rm -f "$PIDF"; rm -rf "$DIR/var/log/arun"
+	mkdir -p "$DIR/usr/local/bin" "$DIR/etc/arun.d/sleeper" "$DIR/etc/abox.init.d" "$DIR/var/log"
+	cp "$ARUN_BIN" "$DIR/usr/local/bin/arun" && chmod 755 "$DIR/usr/local/bin/arun"
+	printf '#!/bin/sh\nexec arun init\n' > "$DIR/etc/abox.init.d/00-arun"
+	chmod 755 "$DIR/etc/abox.init.d/00-arun"
+	printf '#!/bin/sh\necho $$ > /var/log/arun-probe.pid\nexec sleep 61\n' > "$DIR/etc/arun.d/sleeper/run"
+	chmod 755 "$DIR/etc/arun.d/sleeper/run"
+
+	# 带引号的判断一律收进函数：check 走 eval，反斜杠转义的引号会被吃掉变成假失败
+	arun_j() { abox -n "${NAME}arun" exec='arun ls -j' | tr -d '\\'; }
+	sup_up() { arun_j | grep -Eq '"supervising":true'; }
+	svc_running() { arun_j | grep -Eq '"state":"running"'; }
+	exits_counted() { arun_j | grep -Eq '"exits":[1-9]'; }
+	probe_alive() { [ -f "$PIDF" ] && kill -0 "$(cat "$PIDF" 2>/dev/null)" 2>/dev/null; }
+	wait_until() { i=0; while [ $i -lt 20 ]; do eval "$1" && return 0; sleep 0.5; i=$((i + 1)); done; return 1; }
+
+	abox start -r "$DIR" -n "${NAME}arun" -net >"$WORK/log-arun.txt" 2>&1
+	check "实例起来了" "grep -q 已就绪 '$WORK/log-arun.txt'"
+	wait_until sup_up
+	check "abox 的自启把 arun 监督进程带起来了" "sup_up"
+	check "服务由 arun 拉起" "svc_running"
+	check "服务进程真在跑（rootfs 里的 pid 文件判据）" "probe_alive"
+	OLD=$(cat "$PIDF" 2>/dev/null)
+	abox -n ${NAME}arun exec="kill -9 $OLD" >/dev/null 2>&1
+	wait_until 'probe_alive && [ "$(cat "$PIDF")" != "$OLD" ]'
+	check "进程崩了 arun 会自动再拉（换了新 pid）" "probe_alive && [ "$(cat "$PIDF")" != "$OLD" ]"
+	check "退出次数被记下来" "exits_counted"
+	abox -n ${NAME}arun exec='arun stop sleeper' >/dev/null 2>&1
+	sleep 1
+	check "arun stop 之后进程确实没了" "! probe_alive"
+	abox -n ${NAME}arun exec='arun start sleeper' >/dev/null 2>&1
+	check "arun start 能再拉回来" "wait_until probe_alive"
+	LIVE=$(cat "$PIDF" 2>/dev/null)
+	abox stop -n "${NAME}arun" >/dev/null 2>&1
+	sleep 1
+	# 监督进程给每个服务单独 Setpgid，进程仍在同一会话里，abox 按会话树收得到
+	check "停实例后监督与服务的进程都被收干净" "! kill -0 '$LIVE' 2>/dev/null"
+	check "停实例后登记被清除" "! abox ps -a | grep -q '${NAME}arun'"
+	check "arun 自己也有日志" "test -f '$DIR/var/log/arun/sleeper.log'"
+	rm -rf "$DIR/etc/arun.d" "$DIR/etc/abox.init.d" "$DIR/usr/local/bin/arun" "$DIR/var/log/arun"
+	rm -f "$PIDF"
+fi
+
+log "11. 位置参数给目录也能启动"
 check "位置参数给目录直接就绪" "abox start '$WORK/$NAME-built' -n ${NAME}pre 2>&1 | grep -q 已就绪"
 abox -n ${NAME}pre exec='echo ok' >/dev/null 2>&1
 check "启动后能正常 exec" "abox -n ${NAME}pre exec='echo ok' | grep -q ok"
 abox stop -n "${NAME}pre" >/dev/null 2>&1
-check "doctor 不再报告 loop 设备" "! abox doctor 2>&1 | grep -q 'loop 设备'"
+check "doctor 不再提 loop 设备" "! abox doctor 2>&1 | grep -q 'loop 设备'"
 
 log "11b. 命名空间探测与启动失败诊断"
 abox doctor >"$WORK/log-doctor-ns.txt" 2>&1
@@ -346,7 +445,7 @@ done
 check "root 下命名空间全部可用" "! grep -q '启动能力' '$WORK/log-doctor-ns.txt'"
 # holder 起不来时不能只留一句「启动容器会话进程失败」。
 # 用 root 但去掉 CAP_SYS_ADMIN 来复现真实拒绝（SELinux 拦 unshare 就是这个样子），
-# 走目录模式：不碰 loop 与挂载，失败点必然落在 unshare 上。
+# 走目录模式：不用新建挂载点，失败点必然落在 unshare 上。
 if command -v capsh >/dev/null 2>&1; then
 	capsh --drop=cap_sys_admin -- -c \
 		"ABOX_HOME='$ABOX_HOME' '$BIN' start -r '$DIR' -n ${NAME}nsfail -net" >"$WORK/log-nsfail.txt" 2>&1
@@ -367,7 +466,7 @@ cp -a "$WORK/$NAME-built" "$WORK/$NAME-u"
 abox start "$WORK/$NAME-u" -n "${NAME}u2" -net >/dev/null 2>&1
 check "两个实例起好后都能执行" "abox -n ${NAME}u1 exec='echo alive' | grep -q alive"
 # 目录模式的挂载都在 holder 的私有 mount ns 里，进程被强杀就随命名空间一起消失，
-# 不留全局挂载/loop；实例在 ps 里显示 stale，回收登记交给 abox stop。
+# 不留全局挂载；实例在 ps 里显示 stale，回收登记交给 abox stop。
 for a in ${NAME}u1 ${NAME}u2; do
 	for role in daemon holder; do
 		P=$(abox status -n "$a" | grep -o "$role=[0-9]*" | head -1 | tr -dc 0-9)
@@ -394,7 +493,7 @@ check "stop all 前置：两个实例都在跑" "[ \$(abox ps | grep -cE '${NAME
 abox stop all >"$WORK/log-stopall.txt" 2>&1
 check "stop all 汇总没有失败" "grep -qE '已停止 [0-9]+ 个，失败 0 个；现在还有 0 个在运行' '$WORK/log-stopall.txt'"
 check "stop all 停掉了两个运行实例" "grep -q '停止实例 ${NAME}a1' '$WORK/log-stopall.txt' && grep -q '停止实例 ${NAME}a2' '$WORK/log-stopall.txt'"
-check "共享的磁盘不被别人抽走" "! grep -q '仍被占用' '$WORK/log-stopall.txt'"
+check "批量停止不报占用告警" "! grep -q '仍被占用' '$WORK/log-stopall.txt'"
 check "stop all 后没有在运行的" "[ \$(abox ps | grep -c running) -eq 0 ]"
 check "stop all 后系统里没有 abox 网卡" "! ip link show 2>/dev/null | grep -q 'abx-h'"
 abox stop all >"$WORK/log-stopall2.txt" 2>&1

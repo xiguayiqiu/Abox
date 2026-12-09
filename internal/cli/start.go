@@ -6,13 +6,14 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	"abox/internal/daemon"
 	"abox/internal/img"
-	"abox/internal/passwd"
 	"abox/internal/inst"
+	"abox/internal/passwd"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/sys/unix"
@@ -28,6 +29,9 @@ func newStartCmd() *cobra.Command {
 		shell     string
 		user      string
 		dns       []string
+		fds       []string
+		initCmds  []string
+		noInit    bool
 		waitFor   time.Duration
 	)
 	cmd := &cobra.Command{
@@ -35,18 +39,30 @@ func newStartCmd() *cobra.Command {
 		Short: "启动一个发行版实例",
 		Long: `用一个 rootfs 目录准备好容器文件系统并常驻，之后随时可以用 exec / enter / shell 进去。
 
-来源只有一个：解包好的 rootfs 目录（-r 或直接位置参数），直接 chroot 那个目录，
-不占 loop、不需要 e2fsprogs。还没有目录就先解压一个：abox rootfs <压缩包> <目录>。
+来源只有一个：解包好的 rootfs 目录（-r 或直接位置参数），直接 chroot 那个目录。
+还没有目录就先解压一个：abox rootfs <压缩包> <目录>（纯 Go 解包，不需要 root）。
 
-需要 root：unshare 命名空间、下发 NAT 都要特权。
-Android 上先 su，PC 上用 sudo。`,
+需要 root：unshare 命名空间、准备容器挂载都要特权。
+Android 上先 su，PC 上用 sudo。
+
+-x/--exec 让实例就绪后自动在容器里跑命令，可重复；写了它就只用这些命令。
+一条都没写时 holder 会扫容器里的 /etc/abox.init.d，按文件名顺序执行其中的可执行文件
+（跟着 rootfs 走，打包迁移就带着自己的自启）。两者都不管「挂了再拉起来」——那是
+runit / s6 的活，在自启脚本里写 exec runsvdir -P /etc/sv 就全有了。
+--no-init 全部跳过，用于把放了坏脚本的容器先起来再说。
+
+-fd 声明这个实例对外暴露哪些端口。共享网络栈（--net）时容器与 Android 是同一个
+network namespace，容器里的服务 bind 0.0.0.0:<端口> 就已经能被局域网直连，
+abox 不做映射、不下发任何防火墙规则；这个开关只负责记录与展示（status / -j）。`,
 		Args: cobra.RangeArgs(0, 2),
 		Example: `  abox rootfs alpine.tar.gz /data/adb/abox/alpine-rootfs   # 先解一个 rootfs 目录
   abox start -r /data/adb/abox/alpine-rootfs -n alpine
   abox start /data/adb/abox/alpine-rootfs -n alpine -net    # 位置参数是目录也一样
   abox start -r /data/adb/abox/alpine-rootfs -n alpine -s /sdcard -s /data/x:/mnt/x
   abox start -r /data/adb/abox/alpine-rootfs -n alpine bash # 指定交互 shell
-  abox start -r /data/adb/abox/alpine-rootfs -n alpine -u nobody  # 会话默认用 nobody 跑`,
+  abox start -r /data/adb/abox/alpine-rootfs -n alpine -u nobody  # 会话默认用 nobody 跑
+  abox start -r /data/adb/abox/alpine-rootfs -n alpine --net -fd 8080,3000  # 声明对外暴露的端口
+  abox start -r /data/adb/abox/alpine-rootfs -n alpine -x 'runsvdir -P /etc/sv'  # 就绪后自动起程序`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			mode, err := netSpec(netRaw, cmd.Flags().Changed("net"))
 			if err != nil {
@@ -73,7 +89,15 @@ Android 上先 su，PC 上用 sudo。`,
 			if err := checkUser(source, user); err != nil {
 				return err
 			}
-			return startInstance(name, source, mode, shares, shellArg, user, normalized, waitFor)
+			ports, err := inst.ParsePorts(fds)
+			if err != nil {
+				return err
+			}
+			init, err := inst.CleanInit(initCmds)
+			if err != nil {
+				return err
+			}
+			return startInstance(name, source, mode, shares, shellArg, user, normalized, ports, init, noInit, waitFor)
 		},
 	}
 	cmd.Flags().StringVarP(&name, "name", "n", "", "运行别名（唯一标识，之后所有命令靠它找到实例）")
@@ -85,8 +109,14 @@ Android 上先 su，PC 上用 sudo。`,
 	cmd.Flags().Lookup("net").NoOptDefVal = "share"
 	cmd.Flags().StringArrayVarP(&shares, "share", "s", nil,
 		"共享 Android 目录，可重复；支持 宿主路径 或 宿主路径:容器路径")
+	cmd.Flags().StringArrayVar(&fds, "fd", nil,
+		"声明对外暴露的端口（共享网络下容器 bind 0.0.0.0 即可直连），逗号分隔或重复传")
 	cmd.Flags().StringSliceVar(&dns, "dns", nil,
 		"容器用的上游 DNS，逗号分隔或重复传；默认按 114.114.114.114 / 223.5.5.5 / 网关 / 公共 DNS 顺序发现")
+	cmd.Flags().StringArrayVarP(&initCmds, "exec", "x", nil,
+		"实例就绪后自动在容器里跑这条命令（可重复）；写了它就只用这些，不再扫容器里的 "+inst.InitDirInContainer)
+	cmd.Flags().BoolVar(&noInit, "no-init", false,
+		"完全不跑自启（连 --exec 与容器目录一起跳过）：容器里放坏了脚本时用此起不来再排查")
 	cmd.Flags().DurationVar(&waitFor, "wait", 75*time.Second, "等待实例就绪的上限")
 	_ = cmd.MarkFlagDirname("rootfs")
 	return cmd
@@ -151,7 +181,7 @@ func normalizeDNS(in []string) ([]string, error) {
 	return out, nil
 }
 
-func startInstance(name, source, mode string, shares []string, shell, user string, dns []string, waitFor time.Duration) error {
+func startInstance(name, source, mode string, shares []string, shell, user string, dns []string, ports []int, init []string, noInit bool, waitFor time.Duration) error {
 	if err := requireRoot(); err != nil {
 		return err
 	}
@@ -159,8 +189,8 @@ func startInstance(name, source, mode string, shares []string, shell, user strin
 		return err
 	}
 	if owner, _ := sourceOwner(source); owner != "" && owner != name {
-		return fmt.Errorf("%s 已被实例 %q 使用（同一个 rootfs 目录不能被两个实例同时挂进去）；"+
-			"先 abox stop -n %s，或复制一份", sourceLabel(), owner, owner)
+		return fmt.Errorf("rootfs 目录 %s 已被实例 %q 使用（同一个目录不能被两个实例同时挂进去）；"+
+			"先 abox stop -n %s，或复制一份", source, owner, owner)
 	}
 	if inst.Busy(name) {
 		return fmt.Errorf("别名 %q 已有实例在运行；先 abox stop -n %s", name, name)
@@ -187,33 +217,42 @@ func startInstance(name, source, mode string, shares []string, shell, user strin
 			}
 		}
 	}
-	parsed := make([]inst.Share, 0, len(shares))
-	for _, s := range shares {
-		share, err := inst.ParseShare(s)
-		if err != nil {
-			return err
-		}
+	// 整串一起解析：两条 -s 都想挂 /storage 时得让第二条换落点，
+	// 一条条解析看不出这个冲突（bind 可以叠在同一路径上，前一条会被盖掉）
+	parsed, perr := inst.ParseShares(shares)
+	if perr != nil {
+		return perr
+	}
+	for _, share := range parsed {
 		if _, serr := os.Stat(share.Host); serr != nil {
 			return fmt.Errorf("共享目录 %s 不可用: %w", share.Host, serr)
 		}
-		parsed = append(parsed, share)
 	}
 	if err := inst.EnsureHome(); err != nil {
 		return err
 	}
-	// 目录模式原地 chroot，不新建挂载点。
-	mount := source
+	// rootfs 目录原地 chroot，不新建挂载点。
 	m := &inst.Meta{
-		Name: name, Image: source, Source: inst.SrcDir, Shell: shell, User: user, Net: mode,
-		Shares: parsed, DNS: dns,
-		Mount: mount, State: inst.StateStarting, CreatedAt: time.Now(), Home: inst.Home(),
+		Name: name, Image: source, Shell: shell, User: user, Net: mode,
+		Shares: parsed, DNS: dns, Ports: ports, Init: init, NoInit: noInit,
+		Mount: source, State: inst.StateStarting, CreatedAt: time.Now(), Home: inst.Home(),
 	}
 	if err := m.Save(); err != nil {
 		return err
 	}
-	fmt.Printf("启动实例 %s（%s %s，网络 %s）\n", name, sourceLabel(), source, netLabel(mode))
+	fmt.Printf("启动实例 %s（rootfs 目录 %s，网络 %s）\n", name, source, netLabel(mode))
 	if len(dns) > 0 && mode == inst.NetShared {
 		fmt.Printf("  上游 DNS   %s\n", strings.Join(dns, ", "))
+	}
+	if len(ports) > 0 {
+		fmt.Printf("  暴露端口   %s\n", portLine(ports))
+	}
+	if len(init) > 0 {
+		fmt.Printf("  自启       --exec 的 %d 条（覆盖容器目录 %s）\n", len(init), inst.InitDirInContainer)
+	} else if noInit {
+		fmt.Printf("  自启       已按 --no-init 跳过\n")
+	} else {
+		fmt.Printf("  自启       容器目录 %s（按文件名顺序）\n", inst.InitDirInContainer)
 	}
 	if err := daemon.StartAndWait(m, waitFor); err != nil {
 		m.State = inst.StateStopped
@@ -244,10 +283,10 @@ func checkUser(source, user string) error {
 	return nil
 }
 
-// checkSource 做目录来源的启动前检查。
+// checkSource 做启动前的来源检查。
 //
-// 目录模式不碰 loop 与 ext4：这条路线的价值恰恰在于
-// loop 设备被 APEX 占满、或内核没有 ext4 的机器也能跑发行版。
+// 只看两件事：目录里到底有没有发行版，以及所在文件系统能不能承载 chroot
+// 需要的权限与设备节点（/sdcard 的 fuse 不行）。
 func checkSource(source string) error {
 	if !img.DirLooksPopulated(source) {
 		return fmt.Errorf("%s 里不像装了发行版（找不到 /bin/sh、/etc/os-release、/usr/bin）；"+
@@ -260,19 +299,21 @@ func checkSource(source string) error {
 	return nil
 }
 
-func sourceLabel() string {
-	return "rootfs 目录"
-}
-
 // printStarted 打印启动结果与三条最常用命令。
 func printStarted(m *inst.Meta) {
 	fmt.Printf("实例 %s 已就绪\n", m.Name)
-	fmt.Printf("  rootfs    %s（目录模式，改动直接落在这个目录里）\n", m.Image)
+	fmt.Printf("  rootfs    %s（改动直接落在这个目录里）\n", m.Image)
 	if m.Net == inst.NetShared {
 		fmt.Printf("  DNS       共享 Android 网络栈；容器里没有可用 nameserver 时补 /etc/resolv.conf\n")
 	}
 	if len(m.Shares) > 0 {
 		fmt.Printf("  共享目录  %s\n", shareLine(m.Shares))
+	}
+	if len(m.Ports) > 0 {
+		fmt.Printf("  暴露端口  %s（容器内服务 bind 0.0.0.0 即可被局域网直连）\n", portLine(m.Ports))
+	}
+	if line := initLine(m); line != "" {
+		fmt.Printf("  自启      %s\n", line)
 	}
 	fmt.Printf("  会话进程  pid=%d  日志 %s\n", m.HolderPid, inst.Dir(m.Name))
 	if m.DegradeNote != "" {
@@ -324,7 +365,7 @@ func requireRoot() error {
 	return nil
 }
 
-// sourceOwner 找出正在使用该来源（磁盘或 rootfs 目录）的其它别名。
+// sourceOwner 找出正在使用该 rootfs 目录的其它别名。
 func sourceOwner(source string) (string, error) {
 	list, err := inst.List()
 	if err != nil {
@@ -336,4 +377,25 @@ func sourceOwner(source string) (string, error) {
 		}
 	}
 	return "", nil
+}
+
+// initLine 排一行「自启」的状态给 status 用；没配自启就返回空串，整行不显示。
+func initLine(m *inst.Meta) string {
+	switch {
+	case m.NoInit:
+		return "已按 --no-init 跳过"
+	case len(m.Init) > 0:
+		return fmt.Sprintf("--exec 的 %d 条（覆盖容器目录 %s）", len(m.Init), inst.InitDirInContainer)
+	default:
+		return "容器目录 " + inst.InitDirInContainer + "（逐项日志在实例目录 init/ 下）"
+	}
+}
+
+// portLine 把端口列表排成一行短文本（status 与启动横幅共用）。
+func portLine(ports []int) string {
+	out := make([]string, 0, len(ports))
+	for _, p := range ports {
+		out = append(out, strconv.Itoa(p))
+	}
+	return strings.Join(out, ", ")
 }

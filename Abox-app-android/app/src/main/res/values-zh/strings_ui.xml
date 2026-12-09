@@ -57,7 +57,6 @@
     <string name="status_env_network">网络模式</string>
     <string name="status_env_suggest">建议</string>
     <string name="status_doctor_btn">详细自检 (doctor)</string>
-    <string name="status_source_ext4">ext4 磁盘</string>
     <string name="status_source_rootfs">rootfs 目录</string>
     <string name="status_net_none">无网络（仅 lo）</string>
     <string name="status_net_shared">共享 Android 网络</string>
@@ -117,7 +116,6 @@
     <string name="containers_delete_profile">删除方案</string>
     <!-- 编辑方案是独立浮窗：别名是方案的键，编辑时不改 -->
     <string name="containers_edit_profile_title">编辑方案「%1$s」</string>
-    <string name="containers_alias_locked_note">别名是方案的键，编辑时不改</string>
     <string name="containers_save_changes">保存修改</string>
     <string name="containers_profile_updated">方案已更新</string>
     <!-- 删除方案的二选一弹窗：记录一定要删，解包目录由用户决定 -->
@@ -148,14 +146,58 @@
     <string name="containers_f_alias">别名（唯一标识）</string>
     <string name="containers_f_source">来源（rootfs 压缩包 / 目录）</string>
     <string name="containers_pick_source">选择来源</string>
-    <string name="containers_f_source_help">压缩包启动前会解压到 /data/local/Abox/Rootfs/&lt;别名&gt;/，之后按目录模式复用；目录模式不占 loop 设备，原厂机型推荐</string>
+    <!-- 容器内的服务管理（arun） -->
+    <string name="containers_f_shares">Android 共享目录</string>
+    <string name="containers_shares_ph">/storage/emulated/0/Download</string>
+    <string name="containers_shares_add">添加</string>
+    <string name="containers_shares_pick_btn">选择</string>
+    <string name="containers_shares_pick">选一个要共享的目录</string>
+    <string name="containers_shares_bad_prefix">只能共享 %1$s 下面的目录：%2$s</string>
+    <string name="containers_shares_added">已添加：%1$s</string>
+    <string name="containers_shares_no_dir">这个目录不存在：%1$s</string>
+    <string name="containers_shares_root_itself">整个内部存储不共享：那是把 /storage/emulated/0 全部递进容器，而容器里是 root。请进到具体目录里再选。</string>
+    <string name="containers_shares_bad_guest">容器内路径要以 / 开头：%1$s</string>
+    <string name="containers_shares_guest_taken">容器里 %1$s 已经被别的共享占了，请换个落点</string>
+    <string name="containers_shares_dup">这个目录已经加过了：%1$s</string>
+    <string name="containers_lan_label">局域网</string>
+    <string name="containers_lan_loopback">仅回环（lo）：容器里的端口从局域网连不到</string>
+    <string name="containers_lan_none">没拿到局域网地址（Wi-Fi 没连上？）</string>
+    <string name="containers_install_arun">装入 arun</string>
+    <string name="containers_arun_failed">装入 arun 失败</string>
+    <string name="services_title">服务（arun）</string>
+    <string name="services_entry">服务</string>
+    <string name="services_not_installed">这个容器里还没有 arun</string>
+    <string name="services_install_btn">把 arun 装进这个容器</string>
+    <string name="services_installed">已装入 arun（%1$s）</string>
+    <string name="services_empty">没有服务定义：在容器里用 arun add &lt;名字&gt; --cmd 「…」 建一个</string>
+    <string name="services_no_supervisor">监督进程没在跑。启动实例，或在容器里执行一次 arun init。</string>
+    <string name="services_cmd_failed">%1$s 失败：%2$s</string>
+    <string name="services_start">启动</string>
+    <string name="services_stop">停止</string>
+    <string name="services_restart">重启</string>
+    <string name="services_logs">日志</string>
+    <string name="services_log_title">日志 · %1$s</string>
+    <string name="services_state_running">运行中</string>
+    <string name="services_state_down_running">运行中（已停用）</string>
+    <string name="services_state_stopped">已停止</string>
+    <string name="services_state_backoff">%1$s 后再拉</string>
+    <string name="services_state_failed">起不来</string>
+    <string name="services_state_disabled">已停用</string>
+    <string name="services_col_up">在线 %1$s</string>
+    <string name="services_refresh">重新读取</string>
+    <string name="containers_profile_init">自启 %1$d 条</string>
+    <string name="containers_f_init">自启命令（一行一条）</string>
+    <string name="containers_f_init_ph">runsvdir -P /etc/sv</string>
     <string name="containers_f_net_title">共享 Android 网络 (--net)</string>
     <string name="containers_f_net_sub">推荐开启，否则容器内无法上网</string>
     <string name="containers_f_dns">DNS（可选，逗号分隔）</string>
     <string name="containers_f_user">用户</string>
+    <string name="containers_f_ports">暴露端口</string>
+    <string name="containers_ports_ph">8080</string>
+    <string name="containers_ports_add">添加</string>
+    <string name="containers_ports_bad">端口需为 1-65535 的数字</string>
     <string name="containers_f_user_ph">root（默认）</string>
     <string name="containers_profile_user">用户 %1$s</string>
-    <string name="containers_f_shares">共享目录（每行一个：宿主 或 宿主:容器）</string>
     <string name="containers_f_shell">交互 shell（可选）</string>
     <string name="containers_cancel">取消</string>
     <string name="containers_unpacking">解压 rootfs…</string>
@@ -279,7 +321,7 @@
     <string name="guide_step1_title">获取 rootfs</string>
     <string name="guide_step1_desc">两种来源任选其一：「云仓库」直接下载 arm64 rootfs 压缩包（.tar.xz，存到 /sdcard/Download/Abox/rootfs/）；或用本地已有的 tar/tar.gz/tar.xz/tar.zst 压缩包、已经解包好的 rootfs 目录。</string>
     <string name="guide_step1_entry">容器 → 云仓库 / 本地文件</string>
-    <string name="guide_step1_note">rootfs 命令纯 Go 解包，不需要 root、不依赖 loop 与 e2fsprogs。</string>
+    <string name="guide_step1_note">rootfs 命令纯 Go 解包，不需要 root，也不依赖设备上的任何工具。</string>
     <string name="guide_step2_title">安装并启动</string>
     <string name="guide_step2_desc">「新建容器」填别名、来源选压缩包：启动前自动完整解压到 /data/local/Abox/Rootfs/&lt;别名&gt;/，然后按目录模式启动。首次执行会请求 Root 授权（unshare 需特权）。</string>
     <string name="guide_step2_entry">容器 → 新建（+）→ 安装并启动</string>
@@ -291,8 +333,8 @@
     <string name="guide_step4_desc">「容器」页看运行状态与详情，支持停止 / 强制停止；崩溃或断电留下的挂载由 abox stop 回收。</string>
     <string name="guide_step4_entry">容器 → 实例卡片 / 详情</string>
     <string name="guide_step5_title">进入容器</string>
-    <string name="guide_step5_desc">终端功能已拆到独立应用 Abox-Terminal（单独安装）：打开它选择运行中的容器即可进入交互式 shell；也可在 adb shell 里直接用 abox 命令。</string>
-    <string name="guide_step5_entry">Abox-Terminal → 选容器 → 连接</string>
+    <string name="guide_step5_desc">终端就在本应用里：设置 → 内置终端 → 打开终端，选中运行中的容器即可进入交互式 shell；也可在 adb shell 里直接用 abox 命令。</string>
+    <string name="guide_step5_entry">设置 → 内置终端 → 打开终端</string>
     <string name="guide_step5_cmd_note">主会话(0)；abox -n alpine shell 1 另开会话</string>
     <!-- 1=cmd -->
     <string name="guide_step5_note">一次性命令用 exec：%1$s（-j 输出 JSON，给 App 用）。</string>
@@ -302,8 +344,8 @@
     <string name="guide_tip_net_shares">" 共享 Android 网络栈（能看到宿主网卡，容器缺 nameserver 时 abox 会补）。网络隔离（veth+NAT）已移除。"</string>
     <string name="guide_label_source">来源</string>
     <string name="guide_tip_src_only">"：只有 "</string>
-    <string name="guide_tip_src_one">" 一种，直接 chroot，不占 loop、不需要 e2fsprogs；还没有目录就先 "</string>
-    <string name="guide_tip_src_then">" 解压一个。ext4 磁盘模式已整体移除。"</string>
+    <string name="guide_tip_src_one">" 一种，直接 chroot 这个目录；还没有目录就先 "</string>
+    <string name="guide_tip_src_then">" 解压一个。ext4 磁盘模式连同实现已整体移除。"</string>
     <string name="guide_arg_alias">别名</string>
     <string name="guide_arg_archive_or_dir">压缩包或目录</string>
     <string name="guide_arg_extract_path">解压路径</string>
@@ -409,7 +451,7 @@
     <string name="welcome_steps_item2_body_a">"用 "</string>
     <string name="welcome_steps_item2_body_b">" 解压出 rootfs 目录，或从云仓库下载。"</string>
     <string name="welcome_steps_item3_title">启动并使用</string>
-    <string name="welcome_steps_item3_body">在「容器」页新建实例，进入 shell 请使用随装的应用 Abox-Terminal。首次执行会弹出 Root 授权。</string>
+    <string name="welcome_steps_item3_body">在「容器」页新建实例，进 shell 请用「设置 → 内置终端 → 打开终端」。首次执行会弹出 Root 授权。</string>
     <string name="welcome_steps_guide_btn">轻松使用指南（五步 + 命令速查）</string>
     <string name="welcome_steps_note">这些步骤之后都能重做：设置页 → 「安装」标签里有安装卡片与版本更新，「环境」标签里能改 abox 路径与 su。</string>
 

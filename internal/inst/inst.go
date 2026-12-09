@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -32,16 +33,71 @@ const (
 	NetNone   = "none"   // 不准备网络，容器内只有 lo
 )
 
-// 发行版来源（Meta.Source）。
-const (
-	SrcImage = "image" // ext4 镜像：loop 挂载后 chroot
-	SrcDir   = "dir"   // rootfs 目录：直接 chroot，不占 loop 设备
-)
-
 // maxSocketPath 是 Linux 对 unix socket 路径长度的硬限制（sun_path 108 含结尾 0）。
 const maxSocketPath = 107
 
 var nameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$`)
+
+// ParsePorts 把 -fd 的取值解析成去重、升序的端口号列表。
+//
+// 接受逗号分隔与重复传两种写法（`-fd 8080,3000`、`-fd 8080 -fd 3000`）。
+// 坏值直接报错并点名是哪一段：暴露端口这件事上静默少一个端口，比整个启动失败难查得多。
+func ParsePorts(specs []string) ([]int, error) {
+	seen := make(map[int]bool)
+	var out []int
+	for _, spec := range specs {
+		for _, token := range strings.Split(spec, ",") {
+			token = strings.TrimSpace(token)
+			if token == "" {
+				// 空项当笔误处理：`-fd 8080,` 少一个端口比整个启动失败更难查
+				return nil, fmt.Errorf("-fd 端口列表里有空项（例子：-fd 8080,3000）")
+			}
+			n, err := strconv.Atoi(token)
+			if err != nil || n < 1 || n > 65535 {
+				return nil, fmt.Errorf("-fd 需要 1-65535 的端口号，收到 %q（例子：-fd 8080,3000）", token)
+			}
+			if !seen[n] {
+				seen[n] = true
+				out = append(out, n)
+			}
+		}
+	}
+	sort.Ints(out)
+	return out, nil
+}
+
+// InitDirInContainer 是容器内的自启脚本目录：里面的可执行文件按文件名顺序起，
+// 每个一份日志落在实例目录的 init/ 下。跟着 rootfs 走，换机器也不用重配。
+const InitDirInContainer = "/etc/abox.init.d"
+
+// MaxInitEntries 是一次启动最多带起的自启条目数：某个 rootfs 里塞进几百个脚本
+// 不该把会话表和日志一起冲爆。
+const MaxInitEntries = 32
+
+// maxInitCmdLen 是自启命令的长度上限：它是命令行，不是脚本，长了就该写进容器目录。
+const maxInitCmdLen = 2048
+
+// CleanInit 校验并整理 --exec 送进来的自启命令。
+//
+// 空项直接报错而不是悄悄丢掉：自启少跑一个程序比整个启动失败难查得多。
+func CleanInit(cmds []string) ([]string, error) {
+	out := make([]string, 0, len(cmds))
+	for _, c := range cmds {
+		t := strings.TrimSpace(c)
+		if t == "" {
+			return nil, fmt.Errorf("自启命令不能是空的（例子：-x 'runsvdir -P /etc/sv'）")
+		}
+		if len(t) > maxInitCmdLen {
+			return nil, fmt.Errorf("自启命令太长（%d 字符，上限 %d）：这种长度该写成容器里的脚本放进 %s",
+				len(t), maxInitCmdLen, InitDirInContainer)
+		}
+		out = append(out, t)
+	}
+	if len(out) > MaxInitEntries {
+		return nil, fmt.Errorf("自启命令最多 %d 条，收到 %d 条", MaxInitEntries, len(out))
+	}
+	return out, nil
+}
 
 // Share 描述一条 Android 目录挂载。
 type Share struct {
@@ -51,24 +107,30 @@ type Share struct {
 
 // Meta 是实例元数据，落盘为 meta.json。
 //
-// Image 是发行版来源路径：ext4 镜像文件，或 Source=dir 时的 rootfs 目录。
+// Image 是发行版来源：解包好的 rootfs 目录。
 type Meta struct {
-	Name      string   `json:"name"`
-	Image     string   `json:"image"`
-	Source    string   `json:"source,omitempty"` // image / dir，空按 image 处理（兼容旧 meta）
-	Shell     string   `json:"shell,omitempty"`
+	Name  string `json:"name"`
+	Image string `json:"image"`
+	Shell string `json:"shell,omitempty"`
 	// User 是容器内的默认账号（-u）；空或 root 都按 root 跑。
-	User string `json:"user,omitempty"`
-	Net       string   `json:"net"`
-	Shares    []Share  `json:"shares,omitempty"`
-	DNS       []string `json:"dns,omitempty"`
-	LoopDev   string   `json:"loop_dev,omitempty"`
-	Mount     string   `json:"mount,omitempty"`
-	DaemonPid int      `json:"daemon_pid,omitempty"`
-	HolderPid int      `json:"holder_pid,omitempty"`
-	MntNs     string   `json:"mnt_ns,omitempty"`
-	State     string   `json:"state"`
-	LastError string   `json:"last_error,omitempty"`
+	User   string   `json:"user,omitempty"`
+	Net    string   `json:"net"`
+	Shares []Share  `json:"shares,omitempty"`
+	DNS    []string `json:"dns,omitempty"`
+	// Ports 是 -fd 声明的对外暴露端口。共享网络栈下容器与 Android 是同一个
+	// network namespace，所以这里只是声明与展示，不做映射也不下发任何防火墙规则。
+	Ports []int `json:"ports,omitempty"`
+	// Init 是 --exec 声明的自启命令，实例就绪后按顺序各起一个分离会话。
+	// 一条都没写时 holder 会退回去扫容器里的 /etc/abox.init.d。
+	Init []string `json:"init,omitempty"`
+	// NoInit 完全跳过自启（--no-init）：容器里放坏了脚本时用它把自己救出来。
+	NoInit    bool   `json:"no_init,omitempty"`
+	Mount     string `json:"mount,omitempty"`
+	DaemonPid int    `json:"daemon_pid,omitempty"`
+	HolderPid int    `json:"holder_pid,omitempty"`
+	MntNs     string `json:"mnt_ns,omitempty"`
+	State     string `json:"state"`
+	LastError string `json:"last_error,omitempty"`
 	// DegradeNote 记录命名空间退让（例如这台机器不允许 CLONE_NEWUTS）。
 	DegradeNote string    `json:"degrade_note,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
@@ -82,7 +144,7 @@ const (
 	// 重启保留、root 域可读写可执行。
 	HomeAndroid = "/data/adb/abox"
 	// LegacyHomeAndroid 是旧默认值。Android 11+ 会在开机（以及文件闲置一段时间后）
-	// 清理 /data/local/tmp，实例状态和 ext4 磁盘放那里会凭空消失——
+	// 清理 /data/local/tmp，实例状态放那里会凭空消失——
 	// 现在只用来让 doctor 认出「老东西还在原地」并给出搬家命令。
 	LegacyHomeAndroid = "/data/local/tmp/abox"
 )
@@ -140,12 +202,6 @@ func Dir(name string) string { return filepath.Join(InstancesDir(), name) }
 // MetaPath 返回元数据文件路径。
 func MetaPath(name string) string { return filepath.Join(Dir(name), "meta.json") }
 
-// RootfsDir 返回 ext4 镜像的挂载点。
-func RootfsDir(name string) string { return filepath.Join(Dir(name), "rootfs") }
-
-// StagingDir 返回制作 rootfs 时的解包目录。
-func StagingDir() string { return filepath.Join(Home(), "tmp") }
-
 // SocketPath 返回实例内部 socket 路径，并检查 Linux 的路径长度限制。
 func SocketPath(name, file string) (string, error) {
 	p := filepath.Join(Dir(name), file)
@@ -184,7 +240,7 @@ func ValidateName(name string) error {
 
 // EnsureHome 创建状态目录。
 func EnsureHome() error {
-	for _, d := range []string{Home(), InstancesDir(), StagingDir()} {
+	for _, d := range []string{Home(), InstancesDir()} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			return err
 		}
@@ -344,30 +400,28 @@ func (m *Meta) Dir() string {
 // Delete 删除实例目录（meta.json、socket、日志、resolv.conf）。
 func (m *Meta) Delete() error { return os.RemoveAll(m.Dir()) }
 
-// SourceKind 返回来源类型，旧 meta 没写 Source 时按 ext4 处理。
-func (m *Meta) SourceKind() string {
-	if m.Source == SrcDir {
-		return SrcDir
-	}
-	return SrcImage
-}
-
-// FromDir 判断实例是不是直接跑在一个 rootfs 目录上（不占 loop 设备）。
-func (m *Meta) FromDir() bool { return m.SourceKind() == SrcDir }
-
-// Rootfs 返回容器的 chroot 根：镜像模式是实例目录下的挂载点，
-// 目录模式就是那个目录本身。旧 meta 没写 Mount 时按目录布局推。
+// Rootfs 返回容器的 chroot 根，就是那个 rootfs 目录。
+//
+// Mount 是启动时写下的落点，历史 meta 里可能为空，此时直接看 Image。
 func (m *Meta) Rootfs() string {
 	if m.Mount != "" {
 		return m.Mount
 	}
-	if m.FromDir() {
-		return m.Image
-	}
-	return RootfsDir(m.Name)
+	return m.Image
 }
 
-// ParseShare 解析 -s 参数，支持 host 或 host:guest 两种写法。
+// AndroidStorageRoot 是内部存储的真身；/sdcard 只是它的软链接。
+const AndroidStorageRoot = "/storage/emulated/0"
+
+// StorageGuest 是内部存储子目录在容器里的默认落点：选中的目录的**内容**直接挂在 /storage 下。
+const StorageGuest = "/storage"
+
+// ParseShare 解析一条 -s，支持 host 或 host:guest 两种写法。
+//
+// 没写容器内路径时不再一律「同路径」：内部存储下的目录挂成 /storage/emulated/0/Download
+// 那种深路，用户在容器里每次都要敲全串，而且看起来像是整个 /storage/emulated/0 被共享了。
+// 所以内部存储的子目录默认挂到 /storage，其余宿主路径仍保持同路径（PC 上的 e2e、
+// 共享 /data 某处这类用法不受影响）。显式写了 :guest 就照用户的。
 func ParseShare(spec string) (Share, error) {
 	if spec == "" {
 		return Share{}, errors.New("共享目录为空")
@@ -380,13 +434,70 @@ func ParseShare(spec string) (Share, error) {
 		}
 		host = abs
 	}
+	host = filepath.Clean(normalizeStorageHost(host))
 	if !found || guest == "" {
-		guest = host
+		if isStorageSubdir(host) {
+			guest = StorageGuest
+		} else {
+			guest = host
+		}
 	}
 	if !filepath.IsAbs(guest) {
 		return Share{}, fmt.Errorf("容器内路径必须是绝对路径：%s", guest)
 	}
-	return Share{Host: filepath.Clean(host), Guest: filepath.Clean(guest)}, nil
+	return Share{Host: host, Guest: filepath.Clean(guest)}, nil
+}
+
+// ParseShares 解析整串 -s 并解决落点冲突。
+//
+// 两条都默认挂 /storage 时，第二条会盖在前一条上面（bind 是可以叠的），
+// 结果就是「加了却没生效」这种最难查的现象。所以第二条自动挪到 /storage/<目录名>，
+// 那个也被占了就直接报错而不是悄悄叠上去。
+func ParseShares(specs []string) ([]Share, error) {
+	var out []Share
+	taken := map[string]bool{}
+	for _, spec := range specs {
+		sh, err := ParseShare(spec)
+		if err != nil {
+			return nil, err
+		}
+		explicit := strings.Contains(spec, ":")
+		if !explicit && taken[sh.Guest] {
+			if !strings.HasPrefix(sh.Guest, StorageGuest) {
+				return nil, fmt.Errorf("容器内 %s 被两个共享目录同时占用：%s 与 %s",
+					sh.Guest, out[len(out)-1].Host, sh.Host)
+			}
+			sh.Guest = StorageGuest + "/" + filepath.Base(sh.Host)
+			if sh.Guest == StorageGuest || taken[sh.Guest] {
+				return nil, fmt.Errorf("容器内 %s 已被别的共享目录占用：%s", sh.Guest, sh.Host)
+			}
+		}
+		if taken[sh.Guest] {
+			return nil, fmt.Errorf("容器内 %s 已被别的共享目录占用：%s", sh.Guest, sh.Host)
+		}
+		taken[sh.Guest] = true
+		out = append(out, sh)
+	}
+	return out, nil
+}
+
+// normalizeStorageHost 把 /sdcard 归一到真身：同一个目录留两种写法，
+// 默认落点的判断就会一边认出一边认不出。
+func normalizeStorageHost(host string) string {
+	switch {
+	case host == "/sdcard":
+		return AndroidStorageRoot
+	case strings.HasPrefix(host, "/sdcard/"):
+		return AndroidStorageRoot + strings.TrimPrefix(host, "/sdcard")
+	default:
+		return host
+	}
+}
+
+// isStorageSubdir 判断是不是内部存储里的某个目录（整个根本身不算：
+// 那是把全部内部存储递进一个 root 容器）。
+func isStorageSubdir(host string) bool {
+	return strings.HasPrefix(host, AndroidStorageRoot+"/")
 }
 
 // LockPath 返回实例的排他锁文件路径。

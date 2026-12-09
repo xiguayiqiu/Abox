@@ -27,8 +27,8 @@ func newStopCmd() *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "stop -n <别名> | stop all",
-		Short: "停止实例并回收挂载与 loop 设备",
-		Long: `停止实例：让 holder 结束会话进程，再卸载 ext4（或容器子挂载）、释放 loop 设备，并清除该别名的登记。
+		Short: "停止实例并回收容器进程与挂载",
+		Long: `停止实例：让 holder 结束会话进程，再卸载容器里的子挂载（dev/proc/sys/tmp 等），并清除该别名的登记。
 
 守护进程已经被 kill -9 或断电的情况下，本命令同样会把残留回收干净；
 旧版本（网络隔离还在时）留下的 veth 与 NAT 链也会一并清掉。
@@ -115,11 +115,7 @@ func stopOne(m *inst.Meta, waitFor time.Duration, forceKill, keep bool) error {
 	if err := daemon.Stop(m.Name, waitFor); err != nil {
 		return err
 	}
-	recycled := "挂载、loop 设备与网络规则"
-	if m.FromDir() {
-		recycled = "容器子挂载"
-	}
-	fmt.Printf("实例 %s 已停止：%s已回收\n", m.Name, recycled)
+	fmt.Printf("实例 %s 已停止：容器子挂载已回收\n", m.Name)
 	forget(m, keep)
 	return nil
 }
@@ -317,15 +313,7 @@ func printStatus(m *inst.Meta, state string, sessions []struct {
 }) {
 	fmt.Printf("别名      %s\n", m.Name)
 	fmt.Printf("状态      %s\n", state)
-	if m.FromDir() {
-		fmt.Printf("rootfs    %s\n", img.Show(m.Image))
-	} else {
-		fmt.Printf("磁盘      %s\n", img.Show(m.Image))
-		fmt.Printf("挂载点    %s\n", m.Mount)
-	}
-	if m.LoopDev != "" {
-		fmt.Printf("块设备    %s\n", m.LoopDev)
-	}
+	fmt.Printf("rootfs    %s\n", img.DirSummary(m.Image))
 	fmt.Printf("网络      %s\n", netLabel(m.Net))
 	if m.DegradeNote != "" {
 		fmt.Printf("退让      %s\n", m.DegradeNote)
@@ -336,6 +324,12 @@ func printStatus(m *inst.Meta, state string, sessions []struct {
 	if m.User != "" && m.User != "root" {
 		fmt.Printf("用户      %s\n", m.User)
 	}
+	if line := initLine(m); line != "" {
+		fmt.Printf("自启      %s\n", line)
+	}
+	if len(m.Ports) > 0 {
+		fmt.Printf("暴露端口  %s\n", portLine(m.Ports))
+	}
 	if len(m.Shares) > 0 {
 		fmt.Printf("共享      %s\n", shareLine(m.Shares))
 	}
@@ -345,7 +339,7 @@ func printStatus(m *inst.Meta, state string, sessions []struct {
 		fmt.Printf("上次失败  %s\n", m.LastError)
 	}
 	if state != "running" {
-		fmt.Printf("\n启动它：abox start %s%s -n %s\n", startSourceFlag(m), m.Image, m.Name)
+		fmt.Printf("\n启动它：abox start -r %s -n %s\n", m.Image, m.Name)
 		return
 	}
 	if len(sessions) == 0 {
@@ -396,20 +390,9 @@ func displayState(m *inst.Meta) string {
 	return stateOf(m)
 }
 
-// sourceShown 给 ps 表格用：目录模式带个尾斜杠，一眼看出来源是目录。
+// sourceShown 给 ps 表格用：带个尾斜杠，一眼看出来源是目录。
 func sourceShown(m *inst.Meta) string {
-	if m.FromDir() {
-		return strings.TrimRight(m.Image, "/") + "/"
-	}
-	return m.Image
-}
-
-// startSourceFlag 返回重新启动该实例时该带的来源开关（ext4 可以省，目录必须写 -r）。
-func startSourceFlag(m *inst.Meta) string {
-	if m.FromDir() {
-		return "-r "
-	}
-	return ""
+	return strings.TrimRight(m.Image, "/") + "/"
 }
 
 // instanceNames 给 --name 补全用。

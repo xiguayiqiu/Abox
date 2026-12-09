@@ -130,6 +130,12 @@ public final class TerminalEmulator {
     /** Not really DECSET bit... - http://www.vt100.net/docs/vt510-rm/DECSACE */
     private static final int DECSET_BIT_RECTANGULAR_CHANGEATTRIBUTE = 1 << 12;
 
+    /**
+     * ?2026 同步输出（synchronized output）：程序在 begin/end 之间攒完一整帧再一次性呈现。
+     * vim 这类全屏程序靠它消掉「画到一半」的撕裂，视图侧据此合并重绘请求。
+     */
+    private static final int DECSET_BIT_SYNCHRONIZED_OUTPUT = 1 << 13;
+
 
     private String mTitle;
     private final Stack<String> mTitleStack = new Stack<>();
@@ -316,6 +322,8 @@ public final class TerminalEmulator {
                 return DECSET_BIT_MOUSE_PROTOCOL_SGR;
             case 2004:
                 return DECSET_BIT_BRACKETED_PASTE_MODE;
+            case 2026:
+                return DECSET_BIT_SYNCHRONIZED_OUTPUT;
             default:
                 return -1;
             // throw new IllegalArgumentException("Unsupported decset: " + decsetBit);
@@ -343,6 +351,13 @@ public final class TerminalEmulator {
 
     public TerminalBuffer getScreen() {
         return mScreen;
+    }
+
+    /**
+     * 是否处于 ?2026 同步输出中。视图据此把这一批重绘请求合并到结束之后再画一次。
+     */
+    public boolean isSynchronizedOutputActive() {
+        return isDecsetInternalBitSet(DECSET_BIT_SYNCHRONIZED_OUTPUT);
     }
 
     public boolean isAlternateBufferActive() {
@@ -1273,6 +1288,9 @@ public final class TerminalEmulator {
             }
             case 2004:
                 // Bracketed paste mode - setting bit is enough.
+                break;
+            case 2026:
+                // Synchronized output - the view merges redraws while this is set.
                 break;
             default:
                 unknownParameter(externalBit);

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  「如何管理容器里的程序」独立参考页（ProgramHelpActivity）的文案（中文）。
+  prog_*_cmd 那几条只在 values/ 里定义——命令行原文不属于翻译范围。
+
+  为什么单独一页而不是塞进帮助列表的一条：这一题要讲清「自启从哪来 / 脚本怎么写 /
+  日志在哪 / 谁来自动重启 / 哪些命令在容器里会出事故」，五六个小节加命令原文，
+  放进帮助页那张卡片里就没人会读完。形状沿用全键盘映射参考页那一套。
+-->
+<resources>
+    <string name="prog_title">如何管理容器里的程序</string>
+    <string name="prog_intro">分工先说清：ABox 负责「实例就绪后把程序起一次」和「停止时把它们收干净」，不负责「进程挂了就再拉起来」。后者交给容器内的 arun（App 创建容器时已经装好），ABox 只留一条自启命令把它带起来。</string>
+
+    <string name="prog_src_title">一、自启从哪里来</string>
+    <string name="prog_src_body">三种状态互斥，优先级从高到低：--no-init 完全不跑；--exec 写了就只用这些命令（覆盖容器目录，试一条命令不必改镜像）；两者都没有时执行容器里 /etc/abox.init.d 的可执行文件。App 的「自启命令」框就是 --exec，一行一条；留空表示改用容器自带的目录——而容器创建时 App 已经写入了 00-arun，所以留空也自带服务管理。</string>
+
+    <string name="prog_dir_title">二、容器自带的自启脚本怎么写</string>
+    <string name="prog_dir_body">一个文件一条命令，按文件名升序执行，所以用 10- / 20- 前缀排队。规则：只跑普通文件且带可执行位；目录与以 . 开头的文件忽略（分组与编辑器临时文件）；.disabled 与 ~ 结尾的当停用处理；一次最多 32 项。脚本由内核按 shebang 执行，所以第一行写 #!/bin/sh；它跑在实例的默认用户（-u）下，没有伪终端。跳过与起不来的原因都写进实例目录的 holder.log，不会只留一句沉默。</string>
+
+    <string name="prog_log_title">三、日志与现场在哪里</string>
+    <string name="prog_log_body">两层各有各的地方。abox 这一层：每个自启项一份独立日志，序号-名字.log，落在实例目录的 init/ 下（stdout 与 stderr 都写进去），运行中的项在 abox sessions 里以 init-1 / init-2 出现，能看到 pid、缓冲和退出码。arun 这一层：每个服务一份日志在容器里的 /var/log/arun/名字.log，按大小自动轮转，容器内 arun logs 名字 -n 100 直接看末尾。</string>
+
+    <string name="prog_run_title">四、要「挂了自动再拉」：用容器里的 arun</string>
+    <string name="prog_run_body">App 创建容器时就把 arun 装好了：/usr/local/bin/arun、空的 /etc/arun.d，以及 /etc/abox.init.d/00-arun（内容只有 exec arun init）。所以新建的容器天然自带服务管理，方案的自启命令留空也一样能用。服务定义是 /etc/arun.d/名字/run 一个可执行脚本（runit 风格），可选 stop、down、restart、timeout、depends、environment；手写或用 arun add 生成都行——它们只是文件，能打进 rootfs 归档跟着容器迁移。容器内用 arun ls / start / stop / restart / logs 管理，App 容器卡片上的「服务」是同一套东西。runit 与 s6 照样能用：在自启命令里写 exec runsvdir -P /etc/sv 就行，ABox 不挑监督器。 没走 App 建的容器、或换了新版 arun 想补装一次：方案卡片上的「装入 arun」就是它（等价于一次强制安装）。 另外两种能力也在这里：定义里写 user 一行，服务就以容器里的普通账号跑（换身份需要 arun 自己以 root 运行）；写 listen 一行就是按需拉起——arun 先握着监听，第一个连接到来才启动进程，状态显示为等待激活。 忘了怎么停用、按需拉起有什么限制，容器里两份文档都随 arun 一起装好了：英文 man arun（/usr/share/man/man8/arun.8.gz），中文纯文本 /usr/share/doc/arun/arun.zh.txt（中文不做 man 页——groff 排中文会把空格拉成洞，mandoc 却不会，两种容器效果不一样，不如用纯文本）。</string>
+
+    <string name="prog_init_title">五、systemd 与 OpenRC 为什么不行</string>
+    <string name="prog_init_body">systemd 要当 PID 1，还要 /sys/fs/cgroup 与 dbus；ABox 刻意不做 PID namespace（Go 运行时在待激活的 PID 命名空间里建线程会 EINVAL），也没有 cgroup，起不来的。OpenRC 也不是 init，它是被 init 调用的服务执行器：在容器里能跑 rc-service，但它会去 mount -a、按 /etc/rc.conf 拉起一堆手机上根本不存在的守护进程，满屏 FAIL，而且进程挂了同样不管。要复用发行版的 /etc/init.d 生态才值得引入它，纯为「自启」引入只会更难查。</string>
+
+    <string name="prog_edge_title">六、四条会咬人的边界</string>
+    <string name="prog_edge_body">1) 容器里不要出现 reboot / poweroff / telinit / systemctl poweroff——没有 PID namespace，容器内又是 root，这些打的是整机 init，直接把手机重启。2) 手机进入 suspend 时进程还在但网络与 CPU 停了，「常驻」需要 wakelock，ABox 不默认替你拿（那是电池）。3) 省略 --net 时容器只有 lo，自启的服务对外不可达；要局域网能连就用 --net 并 bind 0.0.0.0，-fd 只是声明不做映射。4) 自启只在启动那一刻执行一次，改完 abox 的自启脚本要 stop 再 start；服务本身改了用容器内的 arun restart 就够。</string>
+
+    <string name="prog_stop_title">七、停止实例时会收掉它们吗</string>
+    <string name="prog_stop_body">会。自启项本身就是 holder 派生的会话，abox stop 先按会话树收（同 session id 的后台作业一起），再由守护进程按挂载空间与 /proc/&lt;pid&gt;/root 归属扫尾，脚本里再 setsid / nohup 也跑不掉。arun 给每个服务单独 Setpgid，进程仍在同一个会话里，所以一起被收。真机验证过 exec 起的 setsid 任务、三个会话各带后台任务、以及 holder 被 kill -9 之后由守护进程补收这几种情况，停止后容器进程都是 0 个。</string>
+</resources>

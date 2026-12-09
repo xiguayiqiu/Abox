@@ -212,9 +212,27 @@ exit 1
      *
      * 探测不到 abox 时返回 null，让界面直接说明原因，而不是把 "abox" 当命令丢给 sh。
      */
-    fun shellCommandFor(name: String, session: Int): String? {
+    fun shellCommandFor(name: String, session: Int, cols: Int = 0, rows: Int = 0): String? {
         val bin = resolveAbox() ?: return null
-        return withAboxPath("${shellQuote(bin)} -n ${shellQuote(name)} shell $session")
+        // 尺寸在建会话时就带上：容器里的 PTY 要是按 80x24 建起来，vim 的第一帧就按错误尺寸
+        // 排版，等后面 resize 追上已经闪过一次了。
+        val size = if (cols > 0 && rows > 0) " --cols $cols --rows $rows" else ""
+        return withAboxPath("${shellQuote(bin)} -n ${shellQuote(name)} shell $session" + size)
+    }
+
+    /**
+     * 把窗口尺寸同步给正在跑的会话：`abox resize` → holder 对 PTY 发 TIOCSWINSZ →
+     * 内核给前台进程组发 SIGWINCH，程序自己重画。
+     *
+     * 旧版 abox 没有这条命令，会拿到非零退出——调用方不必特殊处理，后果只是尺寸没跟上。
+     */
+    fun resizeSession(name: String, session: Int, cols: Int, rows: Int): Boolean {
+        if (cols <= 0 || rows <= 0) return false
+        val bin = resolveAbox() ?: return false
+        val cmd = "${shellQuote(bin)} -n ${shellQuote(name)} resize" +
+            " --session $session --rows $rows --cols $cols"
+        val (_, code) = runSuShell(cmd, timeoutSec = 10) ?: return false
+        return code == 0
     }
 }
 

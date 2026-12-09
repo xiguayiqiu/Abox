@@ -32,11 +32,14 @@
     <string name="terminal_settings_font_store_count">%1$d 个字体</string>
 
     <!-- 背景图片：从 /storage/emulated/0/Abox/Background/ 现扫，透明度只在该项非「无」时可调 -->
-    <string name="terminal_settings_background">背景图片</string>
+    <string name="terminal_settings_background">背景</string>
     <string name="terminal_settings_background_none">不用背景</string>
     <string name="terminal_settings_background_alpha">背景透明度</string>
     <string name="terminal_settings_background_alpha_value">%1$d%%</string>
     <string name="terminal_settings_background_no_perm">未授予存储权限</string>
+    <string name="terminal_settings_background_video_tag"> · 视频</string>
+    <string name="terminal_settings_background_video_preview">视频背景 · 预览取的是第一帧</string>
+    <string name="terminal_settings_background_frame_failed">这个视频取不到预览帧</string>
     <string name="terminal_settings_background_missing">文件已不在</string>
 
     <string name="terminal_settings_cursor_style">光标样式</string>
@@ -46,7 +49,12 @@
 
     <string name="terminal_settings_cursor_blink">光标闪烁</string>
 
-    <string name="terminal_settings_bell">响铃</string>
+        <string name="terminal_settings_key_haptics">特殊按键振动</string>
+    <string name="terminal_settings_key_haptics_off">关</string>
+    <string name="terminal_settings_key_haptics_light">轻</string>
+    <string name="terminal_settings_key_haptics_normal">标准</string>
+    <string name="terminal_settings_key_haptics_heavy">强</string>
+<string name="terminal_settings_bell">响铃</string>
     <string name="terminal_settings_bell_silent">静音</string>
     <string name="terminal_settings_bell_vibrate">振动</string>
     <string name="terminal_settings_bell_sound">声音</string>
@@ -54,5 +62,4 @@
     <string name="terminal_settings_scrollback">滚动行上限</string>
     <string name="terminal_settings_scrollback_value">%1$d 行</string>
 
-    <string name="terminal_settings_stty">转屏后自动 stty</string>
 </resources>

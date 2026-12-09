@@ -79,12 +79,26 @@
             android:orientation="horizontal" />
     </HorizontalScrollView>
 
-    <com.termux.view.TerminalView
-        android:id="@+id/terminal_view"
+    <!-- 终端区：视频背景垫在 TerminalView 底下。
+         用 TextureView 而不是自己逐帧解 Bitmap——硬件解码出来的帧直接进 GPU 合成，
+         透明度也只是 View.setAlpha，一帧的 CPU 代价都没有。没有视频时它是 GONE，不解码。 -->
+    <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1"
-        android:focusableInTouchMode="true" />
+        android:layout_weight="1">
+
+        <TextureView
+            android:id="@+id/background_video"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone" />
+
+        <com.termux.view.TerminalView
+            android:id="@+id/terminal_view"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:focusableInTouchMode="true" />
+    </FrameLayout>
 
     <!-- 特殊按键：内容由终端设置里的「特殊按键」表决定，键位在这里按表生成 -->
     <LinearLayout

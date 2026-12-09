@@ -56,22 +56,53 @@ object SpecialKeys {
         "@right" to KeyEvent.KEYCODE_DPAD_RIGHT,
     )
 
-    /** 出厂表＝改动前界面上那 14 颗，一上来不该看出区别。 */
+    /**
+     * 出厂表照搬 Termux 的经典默认（`extra-keys` 两行七颗）：
+     * 第一行 `ESC / - HOME ↑ END PGUP`，第二行 `↹ CTRL ALT ← ↓ → PGDN`。
+     *
+     * 换行是按位置每 7 颗一切，所以这张表的位置就是屏上的位置，改动时要按行成对地动。
+     * SHIFT / INS / DEL 不在默认里（Termux 也没有），但 `@shift`/`@ins`/`@del` 都支持，
+     * 想要就在编辑页自己加——默认表跟主流一致，比保留我们的偏好更有价值。
+     */
     val DEFAULT: List<SpecialKey> = listOf(
         SpecialKey("ESC", "@esc"),
+        SpecialKey("/", "/"),
+        SpecialKey("-", "-", "|"),
+        SpecialKey("HOME", "@home"),
+        SpecialKey("↑", "@up"),
+        SpecialKey("END", "@end"),
+        SpecialKey("PGUP", "@pgup"),
         SpecialKey("↹", "@tab"),
         SpecialKey("CTRL", "@ctrl"),
         SpecialKey("ALT", "@alt"),
-        SpecialKey("—", "-", "|"),
-        SpecialKey("↑", "@up"),
-        SpecialKey("↓", "@down"),
-        SpecialKey("INS", "@ins"),
-        SpecialKey("END", "@end"),
-        SpecialKey("SHIFT", "@shift"),
-        SpecialKey(":", ":"),
         SpecialKey("←", "@left"),
         SpecialKey("↓", "@down"),
         SpecialKey("→", "@right"),
+        SpecialKey("PGDN", "@pgdn"),
+    )
+
+    /**
+     * 曾经当过出厂表的几版：14 颗那版第二行多了一颗 ↓，13 颗那版是我们自己的排法。
+     * 留着只为让存过旧默认的设备自动归位——不然改完代码它们仍是旧表，
+     * 还会被标成「已自定义」，用户根本不知道去哪儿修。真自己改过的表不在这里，不受影响。
+     */
+    private val LEGACY_DEFAULTS = listOf(
+        listOf(
+            SpecialKey("ESC", "@esc"), SpecialKey("↹", "@tab"),
+            SpecialKey("CTRL", "@ctrl"), SpecialKey("ALT", "@alt"),
+            SpecialKey("—", "-", "|"), SpecialKey("↑", "@up"), SpecialKey("↓", "@down"),
+            SpecialKey("INS", "@ins"), SpecialKey("END", "@end"),
+            SpecialKey("SHIFT", "@shift"), SpecialKey(":", ":"),
+            SpecialKey("←", "@left"), SpecialKey("↓", "@down"), SpecialKey("→", "@right"),
+        ),
+        listOf(
+            SpecialKey("ESC", "@esc"), SpecialKey("↹", "@tab"),
+            SpecialKey("CTRL", "@ctrl"), SpecialKey("ALT", "@alt"),
+            SpecialKey("—", "-", "|"), SpecialKey("↑", "@up"), SpecialKey("↓", "@down"),
+            SpecialKey("INS", "@ins"), SpecialKey("END", "@end"),
+            SpecialKey("SHIFT", "@shift"), SpecialKey(":", ":"),
+            SpecialKey("←", "@left"), SpecialKey("→", "@right"),
+        ),
     )
 
     /**
@@ -113,7 +144,10 @@ object SpecialKeys {
                 if (label.isEmpty() || payload.isEmpty()) continue
                 out.add(SpecialKey(label, payload, o.optString("x")))
             }
-            if (out.isEmpty()) DEFAULT else out
+            when {
+                out.isEmpty() || LEGACY_DEFAULTS.any { it == out } -> DEFAULT
+                else -> out
+            }
         }.getOrDefault(DEFAULT)
     }
 

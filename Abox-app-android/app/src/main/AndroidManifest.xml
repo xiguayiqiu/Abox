@@ -88,6 +88,27 @@
 
 
         <activity
+            android:name=".NetworkActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density|locale|layoutDirection"
+            android:exported="false"
+            android:label="@string/network_title"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".ServicesActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density|locale|layoutDirection"
+            android:exported="false"
+            android:label="@string/services_title"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".ProgramHelpActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density|locale|layoutDirection"
+            android:exported="false"
+            android:label="@string/prog_title"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".SpecialKeysHelpActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density|locale|layoutDirection"
             android:exported="false"
@@ -111,6 +132,14 @@
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density|locale|layoutDirection"
             android:exported="false"
             android:label="@string/help_title"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- 帮助详情页：从帮助列表点一条问题进来，只读文案，不探测设备。 -->
+        <activity
+            android:name=".HelpDetailActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density|locale|layoutDirection"
+            android:exported="false"
+            android:label="@string/help_detail_title"
             android:windowSoftInputMode="adjustResize" />
 
         <!-- 关于页：版本、许可与协议状态。只读 APK 自身与 settings，不探测设备。 -->

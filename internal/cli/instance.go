@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"abox/internal/daemon"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"abox/internal/environ"
 	"abox/internal/inst"
 	"abox/internal/wire"
 
@@ -22,11 +24,13 @@ import (
 // newExecCmd 执行一条容器内命令。
 func newExecCmd() *cobra.Command {
 	var (
-		name    string
-		jsonOut bool
-		tty     bool
-		cwd     string
-		env     []string
+		name     string
+		jsonOut  bool
+		tty      bool
+		cwd      string
+		env      []string
+		rowsFlag int
+		colsFlag int
 	)
 	cmd := &cobra.Command{
 		Use:     "exec -n <别名> -- <命令> [参数...]",
@@ -50,9 +54,18 @@ func newExecCmd() *cobra.Command {
 			if len(argv) == 0 {
 				return errors.New("需要命令，例如 abox -n ubuntu exec=uname -a")
 			}
-			termCols, termRows := winsize()
+			if err := validSize("rows", rowsFlag); err != nil {
+				return err
+			}
+			if err := validSize("cols", colsFlag); err != nil {
+				return err
+			}
+			termCols, termRows := sessionSize(rowsFlag, colsFlag)
 			code := sessionOp(name, wire.Request{
-				Op: wire.OpExec, Argv: argv, Cwd: cwd, Env: env, Tty: tty,
+				// 调用方的语言优先于守护进程的快照：实例可能是早上起的，
+				// 而用户此刻换了终端语言——「我设了 LANG 却没生效」就是这么来的
+				Op: wire.OpExec, Argv: argv, Cwd: cwd, Tty: tty,
+				Env:  append(environ.Pick(), env...),
 				Cols: termCols, Rows: termRows, Term: os.Getenv("TERM"),
 			}, jsonOut)
 			if code != 0 {
@@ -62,6 +75,8 @@ func newExecCmd() *cobra.Command {
 		},
 	}
 	nameFlag(cmd, &name)
+	cmd.Flags().IntVar(&rowsFlag, "rows", 0, "窗口行数（管道客户端用得上；默认问自己的终端）")
+	cmd.Flags().IntVar(&colsFlag, "cols", 0, "窗口列数（同上）")
 	cmd.Flags().BoolVarP(&jsonOut, "json", "j", false, "输出单个 JSON 对象（含 stdout/stderr/code）")
 	cmd.Flags().BoolVar(&tty, "tty", false, "给命令一个伪终端")
 	cmd.Flags().StringVar(&cwd, "cwd", "", "容器内工作目录（默认 /）")
@@ -72,9 +87,11 @@ func newExecCmd() *cobra.Command {
 // newEnterCmd 进入发行版的 shell 提示符。
 func newEnterCmd() *cobra.Command {
 	var (
-		name    string
-		session string
-		shell   string
+		name     string
+		session  string
+		shell    string
+		rowsFlag int
+		colsFlag int
 	)
 	cmd := &cobra.Command{
 		Use:     "enter -n <别名>",
@@ -92,9 +109,16 @@ func newEnterCmd() *cobra.Command {
 			if err := needName(name, cmd); err != nil {
 				return err
 			}
-			cols, rows := winsize()
+			if err := validSize("rows", rowsFlag); err != nil {
+				return err
+			}
+			if err := validSize("cols", colsFlag); err != nil {
+				return err
+			}
+			cols, rows := sessionSize(rowsFlag, colsFlag)
 			code := sessionOp(name, wire.Request{
 				Op: wire.OpShell, Session: session, Shell: shell, Tty: true,
+				Env:  environ.Pick(),
 				Cols: cols, Rows: rows, Term: os.Getenv("TERM"),
 			}, false)
 			if code != 0 {
@@ -105,6 +129,8 @@ func newEnterCmd() *cobra.Command {
 	}
 	nameFlag(cmd, &name)
 	cmd.Flags().StringVar(&session, "session", "0", "会话号（默认 0，即主会话）")
+	cmd.Flags().IntVar(&rowsFlag, "rows", 0, "窗口行数（管道客户端用得上；默认问自己的终端）")
+	cmd.Flags().IntVar(&colsFlag, "cols", 0, "窗口列数（同上）")
 	cmd.Flags().StringVar(&shell, "shell", "", "本次会话使用的 shell，默认按实例元数据或容器内探测")
 	return cmd
 }
@@ -112,8 +138,10 @@ func newEnterCmd() *cobra.Command {
 // newShellCmd 建立或接回一个交互会话。
 func newShellCmd() *cobra.Command {
 	var (
-		name  string
-		shell string
+		name     string
+		shell    string
+		rowsFlag int
+		colsFlag int
 	)
 	cmd := &cobra.Command{
 		Use:     "shell [会话号] -n <别名>",
@@ -138,9 +166,16 @@ func newShellCmd() *cobra.Command {
 				}
 				id = args[0]
 			}
-			cols, rows := winsize()
+			if err := validSize("rows", rowsFlag); err != nil {
+				return err
+			}
+			if err := validSize("cols", colsFlag); err != nil {
+				return err
+			}
+			cols, rows := sessionSize(rowsFlag, colsFlag)
 			code := sessionOp(name, wire.Request{
 				Op: wire.OpShell, Session: id, Shell: shell, Tty: true,
+				Env:  environ.Pick(),
 				Cols: cols, Rows: rows, Term: os.Getenv("TERM"),
 			}, false)
 			if code != 0 {
@@ -151,7 +186,74 @@ func newShellCmd() *cobra.Command {
 	}
 	nameFlag(cmd, &name)
 	cmd.Flags().StringVar(&shell, "shell", "", "本次会话使用的 shell，默认按实例元数据或容器内探测")
+	cmd.Flags().IntVar(&rowsFlag, "rows", 0, "窗口行数（管道客户端用得上；默认问自己的终端）")
+	cmd.Flags().IntVar(&colsFlag, "cols", 0, "窗口列数（同上）")
 	return cmd
+}
+
+// newResizeCmd 同步一个在跑的交互会话的窗口大小。
+func newResizeCmd() *cobra.Command {
+	var (
+		name    string
+		session string
+		rows    int
+		cols    int
+	)
+	cmd := &cobra.Command{
+		Use:   "resize -n <别名> --rows <行> --cols <列>",
+		Short: "把窗口尺寸同步给正在运行的会话",
+		Long: `改一个在跑的交互会话的窗口大小：容器内会收到 SIGWINCH，vim 这类全屏程序自己重画。
+
+终端 App 与网页终端都是管道客户端，abox 问不到它们的真实尺寸；建会话时用
+` + "`--rows/--cols`" + `，之后尺寸变了（转屏、软键盘弹出、捏合字号）就用这条命令跟上。
+不带这两个开关时不会去猜终端尺寸——那是没有意义的 80x24。`,
+		Example: `  abox -n ubuntu resize --rows 54 --cols 108
+  abox -n ubuntu resize --session 2 --rows 54 --cols 108`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := needName(name, cmd); err != nil {
+				return err
+			}
+			if rows < 1 || rows > maxSessionSize || cols < 1 || cols > maxSessionSize {
+				return fmt.Errorf("--rows 与 --cols 需要在 1-%d 之间，收到 rows=%d cols=%d",
+					maxSessionSize, rows, cols)
+			}
+			return daemon.ResizeSession(name, session, cols, rows)
+		},
+	}
+	nameFlag(cmd, &name)
+	cmd.Flags().StringVar(&session, "session", "0", "会话号（默认 0，即 enter 的主会话）")
+	cmd.Flags().IntVar(&rows, "rows", 0, "窗口行数（必填）")
+	cmd.Flags().IntVar(&cols, "cols", 0, "窗口列数（必填）")
+	return cmd
+}
+
+// maxSessionSize 是 --rows/--cols 的上限：仿真器按行列数分配行缓冲，
+// 一个手抖打成的 100000 会把内存吃掉一大截，而真实屏幕不可能那么大。
+const maxSessionSize = 4096
+
+// validSize 校验显式给的 --rows/--cols；0 表示「没给」，交给终端尺寸去兜。
+func validSize(kind string, v int) error {
+	if v == 0 {
+		return nil
+	}
+	if v < 0 || v > maxSessionSize {
+		return fmt.Errorf("--%s 需要在 1-%d 之间，收到 %d", kind, maxSessionSize, v)
+	}
+	return nil
+}
+
+// sessionSize 定一次会话的初始窗口尺寸：显式给的 --rows/--cols 优先，其次问自己的终端
+// （真 tty 场景），最后才是 80x24。
+//
+// App 与网页终端都是管道客户端，abox 问不到它们的真实尺寸——`--rows/--cols` 加
+// `abox resize` 就是那条缺失的通道，否则容器里的 PTY 永远停在 80x24，
+// vim 会按错误尺寸重画（状态行画在屏幕中间那种错位）。
+func sessionSize(rowsFlag, colsFlag int) (cols, rows int) {
+	if rowsFlag > 0 && colsFlag > 0 {
+		return colsFlag, rowsFlag
+	}
+	return winsize()
 }
 
 // buildArgv 把位置参数还原成命令。-- 之前是 abox 的开关，之后全是命令内容。
@@ -187,9 +289,9 @@ func dialSession(name string) (*wire.Conn, error) {
 	if err != nil {
 		if m, lerr := inst.Load(name); lerr != nil {
 			return nil, fmt.Errorf("没有别名 %q 的实例（abox ps 看已有实例）；"+
-				"启动：abox start <磁盘> -n %s\n%s", name, name, strings.Join(stateDirNotes(), "\n"))
+				"启动：abox start -r <rootfs 目录> -n %s\n%s", name, name, strings.Join(stateDirNotes(), "\n"))
 		} else if !m.Running() {
-			return nil, fmt.Errorf("实例 %q 已停止；先 abox start %s -n %s", name, m.Image, name)
+			return nil, fmt.Errorf("实例 %q 已停止；先 abox start -r %s -n %s", name, m.Image, name)
 		}
 		return nil, fmt.Errorf("实例 %q 在运行，但连不上它的会话进程: %w", name, err)
 	}

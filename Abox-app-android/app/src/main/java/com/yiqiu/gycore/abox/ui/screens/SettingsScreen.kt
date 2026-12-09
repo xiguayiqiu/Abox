@@ -35,13 +35,11 @@ import com.yiqiu.gycore.abox.TerminalSettingsActivity
 import com.yiqiu.gycore.abox.core.Language
 import com.yiqiu.gycore.abox.ui.AboxViewModel
 import com.yiqiu.gycore.abox.ui.components.MCard
-import com.yiqiu.gycore.abox.ui.components.StatusChip
-import com.yiqiu.gycore.abox.ui.components.Tone
 import com.yiqiu.gycore.abox.ui.components.Mono
 import kotlinx.coroutines.launch
 
 /**
- * 设置页：安装/环境/外观/容器默认值四组，字段与 Wails 版 SettingsView 一一对应。
+ * 设置页：外观/环境/内置终端/容器默认值四组。检查更新在「关于 Abox」页。
  *
  * 语言用系统的 per-app locales（真相在 AppCompatDelegate，不在设置文件里），
  * 所以这里只负责「切换」，不做二次持久化。
@@ -145,8 +143,6 @@ fun SettingsScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
             }
         }
 
-        UpdateCard(vm)
-
         MCard(title = stringResource(R.string.terminal_entry_section_title)) {
             // 三个按钮放不进窄屏的一行：Row 会把每个压到最小宽度，
             // 中文标签就变成一字一行的竖排。FlowRow 让它换行而不是挤压。
@@ -208,66 +204,3 @@ private fun LanguageChip(value: String, label: String, selected: Boolean, onClic
 }
 
 
-/**
- * 检查更新：GitHub Releases 直连经常连得上但很慢，四个源共用 15 秒预算，
- * 超时就明确提示「超时请使用科学上网继续~」，不要让人对着转圈看到一分钟。
- */
-@Composable
-private fun UpdateCard(vm: AboxViewModel) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var info by remember { mutableStateOf<com.yiqiu.gycore.abox.update.UpdateInfo?>(null) }
-    var checking by remember { mutableStateOf(false) }
-    var downloading by remember { mutableStateOf(false) }
-
-    MCard(title = stringResource(R.string.update_check_title), actions = {
-        OutlinedButton(
-            onClick = {
-                checking = true
-                scope.launch {
-                    val res = vm.container.updater.check()
-                    checking = false
-                    if (res.ok) info = res.data else vm.setMessage(res.error)
-                }
-            },
-            enabled = !checking && !downloading,
-        ) { Text(if (checking) stringResource(R.string.update_entry_checking) else stringResource(R.string.update_check_btn)) }
-    }) {
-        val i = info
-        if (i != null) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.update_current_version), style = MaterialTheme.typography.bodyMedium)
-                Mono(i.current.ifEmpty { "—" })
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.update_latest_version), style = MaterialTheme.typography.bodyMedium)
-                Mono(i.latest.ifEmpty { "—" })
-                StatusChip(
-                    stringResource(if (i.hasUpdate) R.string.update_update_available else R.string.update_up_to_date),
-                    if (i.hasUpdate) Tone.STALE else Tone.RUNNING,
-                )
-            }
-            if (i.hasUpdate) {
-                Button(
-                    enabled = !downloading,
-                    onClick = {
-                        downloading = true
-                        scope.launch {
-                            val res = vm.container.updater.download(i.latest)
-                            downloading = false
-                            val file = res.data
-                            if (file != null) {
-                                vm.setMessage(context.getString(R.string.update_apk_downloaded))
-                                runCatching {
-                                    context.startActivity(vm.container.updater.installIntent(file.path))
-                                }
-                            } else {
-                                vm.setMessage(res.error)
-                            }
-                        }
-                    },
-                ) { Text(stringResource(R.string.update_download_btn)) }
-            }
-        }
-    }
-}

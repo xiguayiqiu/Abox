@@ -56,7 +56,6 @@
     <string name="status_env_network">Network modes</string>
     <string name="status_env_suggest">Suggestion</string>
     <string name="status_doctor_btn">Run full check (doctor)</string>
-    <string name="status_source_ext4">ext4 disk</string>
     <string name="status_source_rootfs">rootfs directory</string>
     <string name="status_net_none">No network (loopback only)</string>
     <string name="status_net_shared">Shared Android network</string>
@@ -116,7 +115,6 @@
     <string name="containers_delete_profile">Delete profile</string>
     <!-- Editing a profile is its own dialog: the alias is the key and stays fixed -->
     <string name="containers_edit_profile_title">Edit profile \"%1$s\"</string>
-    <string name="containers_alias_locked_note">The alias is the profile\'s key and cannot be changed here</string>
     <string name="containers_save_changes">Save changes</string>
     <string name="containers_profile_updated">Profile updated</string>
     <!-- Two-way choice when deleting a profile: the record always goes, the unpacked directory is up to the user -->
@@ -147,14 +145,58 @@
     <string name="containers_f_alias">Alias (unique ID)</string>
     <string name="containers_f_source">Source (rootfs archive / directory)</string>
     <string name="containers_pick_source">Choose source</string>
-    <string name="containers_f_source_help">An archive is unpacked to /data/local/Abox/Rootfs/&lt;alias&gt; before it starts, then reused in directory mode. Directory mode takes no loop device and is recommended on stock firmware</string>
+    <!-- 容器内的服务管理（arun） -->
+    <string name="containers_f_shares">Shared Android directories</string>
+    <string name="containers_shares_ph">/storage/emulated/0/Download</string>
+    <string name="containers_shares_add">Add</string>
+    <string name="containers_shares_pick_btn">Browse</string>
+    <string name="containers_shares_pick">Pick a directory to share</string>
+    <string name="containers_shares_bad_prefix">Only directories under %1$s can be shared: %2$s</string>
+    <string name="containers_shares_added">Added: %1$s</string>
+    <string name="containers_shares_no_dir">That directory does not exist: %1$s</string>
+    <string name="containers_shares_root_itself">The whole of internal storage is not shareable: that hands all of /storage/emulated/0 to a root container. Go into a specific directory first.</string>
+    <string name="containers_shares_bad_guest">The container path must start with /: %1$s</string>
+    <string name="containers_shares_guest_taken">%1$s is already used by another share inside the container - pick another target</string>
+    <string name="containers_shares_dup">That directory is already shared: %1$s</string>
+    <string name="containers_lan_label">LAN</string>
+    <string name="containers_lan_loopback">Loopback only (lo): the ports inside the container are not reachable from the LAN</string>
+    <string name="containers_lan_none">No LAN address (Wi-Fi off?)</string>
+    <string name="containers_install_arun">Install arun</string>
+    <string name="containers_arun_failed">Failed to install arun</string>
+    <string name="services_title">Services (arun)</string>
+    <string name="services_entry">Services</string>
+    <string name="services_not_installed">This container has no arun yet</string>
+    <string name="services_install_btn">Install arun into this container</string>
+    <string name="services_installed">arun installed (%1$s)</string>
+    <string name="services_empty">No service definition: create one with "arun add &lt;name&gt; --cmd \'...\'" inside the container</string>
+    <string name="services_no_supervisor">The supervisor is not running. Start the instance, or run arun init inside the container.</string>
+    <string name="services_cmd_failed">%1$s failed: %2$s</string>
+    <string name="services_start">Start</string>
+    <string name="services_stop">Stop</string>
+    <string name="services_restart">Restart</string>
+    <string name="services_logs">Log</string>
+    <string name="services_log_title">Log · %1$s</string>
+    <string name="services_state_running">running</string>
+    <string name="services_state_down_running">running (disabled)</string>
+    <string name="services_state_stopped">stopped</string>
+    <string name="services_state_backoff">restarting in %1$s</string>
+    <string name="services_state_failed">failed to start</string>
+    <string name="services_state_disabled">disabled</string>
+    <string name="services_col_up">up %1$s</string>
+    <string name="services_refresh">Reload</string>
+    <string name="containers_profile_init">%1$d autostart command(s)</string>
+    <string name="containers_f_init">Autostart commands (one per line)</string>
+    <string name="containers_f_init_ph">runsvdir -P /etc/sv</string>
     <string name="containers_f_net_title">Share Android network (--net)</string>
     <string name="containers_f_net_sub">Recommended, otherwise the container has no network access</string>
     <string name="containers_f_dns">DNS (optional, comma separated)</string>
     <string name="containers_f_user">User</string>
+    <string name="containers_f_ports">Exposed ports</string>
+    <string name="containers_ports_ph">8080</string>
+    <string name="containers_ports_add">Add</string>
+    <string name="containers_ports_bad">Ports must be numbers from 1 to 65535</string>
     <string name="containers_f_user_ph">root (default)</string>
     <string name="containers_profile_user">User: %1$s</string>
-    <string name="containers_f_shares">Shared directories (one per line: host, or host:container)</string>
     <string name="containers_f_shell">Interactive shell (optional)</string>
     <string name="containers_cancel">Cancel</string>
     <string name="containers_unpacking">Unpacking rootfs…</string>
@@ -278,7 +320,7 @@
     <string name="guide_step1_title">Get a rootfs</string>
     <string name="guide_step1_desc">Pick either source: download an arm64 rootfs archive (.tar.xz) straight from the cloud repo (stored under /sdcard/Download/Abox/rootfs/), or use a local tar/tar.gz/tar.xz/tar.zst archive or an already unpacked rootfs directory.</string>
     <string name="guide_step1_entry">Containers → Cloud repo / Local file</string>
-    <string name="guide_step1_note">The rootfs command unpacks in pure Go: no root, no loop devices, no e2fsprogs.</string>
+    <string name="guide_step1_note">The rootfs command unpacks in pure Go: no root needed and no external tools on the device.</string>
     <string name="guide_step2_title">Install and start</string>
     <string name="guide_step2_desc">In “New container” set an alias and choose an archive as the source: before starting it is fully extracted to /data/local/Abox/Rootfs/&lt;alias&gt;/, then started in directory mode. The first run asks for Root access (unshare needs privileges).</string>
     <string name="guide_step2_entry">Containers → New (+) → Install and start</string>
@@ -290,8 +332,8 @@
     <string name="guide_step4_desc">The Containers page shows run state and details, and supports stop / force stop; abox stop also reclaims mounts left behind by a crash or a power cut.</string>
     <string name="guide_step4_entry">Containers → instance card / details</string>
     <string name="guide_step5_title">Enter a container</string>
-    <string name="guide_step5_desc">Terminal features moved to the separate Abox-Terminal app (installed on its own): open it, pick a running container and drop into an interactive shell. You can also run abox directly from adb shell.</string>
-    <string name="guide_step5_entry">Abox-Terminal → pick a container → Connect</string>
+    <string name="guide_step5_desc">The terminal is built into this app: Settings → Built-in terminal → Open terminal, pick a running container and drop into an interactive shell. You can also run abox directly from adb shell.</string>
+    <string name="guide_step5_entry">Settings → Built-in terminal → Open terminal</string>
     <string name="guide_step5_cmd_note">main session (0); abox -n alpine shell 1 opens another session</string>
     <!-- 1=cmd -->
     <string name="guide_step5_note">For one-off commands use exec: %1$s (-j prints JSON for the app).</string>
@@ -301,8 +343,8 @@
     <string name="guide_tip_net_shares">" shares the Android network stack (host interfaces are visible, and abox fills in a nameserver when the container has none). Network isolation (veth+NAT) has been removed."</string>
     <string name="guide_label_source">Source</string>
     <string name="guide_tip_src_only">": only "</string>
-    <string name="guide_tip_src_one">" is supported — a direct chroot, no loop device and no e2fsprogs; if you don\'t have a directory yet, first run "</string>
-    <string name="guide_tip_src_then">". The ext4 disk mode has been removed entirely."</string>
+    <string name="guide_tip_src_one">" is supported — the directory is chrooted directly; if you don\'t have one yet, first run "</string>
+    <string name="guide_tip_src_then">". Booting from an ext4 disk was removed entirely, together with its implementation."</string>
     <string name="guide_arg_alias">alias</string>
     <string name="guide_arg_archive_or_dir">archive or directory</string>
     <string name="guide_arg_extract_path">extract path</string>
@@ -408,7 +450,7 @@
     <string name="welcome_steps_item2_body_a">"Run "</string>
     <string name="welcome_steps_item2_body_b">" to extract a rootfs directory, or download one from the cloud repo."</string>
     <string name="welcome_steps_item3_title">Launch and use</string>
-    <string name="welcome_steps_item3_body">Create an instance on the “Containers” page; for a shell, use the bundled Abox-Terminal app. The first run asks for Root permission.</string>
+    <string name="welcome_steps_item3_body">Create an instance on the “Containers” page; for a shell, open the built-in terminal from Settings → Built-in terminal. The first run asks for Root permission.</string>
     <string name="welcome_steps_guide_btn">Easy usage guide (five steps + command quick reference)</string>
     <string name="welcome_steps_note">All of this can be redone later: the “Install” tab in Settings holds the install card and version updates, and the “Environment” tab lets you change the abox path and su.</string>
 

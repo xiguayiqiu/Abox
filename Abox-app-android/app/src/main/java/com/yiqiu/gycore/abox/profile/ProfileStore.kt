@@ -2,6 +2,7 @@ package com.yiqiu.gycore.abox.profile
 
 import android.content.Context
 import com.yiqiu.gycore.abox.R
+import com.yiqiu.gycore.abox.abox.AboxCli
 import com.yiqiu.gycore.abox.abox.StartRequest
 import com.yiqiu.gycore.abox.core.Outcome
 import com.yiqiu.gycore.abox.core.Tr
@@ -36,12 +37,29 @@ class ProfileStore(context: Context, private val tr: Tr) {
 
     fun list(): List<StartRequest> = synchronized(lock) { loadLocked().toList() }
 
-    fun save(req: StartRequest): Outcome<List<StartRequest>> {
+    /**
+     * 建或改一条方案。`replacing` 是编辑时的旧别名：改了它等于把这条搬家，
+     * 必须先把旧键删掉——否则列表里同时留着新旧两条，用户以为改成功了。
+     */
+    fun save(req: StartRequest, replacing: String? = null): Outcome<List<StartRequest>> {
         if (req.name.isBlank() || req.source.isBlank()) {
             return Outcome.fail(tr[R.string.profile_name_source_required])
         }
+        // 别名规则与 abox 侧一致：不合规则的名字存得进去却起不来，不如现在就拦
+        if (!AboxCli.validAliasName(req.name)) {
+            return Outcome.fail(tr[R.string.abox_alias_rule])
+        }
         synchronized(lock) {
             val l = loadLocked()
+            if (replacing != null && replacing != req.name) {
+                if (l.any { it.name == req.name }) {
+                    return Outcome.fail(tr[R.string.profile_name_taken, req.name])
+                }
+                // 旧键不在就说明这条已经在别处被删了，改名不该顺手新建一条
+                if (!l.removeAll { it.name == replacing }) {
+                    return Outcome.fail(tr[R.string.profile_not_found])
+                }
+            }
             val i = l.indexOfFirst { it.name == req.name }
             if (i >= 0) l[i] = req else l.add(req)
             val err = persistLocked() ?: return Outcome.ok(l.toList())

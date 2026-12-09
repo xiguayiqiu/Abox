@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Strings for the network page (NetworkActivity): mode, LAN address, real listeners, declarations -->
+<resources>
+    <string name="network_title">Network</string>
+    <string name="network_entry">Network</string>
+    <string name="network_refresh">Reload</string>
+    <string name="network_mode_title">Network mode</string>
+    <string name="network_mode_shared">Shared Android network</string>
+    <string name="network_mode_loopback">Loopback only</string>
+    <string name="network_mode_shared_help">The container and Android share one network namespace, so a service bound to 0.0.0.0 inside the container is reachable on this address directly. ABox performs no port mapping and installs no firewall rules.</string>
+    <string name="network_mode_loopback_help">This instance was started without --net, so the container only has lo: no port is reachable from the LAN. To expose it, stop the instance, enable "Share Android network" and start again.</string>
+    <string name="network_listening_title">Ports the container is listening on</string>
+    <string name="network_listening_empty">No process inside the container is listening on any port yet - the service never came up, or it only dials out. A declared port above does not mean anything is reachable.</string>
+    <string name="network_reach_lan">reachable on LAN</string>
+    <string name="network_reach_local">local only</string>
+    <string name="network_declared_title">Declared ports (--fd)</string>
+    <string name="network_declared_empty">No ports declared</string>
+    <string name="network_declared_help">--fd only records and displays; ABox never maps ports. What decides reachability is the bind address above.</string>
+</resources>

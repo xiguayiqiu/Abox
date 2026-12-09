@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   「下载字体」页与存储权限的文案。键名统一带 font_ / storage_perm_ 前缀，
-  与独立终端 App 的同名资源互不影响（两个应用各自一份资源，不合并）。
+  终端设置页专属的键走 terminal_settings_ 前缀，这里只放下载字体页与存储权限提示。
 -->
 <resources>
     <string name="font_store_title">下载字体</string>

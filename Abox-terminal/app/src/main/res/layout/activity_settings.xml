@@ -92,6 +92,17 @@
                             android:valueFrom="10"
                             android:valueTo="28" />
                     </LinearLayout>
+
+                    <com.google.android.material.divider.MaterialDivider
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginHorizontal="16dp" />
+
+                    <!-- 下载字体：字体文件的来源页，选字体时用的用户项由它写入目录后扫出来 -->
+                    <LinearLayout android:id="@+id/row_font_store" style="@style/SettingRow">
+                        <TextView style="@style/SettingTitle" android:text="@string/font_store" />
+                        <TextView android:id="@+id/val_font_store" style="@style/SettingValue" />
+                    </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
@@ -118,10 +129,7 @@
                         android:layout_marginHorizontal="16dp" />
 
                     <LinearLayout style="@style/SettingRow">
-                        <LinearLayout style="@style/SettingRowText">
-                            <TextView style="@style/SettingTitleV" android:text="@string/cursor_blink" />
-                            <TextView style="@style/SettingSub" android:text="@string/cursor_blink_sub" />
-                        </LinearLayout>
+                        <TextView style="@style/SettingTitle" android:text="@string/cursor_blink" />
                         <com.google.android.material.materialswitch.MaterialSwitch
                             android:id="@+id/switch_cursor_blink"
                             style="@style/SettingSwitch" />
@@ -178,21 +186,53 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- 行为 -->
+            <!-- 行为：特殊按键表 + 转屏 stty -->
             <TextView style="@style/SettingGroup" android:text="@string/settings_behavior" />
             <com.google.android.material.card.MaterialCardView
                 style="@style/SettingCard"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content">
 
-                <LinearLayout style="@style/SettingRow">
-                    <LinearLayout style="@style/SettingRowText">
-                        <TextView style="@style/SettingTitleV" android:text="@string/setting_stty" />
-                        <TextView style="@style/SettingSub" android:text="@string/setting_stty_sub" />
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <!-- 状态短值进气泡，动作交给按钮：全是文字就没人看出这行点得动 -->
+                    <LinearLayout android:id="@+id/row_special_keys" style="@style/SettingRow">
+                        <TextView style="@style/SettingTitle" android:text="@string/special_keys" />
+
+                        <TextView
+                            android:id="@+id/val_special_keys"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="10dp"
+                            android:background="@drawable/chip_stopped"
+                            android:paddingHorizontal="10dp"
+                            android:paddingVertical="4dp"
+                            android:textColor="@color/chip_stopped_fg"
+                            android:textSize="12sp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btn_edit_special_keys"
+                            style="@style/Widget.Material3.Button.TextButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="4dp"
+                            android:text="@string/special_keys_edit" />
                     </LinearLayout>
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/switch_stty"
-                        style="@style/SettingSwitch" />
+
+                    <com.google.android.material.divider.MaterialDivider
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginHorizontal="16dp" />
+
+                    <LinearLayout style="@style/SettingRow">
+                        <TextView style="@style/SettingTitle" android:text="@string/setting_stty" />
+                        <com.google.android.material.materialswitch.MaterialSwitch
+                            android:id="@+id/switch_stty"
+                            style="@style/SettingSwitch" />
+                    </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 

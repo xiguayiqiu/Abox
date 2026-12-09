@@ -1,6 +1,6 @@
 # Abox-Terminal
 
-ABox 的**交互终端应用**，Android 原生（Kotlin）实现。原本是 `Abox-app` 里内嵌的
+ABox 的**交互终端应用**，Android 原生（Kotlin）实现。原本是旧版 Wails App（已删除）里内嵌的
 xterm.js 终端，现拆成独立应用：Abox 只管环境与容器，进容器敲命令请用它。
 
 - 协议：GPL-3.0（与 abox 本体一致）；内含 vendored 的 [Termux](https://github.com/termux/termux-app)
@@ -13,9 +13,10 @@ xterm.js 终端，现拆成独立应用：Abox 只管环境与容器，进容器
 
 - 列出设备上的 ABox 实例（`abox ps -a -j`），点运行中的实例进入其主会话（会话 0），
   长按可选会话号新开一条。
-- 全屏终端：双排特殊按键（`ESC TAB CTRL PGUP PGDN ↑ ↓ ← →` + `HOME END ~ | ; : - / . ' $ &`）、
-  Ctrl 粘键、单指上下翻回滚缓冲、粘贴、转屏后一键「适配」（向会话写 `stty` 重画）。
-- 设置：字号、主题（深色 / 浅色 / 跟随系统）、列数变化后是否自动 `stty`。
+- 全屏终端：顶部会话条（切会话 / 结束会话 / 新建 / 换容器）+ 底部特殊按键带，默认 14 颗
+  （`ESC ↹ CTRL ALT — ↑ ↓` + `INS END SHIFT : ← ↓ →`），Ctrl/Alt/Shift 是粘键；
+  单指上下翻回滚缓冲、粘贴、转屏后一键「适配」（向会话写 `stty` 重画）。
+- 设置：字号、主题（深色 / 浅色 / 跟随系统）、列数变化后是否自动 `stty`、特殊按键表（增删与排序）。
 - 直达：`abox-terminal://session?name=<别名>&session=<会话号>`（供 Abox 或 `adb` 拉起）。
 
 ## 实现要点
@@ -28,7 +29,7 @@ xterm.js 终端，现拆成独立应用：Abox 只管环境与容器，进容器
   `PipeTerminalSession`（`terminal-emulator/.../PipeTerminalSession.java`）：把外部命令的
   stdout 管道喂进同一套仿真器管线，绕开 Termux 自带的 `JNI.createSubprocess`（无需 `.so`）。
   `TerminalSession` 相应从 `final` 放开以便子类接管 I/O。
-- su / abox 路径探测口径对齐 `Abox-app/runner.go`（`AboxEnv.kt`）。
+- su / abox 路径探测与 Abox App 的 `terminal/.../AboxEnv.kt` 同一口径（两份独立实现，改一边要同步）。
 
 ## 目录结构
 
@@ -49,7 +50,7 @@ build.gradle settings.gradle gradle.properties
 
 ## 构建
 
-独立 Gradle 工程（复用 Abox-app 同款 AGP 8.7.3 / Gradle wrapper）：
+独立 Gradle 工程（复用 Abox App（`Abox-app-android/`）同款 AGP 8.7.3 / Gradle wrapper）：
 
 ```bash
 # 仓库根推荐（自动定位 SDK/NDK/JDK，产物落 dist/abox-terminal-<版本>.apk）
@@ -60,12 +61,28 @@ ANDROID_HOME=~/Android/Sdk JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :app
 # 产物：app/build/outputs/apk/release/app-release.apk
 ```
 
-`minSdk 24 / targetSdk 35`。签名策略与 Abox-app 一致：设置 `ANDROID_KEYSTORE_FILE` 等
+`minSdk 24 / targetSdk 35`。签名策略与 Abox App（原生版）一致：设置 `ANDROID_KEYSTORE_FILE` 等
 环境变量时用发布 keystore，否则 release 也用 debug keystore（仅供测试安装）。
 
 ## 更新记录
 
-### 0.2.1（未发布）
+### 0.2.2（未发布）
+
+- **会话管理**：终端顶部一行 `[实例名 ▾] [0 ×] [1 ×] … [＋]`——点号切会话（只换本地管道，容器里继续跑，
+  接回回放历史）、点 × 直接结束那个会话、点实例名在**运行中的容器**之间切换、＋开下一个空闲号。
+  列表走 `abox sessions -n <别名> -j`；拿不到列表时降级成只画当前号 + ＋。
+- **键盘映射帮助页**：编辑页 toolbar 右上角问号，标准 108 键在 Linux 终端里发什么的对照表
+  （粘键 / 有 @ 名的键 / Ctrl+字母八进制 / Ctrl+符号 / Alt 组合 / F1–F12 / 编辑区 / 方向键两种模式 /
+  小键盘 / 不发字节的键 / 转义写法）。
+- **设置页去掉全部描述文字**：说明段落与开关副标题清空；主题/字体/响铃/光标样式统一成
+  「标题 + 当前值」行，点开是单选弹窗。新建/编辑按键的弹窗里也不再放写法说明。
+
+
+- **特殊按键可自定义**：设置页新增「特殊按键」编辑页，能添加、删除、上下移，每行 7 颗自动换行。
+  每颗键＝标签 + 发送内容 +（可选）长按内容；发送内容可以是 `@ctrl` 这类粘键、`@esc`/`@up` 这类功能键，
+  或者带转义的文本（`\e` `\n` `\r` `\t` `\\`、`\003` 八进制＝Ctrl-C）。方向键请用 `@up`：
+  写死 `\e[A` 在 vim/less 那种 cursor-app 模式的程序里是坏的。改一次立刻写盘，回终端页 `onResume` 生效；
+  表存坏了或从没有这功能的版本升上来，一律回落出厂那 14 颗，不会把按键行清空。
 
 - **abox 探测位置对齐到唯一落点**：候选顺序改成
   `/data/local/abox/bin/abox`（本项目已不再提供 root 模块，这是二进制唯一的写入位置）→

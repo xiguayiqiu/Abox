@@ -152,6 +152,9 @@
     <string name="containers_f_net_title">共享 Android 网络 (--net)</string>
     <string name="containers_f_net_sub">推荐开启，否则容器内无法上网</string>
     <string name="containers_f_dns">DNS（可选，逗号分隔）</string>
+    <string name="containers_f_user">用户</string>
+    <string name="containers_f_user_ph">root（默认）</string>
+    <string name="containers_profile_user">用户 %1$s</string>
     <string name="containers_f_shares">共享目录（每行一个：宿主 或 宿主:容器）</string>
     <string name="containers_f_shell">交互 shell（可选）</string>
     <string name="containers_cancel">取消</string>
@@ -205,7 +208,6 @@
     <string name="update_check_title">检查更新</string>
     <string name="update_check_btn">检查</string>
     <!-- update_check_failed 已存在于 strings_services.xml，此处不重复定义 -->
-    <string name="update_check_exception">检查更新失败</string>
     <string name="update_current_version">当前版本</string>
     <string name="update_latest_version">最新版本</string>
     <string name="update_update_available">可更新</string>
@@ -243,18 +245,17 @@
     <string name="settings_sec_env">运行环境</string>
     <string name="settings_execution">执行方式</string>
     <string name="settings_use_su_title">通过 su 提权执行</string>
-    <string name="settings_use_su_sub">mount/unshare 需要 root，关闭后仅调试可用</string>
-    <string name="settings_abox_path">abox 路径（留空 = 自动探测）</string>
+    <string name="settings_abox_path">abox 路径</string>
     <string name="settings_browse">浏览</string>
     <string name="settings_auto_detect">自动探测</string>
     <string name="settings_pick_abox">选择 abox 二进制</string>
     <string name="settings_pick_su">选择 su</string>
     <string name="settings_pick_abox_home">选择 ABOX_HOME</string>
     <string name="settings_abox_help">推荐留空，用「安装」卡片一键装上内置二进制（落点 /data/local/abox/bin/abox）</string>
-    <string name="settings_su_path">su 路径（留空 = 自动探测 su、/system/bin/su、/data/adb/ap/bin/su 等）</string>
-    <string name="settings_detect_placeholder">留空自动探测</string>
+    <string name="settings_su_path">su 路径</string>
+    <string name="settings_detect_placeholder">自动探测</string>
     <string name="settings_test_su">测试授权</string>
-    <string name="settings_abox_home">ABOX_HOME（状态目录，留空用默认）</string>
+    <string name="settings_abox_home">ABOX_HOME</string>
     <string name="settings_sec_theme">主题</string>
     <string name="settings_theme_system">跟随系统</string>
     <string name="settings_theme_light">浅色</string>
@@ -262,9 +263,7 @@
     <string name="settings_theme_sub">Material 3 基线配色（Purple 40/80），明暗双方案。</string>
     <string name="settings_sec_container_defaults">新建容器默认值</string>
     <string name="settings_default_net_title">默认共享网络 (--net)</string>
-    <string name="settings_default_net_sub">新建容器时默认勾选</string>
-    <string name="settings_default_dns">默认 DNS（可选）</string>
-    <string name="settings_default_dns_help">容器 resolv.conf 里没有可用 nameserver 时 abox 会补；这里填了就用这里的。</string>
+    <string name="settings_default_dns">默认 DNS</string>
     <string name="settings_unsaved_hint">有未保存的设置改动</string>
     <string name="settings_save_failed">保存失败：设置没能写入设备，请重试</string>
     <string name="settings_detect_failed">没找到可用的 abox，可手动填路径或用 make push 装一个</string>

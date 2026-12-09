@@ -103,6 +103,10 @@ class AboxCli(
             args.add("--shell")
             args.add(req.shell)
         }
+        if (req.user.isNotBlank()) {
+            args.add("-u")
+            args.add(req.user.trim())
+        }
         return runText(120, args)
     }
 

@@ -18,8 +18,8 @@ android {
         // 版本线与 abox 本体保持一致（唯一来源 cmd/abox/main.go 的 VERSION）：
         // 更新检查是「设备上 abox 的 version」对「release tag」，
         // 而 release 资产名又是 Aboxapp-<版本号>.apk，三条必须同一个号。
-        versionCode 201
-        versionName "0.2.1"
+        versionCode 202
+        versionName "0.2.2"
     }
 
     def keystoreFile = System.getenv("ANDROID_KEYSTORE_FILE")

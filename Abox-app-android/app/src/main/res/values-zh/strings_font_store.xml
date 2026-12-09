@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  「下载字体」页与存储权限的文案。键名统一带 font_ / storage_perm_ 前缀，
+  与独立终端 App 的同名资源互不影响（两个应用各自一份资源，不合并）。
+-->
+<resources>
+    <string name="font_store_title">下载字体</string>
+    <string name="font_store_group_dir">字体目录</string>
+    <!-- 数量写在标题上：清单二十几项，不数一遍没人知道下面还能滚出多少 -->
+    <string name="font_store_group_catalog_count">精选字体 · %1$d 款</string>
+    <string name="font_store_no_perm_short">未授予存储权限</string>
+    <string name="font_store_empty">还没有字体</string>
+    <string name="font_store_count">%1$d 个字体</string>
+    <string name="font_perm_grant">授予存储权限</string>
+    <string name="font_store_no_perm">先授予存储权限——没权限时这个目录会被读成空的</string>
+    <string name="font_mkdir_fail">建不了目录 %1$s</string>
+
+    <string name="font_download">下载</string>
+    <string name="font_downloaded">已下载</string>
+    <string name="font_preview">预览</string>
+    <string name="font_use">使用此字体</string>
+    <string name="font_download_and_use">下载并使用</string>
+
+    <string name="font_preview_fetching">正在取一份用于预览…</string>
+    <string name="font_preview_fail">取不到：%1$s</string>
+    <string name="font_preview_broken">这个文件不能当字体用</string>
+    <string name="font_preview_from_dir">已在字体目录</string>
+    <string name="font_preview_from_cache">仅预览副本</string>
+    <string name="font_preview_letters">字母</string>
+    <string name="font_preview_symbols">数字与符号</string>
+    <string name="font_preview_code">代码</string>
+    <string name="font_preview_ambiguous">易混字符</string>
+    <string name="font_preview_cjk">中文</string>
+
+    <!-- 首次启动要存储权限：Android 11+ 只能跳系统设置页，没有应用内弹窗 -->
+    <string name="storage_perm_title">需要存储权限</string>
+    <string name="storage_perm_msg">终端从 %1$s 读字体。Android 11 及以上，应用自建的目录要开了「所有文件访问」才列得出来；不给的话字体选择一直是空的，而且不报错。</string>
+    <string name="storage_perm_go">去设置</string>
+    <string name="not_now">以后再说</string>
+</resources>

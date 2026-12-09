@@ -24,7 +24,7 @@ make android-arm32      # 老设备的 32 位 armv7 → dist/abox-android-arm
 make host               # PC 本机二进制 → bin/abox，只用于 make test / make e2e
 make test               # 单元测试（自动先编 host）
 make vet / fmt / lint   # gofmt + go vet + go test
-sudo make e2e           # 本机 root 端到端验证（210 项检查）
+sudo make e2e           # 本机 root 端到端验证（211 项检查）
 make push               # 按设备 ABI 选产物，推到唯一落点 /data/local/abox/bin/abox（rename 覆盖 + md5 校验 + 补 PATH 软链接）
 make push-check         # 只检查设备 ABI 与本地产物是否匹配，不推送
 make dist               # arm64 + arm32 全部 Android 产物
@@ -92,7 +92,7 @@ make e2fsprogs          # NDK 交叉编译 arm64 + armv7 → internal/e2fs/data/
 | 层级 | 命令 | 覆盖 |
 | --- | --- | --- |
 | 单元测试 | `make test` | 9 个包：来源解析（`-r`/`-i`/位置参数）、别名与共享目录校验、loop 预检结论与文案、loop-control 的僵尸判据与上限、命名空间阶梯与退让说明、`check` 结论层、`stop` 残留判定、DNS 内容与拼写校验、`-j` 帧协议。`internal/loopdev/loop_root_test.go` 要 root（真建/真删 loop 设备），普通环境自动 skip，真机上 `GOARCH=arm64 go test -c` 交叉编译后跑 |
-| PC 端到端 | `sudo make e2e` | 210 项：磁盘四步、三种启动形态、`exec`/`-j`/大量输出不截断、`enter`/`shell` 复用与回放、共享目录读写穿透、共享网络与 DNS、`kill -9` 自愈、双实例与单来源互斥、`-r` 目录模式、loop 预检、命名空间被拒的诊断、`stop all`/`--keep`/`ps -a`、`check` 各结论分支（含非 root 与坏来源）、误写纠正、旧隔离网络残留的迁移清理 |
+| PC 端到端 | `sudo make e2e` | 211 项：磁盘四步、三种启动形态、`exec`/`-j`/大量输出不截断、`enter`/`shell` 复用与回放、`sessions` 列出与结束（连前台命令一起收、忽略 HUP 升级 SIGKILL）、`-u` 默认用户（uid/环境变量/status/不留坏登记）、共享目录读写穿透、共享网络与 DNS、`kill -9` 自愈、双实例与单来源互斥、`-r` 目录模式、loop 预检、命名空间被拒的诊断、`stop all`/`--keep`/`ps -a`、`check` 各结论分支（含非 root 与坏来源）、误写纠正、旧隔离网络残留的迁移清理 |
 | 设备端 | `scripts/device-check.sh` | 真机验证（只依赖 toybox/mksh，不用 bash 扩展），失败项归类为 SKIP 并注明是 ROM 限制还是 abox 问题 |
 | 设备兜底 | `scripts/device-reset.sh` | 崩溃 / 断电后手工清场 |
 
@@ -336,7 +336,7 @@ PRD 之外补的能力：`-r` rootfs 目录模式（不占 loop）、`abox check
 
 ## 实测记录
 
-- **PC（Arch，x86-64）**：`sudo make e2e` 210 项通过 / 0 失败。
+- **PC（Arch，x86-64）**：`sudo make e2e` 211 项通过 / 0 失败。
 - **一加 9 Pro（LE2121，`Linux 5.4.254-qgki`，arm64-v8a，APatch/Magisk，SELinux Enforcing，
   有 `/dev/loop-control` 与 `/system/bin/iptables`，无 `nft`）**：
   `scripts/device-check.sh` 118 项通过 / 0 失败 / 2 项环境受限跳过。
@@ -351,16 +351,16 @@ PRD 之外补的能力：`-r` rootfs 目录模式（不占 loop）、`abox check
 
 ## 图标规范
 
-- `Abox-app/logo.svg`：主图标，渐变玻璃质感，用于应用图标与 README 头部。
-- `Abox-app/logo-flat.svg`：扁平变体，24 网格 / 28 安全边距 / 14 描边，
+- `logo.svg`（仓库根）：主图标，渐变玻璃质感，用于应用图标与 README 头部。
+- `logo-flat.svg`：扁平变体，24 网格 / 28 安全边距 / 14 描边，
   概念元素只有一个「盒子 + 提示符」，16–24px 仍可辨认，适合启动器小尺寸与文档内联。
 - 交付前必须自查小尺寸（别在 192px 上自我感觉良好）：
 
 ```bash
-for s in 16 24 32 48; do rsvg-convert -w $s -h $s Abox-app/logo-flat.svg -o /tmp/logo-$s.png; done
+for s in 16 24 32 48; do rsvg-convert -w $s -h $s logo-flat.svg -o /tmp/logo-$s.png; done
 ```
 
-预览图（`Abox-app/preview/`、`Abox-app/*.png`）不入库。
+预览图（`preview/`）不入库；README 头图用的 `logo.png` 是入库资产，由 `logo.svg` 导出。
 
 ## 输出与颜色
 

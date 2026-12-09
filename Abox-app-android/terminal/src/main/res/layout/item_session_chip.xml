@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 会话条上的一个会话号：数字＝切过去，×＝直接结束它（不弹窗，× 本身就是意图）。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:layout_margin="2dp"
+    android:background="@drawable/key_bg"
+    android:gravity="center_vertical"
+    android:minWidth="46dp"
+    android:orientation="horizontal"
+    android:paddingStart="11dp"
+    android:paddingEnd="5dp"
+    android:paddingVertical="5dp">
+
+    <TextView
+        android:id="@+id/chip_no"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:maxLines="1"
+        android:textColor="@color/key_fg"
+        android:textSize="13sp" />
+
+    <TextView
+        android:id="@+id/chip_kill"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="8dp"
+        android:paddingHorizontal="5dp"
+        android:text="×"
+        android:textColor="@color/term_status_fg"
+        android:textSize="15sp" />
+</LinearLayout>

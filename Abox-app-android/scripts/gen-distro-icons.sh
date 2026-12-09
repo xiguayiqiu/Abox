@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 从 Abox-app/frontend/src/distroLogos.ts + distroBrand.ts 生成发行版图标资源。
+# 从同目录的 distroLogos.ts + distroBrand.ts 生成发行版图标资源。
 #
 # 为什么用脚本而不是手写：logo 的真相只有一处（Simple Icons 的单路径 SVG + 品牌色表）。
 # 手抄进 drawable 就会出现「前端有、原生没有」或颜色不一致，而这类问题只在列表里看得见。
@@ -12,9 +12,8 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-SRC=$(dirname "$ROOT")
-LOGOS="$SRC/Abox-app/frontend/src/distroLogos.ts"
-BRAND="$SRC/Abox-app/frontend/src/distroBrand.ts"
+LOGOS="$ROOT/scripts/distroLogos.ts"
+BRAND="$ROOT/scripts/distroBrand.ts"
 RES="$ROOT/app/src/main/res"
 KT="$ROOT/app/src/main/java/com/yiqiu/gycore/abox/ui/components"
 

@@ -2,7 +2,7 @@
 
 Abox 的 Android 伴侣应用：把 abox 二进制装到设备、容器管理、更新检查。
 **这一版是 Kotlin + Jetpack Compose（Material 3）原生实现**，取代原来的 Wails v3（Go + Vue3）版本；
-`Abox-app/` 仍是旧的 Wails 实现，保留到功能对齐为止（构建走 `make app-old`），之后删除。
+旧实现与它的构建（`make app-old`）已整体删除。
 
 ## 为什么重画一遍
 

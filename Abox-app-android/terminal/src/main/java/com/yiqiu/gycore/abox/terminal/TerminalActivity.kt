@@ -12,6 +12,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.ImageButton
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.addCallback
 import androidx.appcompat.app.AlertDialog
@@ -37,6 +38,12 @@ class TerminalActivity : AppCompatActivity() {
     private var session: PipeTerminalSession? = null
     private var instanceName = ""
     private var sessionNo = 0
+    private lateinit var sessionStrip: LinearLayout
+    private var liveSessions: List<AboxSession> = emptyList()
+    private var sessionsLoading = false
+    private lateinit var keyRows: LinearLayout
+    private var specialKeys: List<SpecialKey> = SpecialKeys.DEFAULT
+    private val stickyViews = HashMap<String, MutableList<TextView>>()
 
     // Termux 同款粘键：点亮后下一个按键带修饰，发完自动熄灭
     private var ctrlDown = false
@@ -69,9 +76,14 @@ class TerminalActivity : AppCompatActivity() {
         }
 
         override fun onSessionFinished(finishedSession: TerminalSession) {
+            // 切会话时旧那条本地管道也会回调这里：它不代表当前会话断了，
+            // 照旧写「已断开」会把刚连上的新会话标成掉的。
+            if (finishedSession !== session) return
             statusText.text = getString(R.string.disconnected)
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
             imm.hideSoftInputFromWindow(terminalView.windowToken, 0)
+            // 会话自己走掉了（exit / Ctrl+D）：从会话条上摘掉，别留个接不回去的号
+            refreshSessions()
         }
 
         override fun onCopyTextToClipboard(session: TerminalSession, text: String) {
@@ -181,18 +193,23 @@ class TerminalActivity : AppCompatActivity() {
         setContentView(R.layout.activity_terminal)
 
         instanceName = intent.getStringExtra(EXTRA_NAME).orEmpty()
-        sessionNo = intent.getIntExtra(EXTRA_SESSION, 0)
+        // 没给明确会话号（-1）就回到这个实例上次用的那台；快捷方式与深链会给出明确的号
+        sessionNo = intent.getIntExtra(EXTRA_SESSION, -1).let {
+            if (it >= 0) it else prefs.lastSession(instanceName)
+        }
 
         titleText = findViewById(R.id.term_title)
         statusText = findViewById(R.id.term_status)
         terminalView = findViewById(R.id.terminal_view)
+        sessionStrip = findViewById(R.id.session_strip)
         // setTextSize 传 mRenderer==null 时默认用 MONOSPACE 字体；字体族随后由 applyAppearance 套用
         terminalView.setTerminalViewClient(bridge)
         applyAppearance()
 
         titleText.text = getString(R.string.session_title, instanceName, sessionNo)
         findViewById<View>(R.id.term_header).padTopForStatusBars()
-        findViewById<View>(R.id.key_rows).padBottomForBars()
+        keyRows = findViewById(R.id.key_rows)
+        keyRows.padBottomForBars()
         // 终端面恒为深色，状态栏图标不跟主题翻转
         window.setLightStatusBar(false)
         wireBack()
@@ -201,25 +218,13 @@ class TerminalActivity : AppCompatActivity() {
         action(R.id.btn_paste, R.string.paste) { pasteFromClipboard() }
         action(R.id.btn_reconnect, R.string.reconnect) { reconnect() }
 
-        // Termux 同款按键：功能键走 handleKeyCode（带粘键修饰、跟随 cursor-app 模式），
-        // 字面键直接写文本，「—」长按弹「|」。
-        findViewById<TextView>(R.id.key_esc).setOnClickListener { dispatchKey(KeyEvent.KEYCODE_ESCAPE) }
-        findViewById<TextView>(R.id.key_tab).setOnClickListener { dispatchKey(KeyEvent.KEYCODE_TAB) }
-        findViewById<TextView>(R.id.key_ins).setOnClickListener { dispatchKey(KeyEvent.KEYCODE_INSERT) }
-        findViewById<TextView>(R.id.key_end).setOnClickListener { dispatchKey(KeyEvent.KEYCODE_MOVE_END) }
-        findViewById<TextView>(R.id.key_up).setOnClickListener { dispatchKey(KeyEvent.KEYCODE_DPAD_UP) }
-        findViewById<TextView>(R.id.key_down).setOnClickListener { dispatchKey(KeyEvent.KEYCODE_DPAD_DOWN) }
-        findViewById<TextView>(R.id.key_down2).setOnClickListener { dispatchKey(KeyEvent.KEYCODE_DPAD_DOWN) }
-        findViewById<TextView>(R.id.key_left).setOnClickListener { dispatchKey(KeyEvent.KEYCODE_DPAD_LEFT) }
-        findViewById<TextView>(R.id.key_right).setOnClickListener { dispatchKey(KeyEvent.KEYCODE_DPAD_RIGHT) }
-        findViewById<TextView>(R.id.key_colon).setOnClickListener { writeString(":") }
-        findViewById<TextView>(R.id.key_dash).setOnClickListener { writeString("-") }
-        findViewById<TextView>(R.id.key_dash).setOnLongClickListener { writeString("|"); true }
-        findViewById<TextView>(R.id.key_ctrl).setOnClickListener { toggleSticky(Sticky.CTRL) }
-        findViewById<TextView>(R.id.key_alt).setOnClickListener { toggleSticky(Sticky.ALT) }
-        findViewById<TextView>(R.id.key_shift).setOnClickListener { toggleSticky(Sticky.SHIFT) }
+        // 按键行按表生成（终端设置里可自定义），见 rebuildKeyRows
+        rebuildKeyRows()
 
-        terminalView.post { startSession() }
+        terminalView.post {
+            startSession()
+            refreshSessions()
+        }
     }
 
     /** 顶部图标动作：点击与长按提示共用同一份文案，图标才不会靠猜。 */
@@ -229,10 +234,12 @@ class TerminalActivity : AppCompatActivity() {
         v.setOnClickListener { onClick() }
     }
 
-    /** 套用字号、字体族与光标闪烁。 */
+    /** 套用字号、字体族、背景图与光标闪烁。 */
     private fun applyAppearance() {
         terminalView.setTextSize(fontPx(prefs.fontSizeSp))
         terminalView.setTypeface(prefs.typeface)
+        // 解码结果按「路径+修改时间」缓存，只有第一次（或换图）真的解，onResume 重复调不花钱
+        terminalView.setTerminalBackground(prefs.backgroundBitmap, prefs.backgroundAlpha)
         terminalView.updateSize()
         applyCursorBlink()
     }
@@ -252,6 +259,9 @@ class TerminalActivity : AppCompatActivity() {
         }
         // 字号/字体/光标即时生效
         if (session?.emulator != null) applyAppearance()
+        refreshSessions()
+        // 设置页可能改了按键表，两边只共用偏好、没有回调
+        rebuildKeyRows()
     }
 
     private enum class Sticky { CTRL, ALT, SHIFT }
@@ -274,16 +284,80 @@ class TerminalActivity : AppCompatActivity() {
         refreshSticky()
     }
 
+    /** 粘键点亮状态写回所有 @ctrl/@alt/@shift 键面（同一颗可能只有一份）。 */
     private fun refreshSticky() {
-        findViewById<TextView>(R.id.key_ctrl).isSelected = ctrlDown
-        findViewById<TextView>(R.id.key_alt).isSelected = altDown
-        findViewById<TextView>(R.id.key_shift).isSelected = shiftDown
+        for ((payload, views) in stickyViews) {
+            val on = when (payload) {
+                "@ctrl" -> ctrlDown
+                "@alt" -> altDown
+                else -> shiftDown
+            }
+            for (v in views) v.isSelected = on
+        }
     }
 
     private fun modMask(): Int =
         (if (shiftDown) KeyHandler.KEYMOD_SHIFT else 0) or
             (if (ctrlDown) KeyHandler.KEYMOD_CTRL else 0) or
             (if (altDown) KeyHandler.KEYMOD_ALT else 0)
+
+    /**
+     * 按键行按表重建：每行 [SpecialKeys.PER_ROW] 颗等宽，行数跟着键数走。
+     *
+     * 设置页改完没有回调通道（两边只共用 SharedPreferences），所以 onResume 也要重跑一次。
+     */
+    private fun rebuildKeyRows() {
+        specialKeys = SpecialKeys.decode(prefs.specialKeys)
+        keyRows.removeAllViews()
+        stickyViews.clear()
+        var row: LinearLayout? = null
+        for ((idx, k) in specialKeys.withIndex()) {
+            if (idx % SpecialKeys.PER_ROW == 0) {
+                row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    )
+                }
+                keyRows.addView(row)
+            }
+            val key = TextView(this, null, 0, R.style.ExtraKey).apply {
+                text = k.label
+                contentDescription = k.label
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                setOnClickListener { pressKey(k) }
+                if (k.longPayload.isNotEmpty()) {
+                    setOnLongClickListener { sendPayload(k.longPayload); true }
+                }
+            }
+            if (k.payload in SpecialKeys.STICKY) {
+                stickyViews.getOrPut(k.payload) { ArrayList() }.add(key)
+            }
+            row!!.addView(key)
+        }
+        refreshSticky()
+    }
+
+    /**
+     * 三种 payload 分流：粘键开关、功能键（走 handleKeyCode，跟着 cursor-app 模式与粘键修饰走）、
+     * 其余当文本写进管道。
+     */
+    private fun pressKey(k: SpecialKey) {
+        when {
+            k.payload == "@ctrl" -> toggleSticky(Sticky.CTRL)
+            k.payload == "@alt" -> toggleSticky(Sticky.ALT)
+            k.payload == "@shift" -> toggleSticky(Sticky.SHIFT)
+            SpecialKeys.FUNCTIONS.containsKey(k.payload) ->
+                dispatchKey(SpecialKeys.FUNCTIONS.getValue(k.payload))
+            else -> sendPayload(k.payload)
+        }
+    }
+
+    private fun sendPayload(payload: String) {
+        val text = SpecialKeys.expand(payload)
+        if (text.isNotEmpty()) writeString(text)
+    }
 
     /** 把功能键连同当前粘键修饰交给 TerminalView，发完熄灭粘键（Termux 行为）。 */
     private fun dispatchKey(keyCode: Int) {
@@ -335,6 +409,138 @@ class TerminalActivity : AppCompatActivity() {
         session = null
         // attachSession 对同一实例直接短路，重新起一个更省事：重建 Activity
         recreate()
+    }
+
+    /**
+     * 切到某个会话号：本地这条管道换掉，容器里的会话继续跑。
+     * 终端只是会话的投影——切走不该打断正在跑的东西。
+     */
+    private fun switchTo(no: Int) {
+        if (no == sessionNo && session?.isRunning == true) return
+        sessionNo = no
+        prefs.setLastSession(instanceName, no)
+        titleText.text = getString(R.string.session_title, instanceName, sessionNo)
+        session?.finishIfRunning()
+        session = null
+        startSession()
+        refreshSessions()
+    }
+
+    /** 下一个没被占用的会话号；拿不到列表时退化成当前号 +1。 */
+    private fun nextFreeSession(): Int {
+        val used = liveSessions.map { it.id }.toSet()
+        var n = sessionNo + 1
+        while (n in used) n++
+        return n
+    }
+
+    /** 拉一次会话列表。su 调用是阻塞的，放线程里做，回来只重排会话条。 */
+    private fun refreshSessions() {
+        if (sessionsLoading) return
+        sessionsLoading = true
+        Thread {
+            val list = runCatching { AboxEnv.sessions(instanceName) }.getOrNull()
+            main.post {
+                sessionsLoading = false
+                // 拿不到（旧版 abox、su 被拒）就保留上一次的样子，别让会话条闪成空
+                if (list != null) liveSessions = list
+                rebuildSessionBar()
+            }
+        }.start()
+    }
+
+    /**
+     * 会话条：[实例名 ▾] 紧挨着活着的会话号（点号＝切过去，点 ×＝直接结束），末尾一个「＋」。
+     * 实例名放最左边：切容器和切会话是同一类动作，不该藏在两级菜单里。
+     */
+    private fun rebuildSessionBar() {
+        sessionStrip.removeAllViews()
+        val head = newChip("$instanceName ▾", getString(R.string.pick_instance))
+        head.setOnClickListener { showInstances() }
+        sessionStrip.addView(head)
+        for (id in (liveSessions.map { it.id } + sessionNo).distinct().sorted()) {
+            val chip = layoutInflater.inflate(R.layout.item_session_chip, sessionStrip, false) as LinearLayout
+            chip.findViewById<TextView>(R.id.chip_no).text = id.toString()
+            chip.contentDescription = getString(R.string.session_chip, id)
+            chip.isSelected = id == sessionNo
+            chip.setOnClickListener { switchTo(id) }
+            val kill = chip.findViewById<TextView>(R.id.chip_kill)
+            kill.contentDescription = getString(R.string.session_kill_desc, id)
+            kill.setOnClickListener { killSession(id) }
+            sessionStrip.addView(chip)
+        }
+        val add = newChip("+", getString(R.string.sessions_new))
+        add.setOnClickListener { switchTo(nextFreeSession()) }
+        sessionStrip.addView(add)
+    }
+
+    /** 连别的容器：只列运行中的，已停止的连不上就别占位置。 */
+    private fun showInstances() {
+        Thread {
+            val names = runCatching { AboxEnv.runningInstances() }.getOrNull()
+            main.post {
+                val items = names?.toTypedArray()
+                when {
+                    items == null -> statusText.text = getString(R.string.sessions_unavailable)
+                    items.size <= 1 -> statusText.text = getString(R.string.sessions_only_one)
+                    else -> AlertDialog.Builder(this)
+                        .setTitle(R.string.pick_instance)
+                        .setSingleChoiceItems(items, items.indexOf(instanceName)) { d, which ->
+                            d.dismiss()
+                            connectTo(items[which])
+                        }
+                        .setNegativeButton(R.string.cancel, null)
+                        .show()
+                }
+            }
+        }.start()
+    }
+
+    /** 换实例：本地管道重建，接到那个实例上次用的会话号上。 */
+    private fun connectTo(name: String) {
+        if (name == instanceName) return
+        instanceName = name
+        sessionNo = prefs.lastSession(name)
+        liveSessions = emptyList()
+        titleText.text = getString(R.string.session_title, instanceName, sessionNo)
+        session?.finishIfRunning()
+        session = null
+        startSession()
+        refreshSessions()
+    }
+
+    private fun newChip(label: String, desc: String): TextView =
+        TextView(this, null, 0, R.style.SessionChip).apply {
+            text = label
+            contentDescription = desc
+        }
+
+    private fun killSession(id: Int) {
+        val cmd = AboxEnv.killCommandFor(instanceName, id)
+        if (cmd == null) {
+            statusText.text = getString(R.string.no_abox)
+            return
+        }
+        Thread {
+            val r = runCatching { AboxEnv.runSuShell(cmd) }.getOrNull()
+            main.post {
+                val why = r?.first?.trim()?.lines()?.lastOrNull { it.isNotBlank() }
+                if (r == null || r.second != 0) {
+                    statusText.text = why ?: getString(R.string.kill_failed)
+                    refreshSessions()
+                    return@post
+                }
+                statusText.text = getString(R.string.kill_done, id)
+                liveSessions = liveSessions.filter { it.id != id }
+                if (id == sessionNo) {
+                    // 杀掉的是眼前这台：落到还活着的会话上，一个不剩就开新号。
+                    // 停在一个已经没了的号上，看着就像终端坏了。
+                    switchTo(liveSessions.firstOrNull()?.id ?: nextFreeSession())
+                } else {
+                    rebuildSessionBar()
+                }
+            }
+        }.start()
     }
 
     private fun writeString(text: String) {

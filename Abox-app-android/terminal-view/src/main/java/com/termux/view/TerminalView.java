@@ -6,7 +6,10 @@ import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.os.Build;
 import android.os.Handler;
@@ -54,6 +57,17 @@ public final class TerminalView extends View {
     public TerminalEmulator mEmulator;
 
     public TerminalRenderer mRenderer;
+
+    /**
+     * 背景图与它的画笔。bitmap 为 null 就是不用背景。
+     *
+     * 画在 {@link #onDraw} 里、{@code mRenderer.render()} 之前：这份 vendored 的
+     * TerminalRenderer 平时不整屏铺底（默认背景色被显式跳过），所以图片不会被抹掉，
+     * 文字与选区底色天然在它之上。唯一例外是 reverseVideo 会整屏 drawColor 盖住图片。
+     */
+    private Bitmap mBackgroundBitmap;
+    private final Paint mBackgroundPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private final Rect mBackgroundDst = new Rect();
 
     public TerminalViewClient mClient;
 
@@ -508,6 +522,38 @@ public final class TerminalView extends View {
         mRenderer = new TerminalRenderer(textSize, newTypeface);
         updateSize();
         invalidate();
+    }
+
+    /**
+     * 设置背景图与透明度。
+     *
+     * @param transparencyPercent 0=图片完全显示，100=完全透明（换算时反向，界面上说人话）。
+     *   解码、降采样与缓存都在调用方，这里只接成品 Bitmap——onDraw 每 500ms 就会被光标闪烁
+     *   催一次，在绘制里解码或建 Shader 会直接把终端拖住。
+     */
+    public void setTerminalBackground(Bitmap bitmap, int transparencyPercent) {
+        mBackgroundBitmap = bitmap;
+        int clamped = Math.max(0, Math.min(100, transparencyPercent));
+        mBackgroundPaint.setAlpha(255 - (255 * clamped) / 100);
+        invalidate();
+    }
+
+    /** 等比铺满并居中裁切（center crop）：终端是长条区域，拉伸变形比裁掉边缘更难接受。 */
+    private void drawBackground(Canvas canvas) {
+        Bitmap bitmap = mBackgroundBitmap;
+        if (bitmap == null) return;
+        int viewWidth = canvas.getWidth();
+        int viewHeight = canvas.getHeight();
+        if (viewWidth == 0 || viewHeight == 0) return;
+        float scale = Math.max(
+                (float) viewWidth / (float) bitmap.getWidth(),
+                (float) viewHeight / (float) bitmap.getHeight());
+        int scaledWidth = Math.round(bitmap.getWidth() * scale);
+        int scaledHeight = Math.round(bitmap.getHeight() * scale);
+        mBackgroundDst.set(
+                (viewWidth - scaledWidth) / 2, (viewHeight - scaledHeight) / 2,
+                (viewWidth + scaledWidth) / 2, (viewHeight + scaledHeight) / 2);
+        canvas.drawBitmap(bitmap, null, mBackgroundDst, mBackgroundPaint);
     }
 
     @Override
@@ -996,18 +1042,24 @@ public final class TerminalView extends View {
     protected void onDraw(Canvas canvas) {
         if (mEmulator == null) {
             canvas.drawColor(0XFF000000);
-        } else {
-            // render the terminal view and highlight any selected text
-            int[] sel = mDefaultSelectors;
-            if (mTextSelectionCursorController != null) {
-                mTextSelectionCursorController.getSelectors(sel);
-            }
-
-            mRenderer.render(mEmulator, canvas, mTopRow, sel[0], sel[1], sel[2], sel[3]);
-
-            // render the text selection handles
-            renderTextSelection();
+            // 这层纯黑是整屏的，图片必须在它之后画，否则一点都看不见
+            drawBackground(canvas);
+            return;
         }
+        // 背景图先画：这份 TerminalRenderer 平时不整屏铺底（默认背景色被显式跳过），
+        // 所以图片不会被 render 抹掉，文字与选区底色天然在它之上。
+        drawBackground(canvas);
+
+        // render the terminal view and highlight any selected text
+        int[] sel = mDefaultSelectors;
+        if (mTextSelectionCursorController != null) {
+            mTextSelectionCursorController.getSelectors(sel);
+        }
+
+        mRenderer.render(mEmulator, canvas, mTopRow, sel[0], sel[1], sel[2], sel[3]);
+
+        // render the text selection handles
+        renderTextSelection();
     }
 
     public TerminalSession getCurrentSession() {

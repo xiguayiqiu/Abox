@@ -16,6 +16,7 @@ import (
 
 	"abox/internal/inst"
 	"abox/internal/mnt"
+"abox/internal/passwd"
 	"abox/internal/netcfg"
 	"abox/internal/wire"
 
@@ -23,11 +24,30 @@ import (
 )
 
 // holderOpts 是 __holder 子命令的入参。
+// resolveUser 把 -u 传进来的名字换成数字身份。
+//
+// 查的是 rootfs 里的 etc/passwd：holder 还在宿主这一侧，chroot 的是会话进程。
+// 查不到就说明容器里没这个人——宁可启动失败并写清原因，也不要每个会话都
+// 报一句「执行 /bin/sh 失败」。
+func (h *holder) resolveUser() error {
+	if h.user == "" || h.user == "root" {
+		return nil
+	}
+	u, err := passwd.Lookup(h.rootfs, h.user)
+	if err != nil {
+		return fmt.Errorf("会话默认用户不可用: %w", err)
+	}
+	h.acct = u
+	fmt.Fprintf(os.Stderr, "abox holder(%s): 默认用户 %s uid=%d gid=%d\n", h.name, u.Name, u.UID, u.GID)
+	return nil
+}
+
 type holderOpts struct {
 	Name   string
 	Rootfs string
 	Sock   string
 	Shell  string
+	User   string
 	Net    string
 	Self   string
 	Shares []inst.Share
@@ -53,6 +73,7 @@ func RunHolder(args []string) error {
 		rootfs:   opts.Rootfs,
 		sock:     opts.Sock,
 		shell:    opts.Shell,
+		user:     opts.User,
 		net:      opts.Net,
 		shares:   opts.Shares,
 		self:     opts.Self,
@@ -70,6 +91,9 @@ type holder struct {
 	rootfs string
 	sock   string
 	shell  string
+	user string
+	// acct 是 user 解析出来的容器账号；nil 就是 root（不改身份）。
+	acct *passwd.User
 	net    string
 	self   string
 	shares []inst.Share
@@ -86,6 +110,9 @@ type holder struct {
 // serve 读网络编排 → 准备文件系统 → 监听 socket → 循环接受会话请求。
 func (h *holder) serve() error {
 	fmt.Fprintf(os.Stderr, "abox holder(%s): 启动，rootfs=%s net=%s\n", h.name, h.rootfs, h.net)
+	if err := h.resolveUser(); err != nil {
+		return err
+	}
 	spec, err := readSpec(os.Stdin)
 	if err != nil {
 		return err
@@ -346,14 +373,30 @@ func (h *holder) opShell(c *wire.Conn, req wire.Request) {
 }
 
 func (h *holder) opList(c *wire.Conn) {
-	h.mu.Lock()
-	items := make([]wire.SessionInfo, 0, len(h.sessions))
-	for _, s := range h.sessions {
+	// 先把「进程已经没了但没人报退出」的会话清掉再列：否则列表把尸体报成活会话，
+	// 界面就会一直显示一个再也接不回去的会话号。
+	for _, s := range h.sessionsSnapshot() {
+		if !s.finished() && s.processGone() {
+			s.abandon()
+		}
+	}
+	items := make([]wire.SessionInfo, 0)
+	for _, s := range h.sessionsSnapshot() {
 		items = append(items, s.info())
 	}
-	h.mu.Unlock()
 	data, _ := json.Marshal(items)
 	_ = c.WriteEvent(wire.Event{Kind: wire.KindData, Message: "sessions", Data: data})
+}
+
+// sessionsSnapshot 拷一份会话指针：巡检要调 abandon，不能持着 h.sessions 的锁做。
+func (h *holder) sessionsSnapshot() []*session {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := make([]*session, 0, len(h.sessions))
+	for _, s := range h.sessions {
+		out = append(out, s)
+	}
+	return out
 }
 
 func (h *holder) opKill(c *wire.Conn, req wire.Request) {
@@ -362,7 +405,24 @@ func (h *holder) opKill(c *wire.Conn, req wire.Request) {
 		_ = c.WriteEvent(wire.Event{Kind: wire.KindError, Message: "会话 " + req.Session + " 不存在"})
 		return
 	}
-	s.kill(unix.SIGTERM)
+	// 先按「把终端关掉」发 SIGHUP：交互式 shell 会忽略 SIGTERM（防止被误杀），
+	// 拿 SIGTERM 结束会话只会得到一个还在的会话号。撑 1.5s 不走就 SIGKILL。
+	if !req.Force {
+		s.kill(unix.SIGHUP)
+		for i := 0; i < 15 && !s.processGone() && !s.finished(); i++ {
+			sleepMs(100)
+		}
+	}
+	s.kill(unix.SIGKILL)
+	for i := 0; i < 5 && !s.processGone() && !s.finished(); i++ {
+		sleepMs(100)
+	}
+	if !s.processGone() && !s.finished() {
+		_ = c.WriteEvent(wire.Event{Kind: wire.KindError,
+			Message: "会话 " + s.id + " 收到 SIGKILL 后仍在（进程多半卡在不可中断状态），" +
+				"要清干净只能 abox stop -n " + h.name + " --force"})
+		return
+	}
 	_ = c.WriteEvent(wire.Event{Kind: wire.KindOK, Session: s.id})
 }
 
@@ -502,6 +562,8 @@ func parseHolderArgs(args []string) (holderOpts, error) {
 			o.Sock = val
 		case "--shell":
 			o.Shell = val
+		case "--user":
+			o.User = val
 		case "--net":
 			o.Net = val
 		case "--shares":

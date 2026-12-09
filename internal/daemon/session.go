@@ -87,6 +87,10 @@ func (h *holder) newSession(spec sessionSpec) (*session, error) {
 // entryArgs 组装 __entry 的参数：chroot 与终端设置都在子进程里完成。
 func (h *holder) entryArgs(spec sessionSpec) []string {
 	args := []string{h.self, "__entry", "--rootfs", h.rootfs}
+	if a := h.acct; a != nil {
+		args = append(args, "--uid", strconv.Itoa(a.UID), "--gid", strconv.Itoa(a.GID),
+			"--groups", strings.Join(ints(a.Groups), ","))
+	}
 	if spec.Cwd != "" {
 		args = append(args, "--cwd", spec.Cwd)
 	}
@@ -107,11 +111,15 @@ func (h *holder) baseEnv(spec sessionSpec) []string {
 	if term == "" {
 		term = "xterm-256color"
 	}
+	home, account := "/root", "root"
+	if a := h.acct; a != nil {
+		home, account = a.Home, a.Name
+	}
 	env := []string{
 		"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-		"HOME=/root",
-		"USER=root",
-		"LOGNAME=root",
+		"HOME=" + home,
+		"USER=" + account,
+		"LOGNAME=" + account,
 		"SHELL=/bin/sh",
 	}
 	if spec.Tty {
@@ -308,7 +316,8 @@ func (s *session) pumpClientInput(c *wire.Conn) {
 		case wire.FrameReq:
 			var req wire.Request
 			if json.Unmarshal(payload, &req) == nil && req.Op == wire.OpKill {
-				s.kill(unix.SIGTERM)
+				// 交互式 shell 对 SIGTERM 是「忽略」（怕被误杀），关终端用的是 HUP。
+				s.kill(unix.SIGHUP)
 			}
 		}
 	}
@@ -349,10 +358,45 @@ func (s *session) kill(sig unix.Signal) {
 	if s.pid <= 0 {
 		return
 	}
-	_ = unix.Kill(-s.pid, sig) // entry 里 setsid 过，整组一起收
-	if err := unix.Kill(s.pid, sig); err != nil && !errors.Is(err, unix.ESRCH) {
-		_ = unix.Kill(s.pid, sig)
+	// 只打进程组不够：交互式 shell 开了作业控制，前台命令自己占一个进程组，
+	// `sleep 120` 这类会躲过信号变成孤儿。entry 里 setsid 过，会话进程就是组长，
+	// 按 session id 扫 /proc 才能把它和子孙一起收掉。
+	hit := false
+	for _, pid := range s.tree() {
+		if unix.Kill(pid, sig) == nil {
+			hit = true
+		}
 	}
+	if !hit {
+		_ = unix.Kill(-s.pid, sig)
+	}
+}
+
+// tree 列出这个会话名下的全部进程（含会话进程自己）。
+func (s *session) tree() []int {
+	leader := s.pid
+	out := []int{leader}
+	dir, err := os.Open("/proc")
+	if err != nil {
+		return out
+	}
+	defer dir.Close()
+	names, err := dir.Readdirnames(-1)
+	if err != nil {
+		return out
+	}
+	for _, n := range names {
+		pid, err := strconv.Atoi(n)
+		if err != nil || pid == leader {
+			continue
+		}
+		if fields, ok := procStatFields(pid); ok && len(fields) >= 4 {
+			if sid, err := strconv.Atoi(fields[3]); err == nil && sid == leader {
+				out = append(out, pid)
+			}
+		}
+	}
+	return out
 }
 
 // pumpWait 有界等待输出泵收尾。
@@ -418,6 +462,15 @@ func (s *session) info() wire.SessionInfo {
 	}
 }
 
+// ints 把组号列表变成可以拼进参数的字符串列表。
+func ints(in []int) []string {
+	out := make([]string, 0, len(in))
+	for _, v := range in {
+		out = append(out, strconv.Itoa(v))
+	}
+	return out
+}
+
 func (s *session) finished() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -441,14 +494,11 @@ func (s *session) processGone() bool {
 	if err := unix.Kill(pid, 0); err != nil {
 		return errors.Is(err, unix.ESRCH) // 查无此进程；EPERM 那种是还活着
 	}
-	data, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
-	if err != nil {
+	fields, ok := procStatFields(pid)
+	if !ok || len(fields) == 0 {
 		return true
 	}
-	// stat 第三个字段才是状态，而命令名里可能带空格和括号，从最后一个 ')' 之后取
-	rest := data[strings.LastIndexByte(string(data), ')')+1:]
-	fields := strings.Fields(string(rest))
-	if len(fields) == 0 || fields[0] != "Z" {
+	if fields[0] != "Z" {
 		return false
 	}
 	// 僵尸：顺手问一次 reaper。状态其实已经收到的话，正常收尾路径会自己跑完，
@@ -459,6 +509,17 @@ func (s *session) processGone() bool {
 	default:
 	}
 	return true
+}
+
+// procStatFields 读 /proc/<pid>/stat 里从状态位开始的那串字段。
+// 命令名（第二个字段）可能带空格和括号，所以必须从最后一个 ')' 之后取。
+func procStatFields(pid int) ([]string, bool) {
+	data, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	if err != nil {
+		return nil, false
+	}
+	rest := data[strings.LastIndexByte(string(data), ')')+1:]
+	return strings.Fields(string(rest)), true
 }
 
 // abandon 把「进程已经没了但没人报退出」的会话收尾：标记结束、关掉 fd、从表里摘掉。

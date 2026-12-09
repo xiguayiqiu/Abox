@@ -50,6 +50,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.yiqiu.gycore.abox.abox.CheckResult
 import com.yiqiu.gycore.abox.abox.EnvSummary
 import com.yiqiu.gycore.abox.core.Paths
+import com.yiqiu.gycore.abox.terminal.TermPrefs
 import com.yiqiu.gycore.abox.ui.theme.AboxTheme
 import com.yiqiu.gycore.abox.ui.AboxViewModel
 import com.yiqiu.gycore.abox.ui.SettingsProblemBanner
@@ -58,6 +59,7 @@ import com.yiqiu.gycore.abox.ui.components.KvRow
 import com.yiqiu.gycore.abox.ui.components.MCard
 import com.yiqiu.gycore.abox.ui.components.Mono
 import com.yiqiu.gycore.abox.ui.components.StatusChip
+import com.yiqiu.gycore.abox.ui.components.StoragePermPrompt
 import com.yiqiu.gycore.abox.ui.components.Tone
 import kotlinx.coroutines.launch
 
@@ -108,6 +110,11 @@ private fun WelcomeFlow(vm: AboxViewModel) {
             consentLauncher.launch(Intent(context, ConsentActivity::class.java))
         }
     }
+
+    // 首次打开要存储权限：判定、文案与「只问一次」的记账都收在 StoragePermPrompt 里，
+    // 与主界面共用同一份 TermPrefs.storageAsked，两边不会各弹一次。
+    val termPrefs = remember { TermPrefs(context) }
+    StoragePermPrompt(termPrefs, enabled = step == Step.ENV)
 
     BackHandler(enabled = step != Step.CONSENT) {
         step = when (step) {

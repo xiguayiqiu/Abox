@@ -229,6 +229,7 @@ func (d *supervisor) startHolder() error {
 			"--rootfs", m.Mount,
 			"--sock", sock,
 			"--shell", m.Shell,
+			"--user", m.User,
 			"--net", m.Net,
 			"--shares", string(shares),
 			"--self", selfPath(),
@@ -672,33 +673,49 @@ func Cleanup(m *inst.Meta) error {
 	return nil
 }
 
-// Sessions 列出实例里的会话。
-func Sessions(name string) ([]wire.SessionInfo, error) {
+// sessionControl 给实例的会话进程发一个控制请求并等一条事件回复。
+func sessionControl(name string, req wire.Request) (wire.Event, error) {
 	sock, err := inst.SessionSocket(name)
 	if err != nil {
-		return nil, err
+		return wire.Event{}, err
 	}
 	c, err := net.DialTimeout("unix", sock, 2*time.Second)
 	if err != nil {
-		return nil, fmt.Errorf("实例 %s 没有运行（连不上会话 socket）", name)
+		return wire.Event{}, fmt.Errorf("实例 %s 没有运行（连不上会话 socket）", name)
 	}
 	w := wire.NewConn(c)
 	defer w.Close()
-	if err := w.WriteJSON(wire.FrameReq, wire.Request{Op: wire.OpList}); err != nil {
-		return nil, err
+	if err := w.WriteJSON(wire.FrameReq, req); err != nil {
+		return wire.Event{}, err
 	}
 	ev, err := w.ReadEvent()
 	if err != nil {
-		return nil, err
+		return wire.Event{}, err
 	}
 	if ev.Kind == wire.KindError {
-		return nil, errors.New(ev.Message)
+		return wire.Event{}, errors.New(ev.Message)
+	}
+	return ev, nil
+}
+
+// Sessions 列出实例里的会话。
+func Sessions(name string) ([]wire.SessionInfo, error) {
+	ev, err := sessionControl(name, wire.Request{Op: wire.OpList})
+	if err != nil {
+		return nil, err
 	}
 	var out []wire.SessionInfo
 	if len(ev.Data) > 0 {
 		err = json.Unmarshal(ev.Data, &out)
 	}
 	return out, err
+}
+
+// KillSession 结束实例里的一个会话：只收会话进程，挂载与网络照旧，
+// 要连实例一起清是 abox stop。
+func KillSession(name, id string, force bool) error {
+	_, err := sessionControl(name, wire.Request{Op: wire.OpKill, Session: id, Force: force})
+	return err
 }
 
 // startFailure 组织启动失败原因：优先用守护进程写回元数据的错误，其次日志尾巴。

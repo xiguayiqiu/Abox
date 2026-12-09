@@ -7,4 +7,7 @@
     <plurals name="scrollback_value">
         <item quantity="other">%1$d 行</item>
     </plurals>
+    <plurals name="font_store_count">
+        <item quantity="other">%1$d 个字体</item>
+    </plurals>
 </resources>

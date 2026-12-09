@@ -5,6 +5,15 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- 终端入口的「没有实例」强提示走系统通知；Android 13+ 不给这个权限通知会被静默丢掉 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 用户字体在 /storage/emulated/0/Abox/Fonts/：Android 11+ 的分区存储让媒体权限
+         看不到自建目录（列出来是空，不是报错），只有「所有文件访问」能扫到 ttf -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
 
     <!--
       「其它终端里用 abox」体检要判断这些终端装没装、拿它们的 uid 去对授权表。
@@ -64,6 +73,37 @@
             android:exported="false"
             android:label="@string/terminal_settings_title"
             android:windowSoftInputMode="adjustResize" />
+
+        <!--
+          特殊按键编辑页：从终端设置页那行进。表存在终端那侧的 abox_terminal 偏好里
+          （键 special_keys），写完即落盘，终端 onResume 重读，所以两边不需要通讯。
+          adjustResize 是为了弹窗里的输入框能顶起键盘（与终端设置页同款）。
+        -->
+        <activity
+            android:name=".SpecialKeysActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density|locale|layoutDirection"
+            android:exported="false"
+            android:label="@string/special_keys_title"
+            android:windowSoftInputMode="adjustResize" />
+
+
+        <activity
+            android:name=".SpecialKeysHelpActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density|locale|layoutDirection"
+            android:exported="false"
+            android:label="@string/keymap_title"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!--
+          下载字体页：从终端设置页的「下载字体」那行进。字体文件落 /storage/emulated/0/Abox/Fonts/，
+          终端那侧每次现扫这个目录，所以这页只管文件、不需要和终端通讯；转屏不重建，
+          否则下到一半的进度会随 Activity 一起没了。
+        -->
+        <activity
+            android:name=".FontStoreActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density|locale|layoutDirection"
+            android:exported="false"
+            android:label="@string/font_store_title" />
 
         <!-- 帮助页：首页工具栏的问号进这里。纯静态文案，不探测设备。 -->
         <activity

@@ -51,6 +51,8 @@ type Request struct {
 	Rows    int      `json:"rows,omitempty"`
 	Shell   string   `json:"shell,omitempty"`
 	Env     []string `json:"env,omitempty"`
+	// Force 只对 kill 有意义：SIGTERM 叫不动的会话用 SIGKILL。
+	Force bool `json:"force,omitempty"`
 }
 
 // Winch 是客户端终端尺寸变化。

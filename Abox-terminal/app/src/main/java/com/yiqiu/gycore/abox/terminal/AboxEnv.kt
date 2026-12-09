@@ -1,15 +1,16 @@
 package com.yiqiu.gycore.abox.terminal
 
+import org.json.JSONArray
 import java.util.concurrent.TimeUnit
 
-/** 设备上 su / abox 的探测与命令拼装，口径与 Abox-app 的 runner.go 一致。 */
+/** 设备上 su / abox 的探测与命令拼装，落点顺序与主程序的 terminal/AboxEnv.kt 保持同一份口径。 */
 object AboxEnv {
 
     /**
      * abox 二进制在设备上的唯一落点：/data/local/abox/bin/abox（在 /data 上，重启保留）。
      * 本项目已不再提供 root 模块，root shell 里能直接敲 abox 靠把它软链接进
      * 管理器的持久 bin 目录；下面的历史位置只做只读探测，不再写入。
-     * 与 Abox App 侧（runner.go）保持同一份顺序。
+     * 与主程序 Abox-app-android 的 terminal/AboxEnv.kt 保持同一份顺序。
      */
     const val ABOX_BIN_DIR = "/data/local/abox/bin"
     const val ABOX_BIN = "/data/local/abox/bin/abox"
@@ -164,6 +165,46 @@ exit 1
     }
 
     /**
+     * `abox sessions -n <name> -j` 的会话列表；null 表示拿不到
+     * （没有 su、没有 abox，或设备上的 abox 还不认识 sessions 命令）。
+     *
+     * exec-1 这类非数字号是执行命令留下的临时会话，不是用户意义上的"会话"，直接丢掉。
+     */
+    fun sessions(name: String): List<AboxSession>? {
+        val bin = resolveAbox() ?: return null
+        val (out, _) = runSuShell("${shellQuote(bin)} sessions -n ${shellQuote(name)} -j") ?: return null
+        val start = out.indexOf('[')
+        if (start < 0) return null
+        val arr = runCatching { JSONArray(out.substring(start)) }.getOrNull() ?: return null
+        val items = ArrayList<AboxSession>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optString("id").toIntOrNull() ?: continue
+            items.add(AboxSession(id, o.optInt("pid"), o.optInt("clients")))
+        }
+        items.sortBy { it.id }
+        return items
+    }
+
+    /** 运行中的实例别名：只有这些连得上，已停止的列出来点了也没用。 */
+    fun runningInstances(): List<String>? {
+        val json = instancesJson() ?: return null
+        val arr = runCatching { JSONArray(json) }.getOrNull() ?: return null
+        val out = ArrayList<String>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (o.optString("state") == "running") out.add(o.optString("name"))
+        }
+        return out
+    }
+
+    /** 结束会话的命令文本，语义是「把那台终端关掉」：先 HUP，撑不住再 SIGKILL。 */
+    fun killCommandFor(name: String, session: Int): String? {
+        val bin = resolveAbox() ?: return null
+        return withAboxPath("${shellQuote(bin)} sessions -n ${shellQuote(name)} --kill $session")
+    }
+
+    /**
      * 进入实例的终端命令：`abox -n <name> shell <session>`，不经任何中转工具。
      *
      * 会话的 PTY 由 abox 在容器里自己分配（shell 请求固定 Tty=true），App 这侧只要
@@ -177,3 +218,6 @@ exit 1
         return withAboxPath("${shellQuote(bin)} -n ${shellQuote(name)} shell $session")
     }
 }
+
+/** 实例里一个活着的会话：号、进程、已接入的客户端数。 */
+data class AboxSession(val id: Int, val pid: Int, val clients: Int)

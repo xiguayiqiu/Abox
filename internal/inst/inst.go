@@ -57,6 +57,8 @@ type Meta struct {
 	Image     string   `json:"image"`
 	Source    string   `json:"source,omitempty"` // image / dir，空按 image 处理（兼容旧 meta）
 	Shell     string   `json:"shell,omitempty"`
+	// User 是容器内的默认账号（-u）；空或 root 都按 root 跑。
+	User string `json:"user,omitempty"`
 	Net       string   `json:"net"`
 	Shares    []Share  `json:"shares,omitempty"`
 	DNS       []string `json:"dns,omitempty"`

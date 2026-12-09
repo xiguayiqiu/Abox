@@ -9,6 +9,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -62,7 +63,38 @@ class MainActivity : AppCompatActivity() {
             refresh()
         }
 
+        maybeAskStorage()
         refresh()
+    }
+
+    /**
+     * 第一次打开就把存储权限要掉。用户字体靠扫 `/storage/emulated/0/Abox/Fonts/` 识别，
+     * 没权限时系统不会报错、只会把一个空目录交出来——用户看到的是「放了字体却不认」，
+     * 这比弹一次权限框难查得多。Android 11+ 没有应用内弹窗，只能跳系统设置页说明清楚。
+     */
+    private fun maybeAskStorage() {
+        val prefs = Prefs(this)
+        if (prefs.storageAsked || StoragePerm.hasAccess(this)) return
+        prefs.storageAsked = true
+        if (!StoragePerm.needsSettingsPage()) {
+            StoragePerm.requestLegacy(this)
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.storage_perm_title)
+            .setMessage(getString(R.string.storage_perm_msg, UserFonts.path))
+            .setPositiveButton(R.string.storage_perm_go) { _, _ -> openStorageSettings() }
+            .setNegativeButton(R.string.not_now, null)
+            .show()
+    }
+
+    private fun openStorageSettings() {
+        try {
+            startActivity(StoragePerm.settingsIntent(this))
+        } catch (_: Exception) {
+            // 个别 ROM 把这几个设置页都裁了：说清去哪儿手点，别只崩一下
+            Toast.makeText(this, R.string.storage_perm_fail, Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun applyTheme() {
@@ -202,7 +234,8 @@ class MainActivity : AppCompatActivity() {
             val running = inst.state == "running"
             itemView.isClickable = running
             itemView.alpha = if (running) 1f else 0.55f
-            itemView.setOnClickListener { if (running) openTerminal(inst, 0) }
+            // -1 = 不指定：回到这个实例上次用的会话号
+            itemView.setOnClickListener { if (running) openTerminal(inst, -1) }
             itemView.setOnLongClickListener {
                 if (running) askSession(inst)
                 running

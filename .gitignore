@@ -21,7 +21,7 @@ Abox-module/system/bin/*
 !Abox-module/system/bin/.gitkeep
 
 # 图标预览（自查用，rsvg-convert 生成）
-Abox-app/preview/
+/preview/
 
 # 测试与验证产物
 *.log

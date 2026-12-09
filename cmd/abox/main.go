@@ -15,7 +15,7 @@ import (
 // 放在这里而不是 internal/cli 里，是因为 package main 不能被 import：
 // main 在启动时把它注入 cli.Version，Makefile 与 App 构建也都从这里取版本。
 // 改版本只改这一行，LOG.md 同步记一条。
-const VERSION = "v0.2.1"
+const VERSION = "v0.2.2"
 
 func main() {
 	cli.Version = VERSION

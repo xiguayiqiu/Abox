@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 字体样张：标签用系统字体，样张在代码里换成待预览的 Typeface。
+     分区块是因为终端里真正会踩的问题各不一样——连字、宽对齐、易混字符、中文。 -->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:scrollbars="vertical">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingHorizontal="20dp"
+        android:paddingTop="14dp"
+        android:paddingBottom="18dp">
+
+        <TextView
+            android:id="@+id/preview_note"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:textAppearance="?attr/textAppearanceBodySmall"
+            android:textColor="?attr/colorOnSurfaceVariant" />
+
+        <TextView style="@style/FontSampleLabel" android:text="@string/font_preview_letters" />
+
+        <TextView
+            android:id="@+id/sample_letters"
+            style="@style/FontSample"
+            android:text="ABCDEFGHIJKLM\nNOPQRSTUVWXYZ\nabcdefghijklm\nnopqrstuvwxyz" />
+
+        <TextView style="@style/FontSampleLabel" android:text="@string/font_preview_symbols" />
+
+        <TextView
+            android:id="@+id/sample_symbols"
+            style="@style/FontSample"
+            android:text="0123456789\n!@#$%^&amp;*()_+-=[]{}|;:,.&lt;&gt;?/~" />
+
+        <TextView style="@style/FontSampleLabel" android:text="@string/font_preview_code" />
+
+        <TextView
+            android:id="@+id/sample_code"
+            style="@style/FontSample"
+            android:text="for i := 0; i &lt; n; i++ {\n  fmt.Printf(&quot;%d =&gt; %v\\n&quot;, i, ok)\n}\nif a != b { x = c } // -&gt; &gt;= == |=" />
+
+        <TextView style="@style/FontSampleLabel" android:text="@string/font_preview_ambiguous" />
+
+        <TextView
+            android:id="@+id/sample_ambiguous"
+            style="@style/FontSample"
+            android:text="Il1O0o|~`'&quot;  {[(  )]}" />
+
+        <TextView
+            android:id="@+id/sample_cjk_label"
+            style="@style/FontSampleLabel"
+            android:text="@string/font_preview_cjk" />
+
+        <TextView
+            android:id="@+id/sample_cjk"
+            style="@style/FontSample"
+            android:text="中文等宽对齐测试\n容器 22:14:07 · 编译完成" />
+    </LinearLayout>
+</ScrollView>

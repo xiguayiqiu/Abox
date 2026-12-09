@@ -6,7 +6,6 @@
 <resources>
     <string name="terminal_entry_label">Abox Terminal</string>
     <string name="terminal_entry_section_title">Built-in terminal</string>
-    <string name="terminal_entry_section_desc">The terminal is built into this app: one APK, two apps worth of features. Pin it to the home screen to open a container session directly without going through the app pages.</string>
     <string name="terminal_entry_open">Open terminal</string>
     <string name="terminal_entry_pin">Pin to home screen</string>
     <string name="terminal_entry_pinned">The launcher asked for confirmation; tap Add to place the Abox Terminal shortcut.</string>

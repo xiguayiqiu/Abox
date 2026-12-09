@@ -11,17 +11,18 @@ import (
 // 第 1 个位置参数（发行版来源），于是用户看到「磁盘不可用: stat .../enter」，
 // 完全猜不到自己其实是想进实例。
 var operationForms = map[string]string{
-	"enter":  "abox -n %s enter",
-	"shell":  "abox -n %s shell 1",
-	"exec":   "abox -n %s exec=uname -a",
-	"ps":     "abox ps",
-	"status": "abox status -n %s",
-	"stop":   "abox stop -n %s",
-	"check":  "abox check",
-	"doctor": "abox doctor",
+	"enter":    "abox -n %s enter",
+	"shell":    "abox -n %s shell 1",
+	"exec":     "abox -n %s exec=uname -a",
+	"sessions": "abox sessions -n %s",
+	"ps":       "abox ps",
+	"status":   "abox status -n %s",
+	"stop":     "abox stop -n %s",
+	"check":    "abox check",
+	"doctor":   "abox doctor",
 }
 
-var operationOrder = []string{"enter", "shell", "exec", "status", "stop", "ps", "check", "doctor"}
+var operationOrder = []string{"enter", "shell", "exec", "sessions", "status", "stop", "ps", "check", "doctor"}
 
 // misuseHint 判断这个「不是路径」的参数是不是某个操作名（含误写）。
 func misuseHint(word, alias string) string {
@@ -118,7 +119,8 @@ func unknownOperationMessage(args []string) (string, bool) {
 		return fmt.Sprintf("%q 不是已知操作；是不是想输入 %s？正确写法：%s",
 			word, best, useForm(operationForms[best], alias)), true
 	}
-	return fmt.Sprintf("%q 不是已知操作。实例级操作有：exec=<命令>、enter、shell [会话号]，"+
+	return fmt.Sprintf("%q 不是已知操作。实例级操作有：exec=<命令>、enter、shell [会话号]、"+
+		"sessions（列会话/结束会话），"+
 		"生命周期用 abox start / stop / ps / status（abox --help 看全部）", word), true
 }
 

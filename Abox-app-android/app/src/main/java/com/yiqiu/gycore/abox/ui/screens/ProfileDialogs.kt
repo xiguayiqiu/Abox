@@ -59,6 +59,7 @@ private suspend fun saveProfile(
     net: Boolean,
     dns: String,
     shell: String,
+    user: String,
     shares: List<String>,
     onLine: (String) -> Unit,
 ): Outcome<StartRequest> {
@@ -72,6 +73,7 @@ private suspend fun saveProfile(
         shares = shares,
         dns = dns,
         shell = shell,
+        user = user.trim(),
     )
     val saved = withContext(Dispatchers.IO) { c.profiles.save(req) }
     return if (saved.ok) Outcome.ok(req) else Outcome.fail(saved.error ?: "")
@@ -128,6 +130,7 @@ fun CreateProfileDialog(
     var net by remember { mutableStateOf(vm.settings.value.defaultNet) }
     var dns by remember { mutableStateOf(vm.settings.value.defaultDns) }
     var shell by remember { mutableStateOf("") }
+    var user by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var browseOpen by remember { mutableStateOf(false) }
     val unpackLines = remember { mutableStateListOf<String>() }
@@ -181,6 +184,13 @@ fun CreateProfileDialog(
                     label = { Text("shell") },
                     singleLine = true,
                 )
+                OutlinedTextField(
+                    value = user,
+                    onValueChange = { user = it },
+                    label = { Text(stringResource(R.string.containers_f_user)) },
+                    placeholder = { Text(stringResource(R.string.containers_f_user_ph)) },
+                    singleLine = true,
+                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = net, onCheckedChange = { net = it })
                     Text(stringResource(R.string.containers_f_net_title))
@@ -197,7 +207,7 @@ fun CreateProfileDialog(
                     scope.launch {
                         val res = saveProfile(
                             vm = vm, name = name, source = source, net = net,
-                            dns = dns, shell = shell, shares = emptyList(),
+                            dns = dns, shell = shell, user = user, shares = emptyList(),
                             onLine = { line ->
                                 scope.launch {
                                     if (unpackLines.size >= UNPACK_LOG_KEEP) unpackLines.removeAt(0)
@@ -238,6 +248,7 @@ fun EditProfileDialog(
     var source by remember { mutableStateOf(original.source) }
     var net by remember { mutableStateOf(original.net) }
     var dns by remember { mutableStateOf(original.dns) }
+    var user by remember { mutableStateOf(original.user) }
     var shell by remember { mutableStateOf(original.shell) }
     var busy by remember { mutableStateOf(false) }
     var browseOpen by remember { mutableStateOf(false) }
@@ -292,6 +303,13 @@ fun EditProfileDialog(
                     label = { Text("shell") },
                     singleLine = true,
                 )
+                OutlinedTextField(
+                    value = user,
+                    onValueChange = { user = it },
+                    label = { Text(stringResource(R.string.containers_f_user)) },
+                    placeholder = { Text(stringResource(R.string.containers_f_user_ph)) },
+                    singleLine = true,
+                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = net, onCheckedChange = { net = it })
                     Text(stringResource(R.string.containers_f_net_title))
@@ -308,7 +326,7 @@ fun EditProfileDialog(
                     scope.launch {
                         val res = saveProfile(
                             vm = vm, name = original.name, source = source, net = net,
-                            dns = dns, shell = shell, shares = original.shares,
+                            dns = dns, shell = shell, user = user, shares = original.shares,
                             onLine = { line ->
                                 scope.launch {
                                     if (unpackLines.size >= UNPACK_LOG_KEEP) unpackLines.removeAt(0)

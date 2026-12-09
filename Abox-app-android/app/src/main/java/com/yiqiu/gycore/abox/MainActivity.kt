@@ -8,10 +8,14 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.yiqiu.gycore.abox.core.SettingsIssue
+import com.yiqiu.gycore.abox.terminal.TermPrefs
 import com.yiqiu.gycore.abox.ui.AboxApp
 import com.yiqiu.gycore.abox.ui.AboxViewModel
+import com.yiqiu.gycore.abox.ui.components.StoragePermPrompt
 import com.yiqiu.gycore.abox.ui.theme.AboxTheme
 
 /**
@@ -29,6 +33,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         val container = (application as AboxApplication).container
         setContent {
+            val context = LocalContext.current
             val vm: AboxViewModel = viewModel()
             val settings by vm.settings.collectAsState()
             // SettingsStore 不持有 LogBus（构造点在 AboxApplication，本轮不动那个文件），
@@ -41,6 +46,12 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             AboxTheme(themeMode = settings.theme) {
+                // 升级上来的设备 welcomeDone 已经是 true，WelcomeActivity 根本不会再起，
+                // 这第一次提示只能在主界面兜住（判定与记账见 StoragePermPrompt）。
+                StoragePermPrompt(
+                    prefs = remember(context) { TermPrefs(context) },
+                    enabled = settings.welcomeDone && settings.agreedAt.isNotEmpty(),
+                )
                 AboxApp(vm, onWelcomePending = { launchWelcomeFlow() })
             }
         }

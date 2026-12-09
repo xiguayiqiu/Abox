@@ -1,29 +1,37 @@
 package com.yiqiu.gycore.abox.ui.screens
 
+import android.content.Context
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -31,12 +39,31 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.yiqiu.gycore.abox.FontStoreActivity
 import com.yiqiu.gycore.abox.R
+import com.yiqiu.gycore.abox.SpecialKeysActivity
+import com.yiqiu.gycore.abox.fonts.StoragePerm
+import com.yiqiu.gycore.abox.terminal.SpecialKeys
 import com.yiqiu.gycore.abox.terminal.TermPrefs
+import com.yiqiu.gycore.abox.terminal.UserImages
+import com.yiqiu.gycore.abox.terminal.UserFonts
 import com.yiqiu.gycore.abox.ui.components.MCard
+import com.yiqiu.gycore.abox.ui.components.StatusChip
+import com.yiqiu.gycore.abox.ui.components.Tone
+import com.yiqiu.gycore.abox.ui.components.dialogStayOpen
 
 // 滚动区间沿用独立终端页的滑杆（activity_settings.xml 的 slider_scrollback）：
 // 500..10000、步长 500。字号区间直接用 TermPrefs.MIN_FONT/MAX_FONT（10..28），
@@ -50,7 +77,8 @@ private val BELL_KEYS = listOf("silent", "vibrate", "sound")
 private val THEME_KEYS = listOf("auto", "dark", "light")
 
 /**
- * 终端设置页：外观（主题/字体/字号）、光标（样式/闪烁）、反馈与缓冲（响铃/回滚）、行为。
+ * 终端设置页：外观（主题/字体/字号）、光标（样式/闪烁）、反馈与缓冲（响铃/回滚）、
+ * 行为（stty 开关 + 特殊按键的入口，后者是另一页）。
  *
  * `:terminal` 模块没有 Compose 依赖，界面只能放在主应用这边，通过 [TermPrefs] 那层
  * SharedPreferences 与终端通信——写完即落盘，但两边没有事件通道，生效时机见各条提示。
@@ -73,12 +101,36 @@ fun TerminalSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     var fontSize by remember {
         mutableIntStateOf(prefs.fontSizeSp.coerceIn(TermPrefs.MIN_FONT, TermPrefs.MAX_FONT))
     }
+    // 背景图存的是绝对路径，空串=不用；透明度是「越滑越透」的语义，渲染层再反向换算成 alpha
+    var backgroundImage by remember { mutableStateOf(prefs.backgroundImage) }
+    var backgroundAlpha by remember {
+        mutableIntStateOf(prefs.backgroundAlpha.coerceIn(TermPrefs.MIN_TRANSPARENCY, TermPrefs.MAX_TRANSPARENCY))
+    }
+    var backgroundImages by remember { mutableStateOf(UserImages.list()) }
     var cursorStyle by remember { mutableIntStateOf(prefs.cursorStyle.normalizedCursor()) }
     var cursorBlink by remember { mutableStateOf(prefs.cursorBlink) }
     var bell by remember { mutableStateOf(prefs.bell.normalizedBell()) }
     // 存量值可能不在步长上（历史版本或手改过），先对齐再挂滑杆
     var scrollback by remember { mutableIntStateOf(prefs.scrollback.snapped()) }
     var sttyOnResize by remember { mutableStateOf(prefs.sttyOnResize) }
+    // 特殊按键表就在同一层 TermPrefs 里，字体目录也在同一层，但两边都没有回调通道：
+    // 编辑页/下载页是另一个 Activity，返回时这页不会被重建，所以挂个 resume 观察器重读偏好。
+    var specialKeys by remember { mutableStateOf(SpecialKeys.decode(prefs.specialKeys)) }
+    var userFonts by remember { mutableStateOf(UserFonts.list()) }
+    var storageGranted by remember { mutableStateOf(StoragePerm.hasAccess(context)) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                specialKeys = SpecialKeys.decode(prefs.specialKeys)
+                userFonts = UserFonts.list()
+                backgroundImages = UserImages.list()
+                storageGranted = StoragePerm.hasAccess(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val themeOptions = THEME_KEYS.map {
         it to stringResource(
@@ -90,7 +142,7 @@ fun TerminalSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         )
     }
     // Nerd 字体是品牌名，不译（独立版也是直接写字面量）
-    val fontOptions = FONT_KEYS.map {
+    val builtinFonts = FONT_KEYS.map {
         it to stringResource(
             when (it) {
                 "sans" -> R.string.terminal_settings_font_sans
@@ -100,6 +152,24 @@ fun TerminalSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 else -> R.string.terminal_settings_font_mono
             }
         )
+    }
+    // 用户字体跟在内置五项后面：目录里没有就只有五条，和加这功能之前一模一样
+    val fontOptions = builtinFonts +
+        userFonts.map { UserFonts.keyOf(it) to it.nameWithoutExtension } +
+        // 选中的文件被删掉时右侧不能只剩一个「—」，得把「已不在」说出来
+        if (UserFonts.isUserKey(fontFamily) && userFonts.none { UserFonts.keyOf(it) == fontFamily }) {
+            listOf(fontFamily to stringResource(R.string.terminal_settings_font_missing, UserFonts.label(fontFamily)))
+        } else {
+            emptyList()
+        }
+    // 背景图选项：第一项永远是「不用背景」，后面跟目录里现扫到的图；
+    // 选中的文件被删掉也留在列表里，否则 ChoiceRow 右侧会显示成空白，看不出是坏了还是没选。
+    val backgroundOptions = buildList {
+        add("" to stringResource(R.string.terminal_settings_background_none))
+        backgroundImages.forEach { add(it.absolutePath to it.nameWithoutExtension) }
+        if (backgroundImage.isNotEmpty() && backgroundImages.none { f -> f.absolutePath == backgroundImage }) {
+            add(backgroundImage to stringResource(R.string.terminal_settings_background_missing))
+        }
     }
     val cursorOptions = listOf(
         0 to stringResource(R.string.terminal_settings_cursor_block),
@@ -134,16 +204,13 @@ fun TerminalSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             MCard(title = stringResource(R.string.terminal_settings_group_appearance)) {
-                FieldHead(stringResource(R.string.terminal_settings_theme))
-                ChipFlow(themeOptions, theme) { v ->
+                // 主题是 TerminalActivity.onCreate 里 setTheme 的，只能等 onResume 比出差异后整页重建
+                ChoiceRow(stringResource(R.string.terminal_settings_theme), theme, themeOptions) { v ->
                     prefs.theme = v
                     theme = v
                 }
-                // 主题是 TerminalActivity.onCreate 里 setTheme 的，只能等 onResume 比出差异后整页重建
-                Hint(stringResource(R.string.terminal_settings_theme_hint))
 
-                FieldHead(stringResource(R.string.terminal_settings_font))
-                ChipFlow(fontOptions, fontFamily) { v ->
+                ChoiceRow(stringResource(R.string.terminal_settings_font), fontFamily, fontOptions) { v ->
                     prefs.fontFamily = v
                     fontFamily = v
                 }
@@ -165,22 +232,92 @@ fun TerminalSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                     // steps 是「中间档数」而不是档位总数：10..28 逐 1 共 19 档，中间 17 个
                     steps = (TermPrefs.MAX_FONT - TermPrefs.MIN_FONT) - 1,
                 )
-                Hint(stringResource(R.string.terminal_settings_appearance_hint))
+
+                // 背景图来自 /storage/emulated/0/Abox/Background/，只认 png/jpg/jpeg。
+                // 没授权时这个目录会被系统读成空的，所以补一句原因，别让人以为图片没生效。
+                ChoiceRow(
+                    stringResource(R.string.terminal_settings_background),
+                    backgroundImage,
+                    backgroundOptions,
+                ) { v ->
+                    prefs.backgroundImage = v
+                    backgroundImage = v
+                }
+                if (!storageGranted) {
+                    Text(
+                        stringResource(R.string.terminal_settings_background_no_perm),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                // 透明度只在选了图之后有意义
+                if (backgroundImage.isNotEmpty()) {
+                    FieldHead(
+                        stringResource(R.string.terminal_settings_background_alpha),
+                        stringResource(R.string.terminal_settings_background_alpha_value, backgroundAlpha),
+                    )
+                    Slider(
+                        value = backgroundAlpha.toFloat(),
+                        onValueChange = { v ->
+                            val n = v.toInt().coerceIn(
+                                TermPrefs.MIN_TRANSPARENCY, TermPrefs.MAX_TRANSPARENCY,
+                            )
+                            if (n != backgroundAlpha) {
+                                prefs.backgroundAlpha = n
+                                backgroundAlpha = n
+                            }
+                        },
+                        valueRange = TermPrefs.MIN_TRANSPARENCY.toFloat()..TermPrefs.MAX_TRANSPARENCY.toFloat(),
+                        // 0..100 每 5 一档：21 个档位，steps 是中间档数
+                        steps = 19,
+                    )
+                    // 页内实时预览：终端在另一个 Activity 里，不拖一下就看不见效果；
+                    // 而 0..30 这段肉眼几乎分不出差别，没有预览就会被当成「设置没生效」。
+                    BackgroundPreview(backgroundImage, backgroundAlpha)
+                }
+
+                // 用户字体来自 /storage/emulated/0/Abox/Fonts/，扫不到多半是没给存储权限，
+                // 所以摘要直接把原因写在行上，入口那页里再给「去授权」的按钮。
+                Row(
+                    Modifier.fillMaxWidth().clickable { openFontStore(context) }.padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(R.string.terminal_settings_font_store),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    StatusChip(
+                        text = when {
+                            !storageGranted -> stringResource(R.string.terminal_settings_font_store_no_perm)
+                            userFonts.isEmpty() -> stringResource(R.string.terminal_settings_font_store_empty)
+                            else -> stringResource(R.string.terminal_settings_font_store_count, userFonts.size)
+                        },
+                        tone = when {
+                            !storageGranted -> Tone.FAIL
+                            userFonts.isEmpty() -> Tone.STOPPED
+                            else -> Tone.RUNNING
+                        },
+                    )
+                    TextButton(
+                        onClick = { openFontStore(context) },
+                        modifier = Modifier.padding(start = 6.dp),
+                        contentPadding = PaddingValues(start = 10.dp, end = 4.dp),
+                    ) { Text(stringResource(R.string.terminal_settings_font_store_open)) }
+                }
             }
 
             MCard(title = stringResource(R.string.terminal_settings_group_cursor)) {
-                FieldHead(stringResource(R.string.terminal_settings_cursor_style))
-                ChipFlow(cursorOptions, cursorStyle) { v ->
+                // 光标样式由模拟器在 reset 时重新取（TerminalEmulator.setCursorStyle），
+                // 不像字号那样 onResume 就套上去
+                ChoiceRow(stringResource(R.string.terminal_settings_cursor_style), cursorStyle, cursorOptions) { v ->
                     prefs.cursorStyle = v
                     cursorStyle = v
                 }
-                // 光标样式由模拟器在 reset 时重新取（TerminalEmulator.setCursorStyle），
-                // 不像字号那样 onResume 就套上去，所以单独提示
-                Hint(stringResource(R.string.terminal_settings_cursor_style_hint))
 
                 SwitchRow(
                     stringResource(R.string.terminal_settings_cursor_blink),
-                    stringResource(R.string.terminal_settings_cursor_blink_sub),
                     cursorBlink,
                 ) { v ->
                     prefs.cursorBlink = v
@@ -189,12 +326,11 @@ fun TerminalSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             }
 
             MCard(title = stringResource(R.string.terminal_settings_group_feedback)) {
-                FieldHead(stringResource(R.string.terminal_settings_bell))
-                ChipFlow(bellOptions, bell) { v ->
+                // 响铃在 onBell 里现读现用，改完下一次响铃就是新行为
+                ChoiceRow(stringResource(R.string.terminal_settings_bell), bell, bellOptions) { v ->
                     prefs.bell = v
                     bell = v
                 }
-                // 响铃在 onBell 里现读现用，改完下一次响铃就是新行为，无需提示
 
                 FieldHead(
                     stringResource(R.string.terminal_settings_scrollback),
@@ -212,27 +348,81 @@ fun TerminalSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                     valueRange = SCROLLBACK_MIN.toFloat()..SCROLLBACK_MAX.toFloat(),
                     steps = (SCROLLBACK_MAX - SCROLLBACK_MIN) / SCROLLBACK_STEP - 1,
                 )
-                Hint(stringResource(R.string.terminal_settings_scrollback_sub))
-                Hint(stringResource(R.string.terminal_settings_scrollback_hint))
             }
 
             MCard(title = stringResource(R.string.terminal_settings_group_behavior)) {
                 SwitchRow(
                     stringResource(R.string.terminal_settings_stty),
-                    stringResource(R.string.terminal_settings_stty_sub),
                     sttyOnResize,
                 ) { v ->
                     prefs.sttyOnResize = v
                     sttyOnResize = v
                 }
                 // 响铃和 stty 开关都是用的时候现读，落盘即生效
-                Hint(stringResource(R.string.terminal_settings_applies_hint))
+
+                // 特殊按键表就在同一层 TermPrefs 里，但增删排序加三输入框的弹窗塞不进这张卡片，
+                // 所以是独立一页。右侧摘要只在这页 resume 时重读（见上面那个观察器）。
+                Row(
+                    Modifier.fillMaxWidth().clickable { openSpecialKeys(context) }.padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(R.string.special_keys_title),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    // 状态短值进气泡，动作交给按钮：一行全是文字就没人看出它点得动
+                    StatusChip(
+                        text = specialKeysSummary(specialKeys.size, specialKeys == SpecialKeys.DEFAULT),
+                        tone = Tone.NEUTRAL,
+                    )
+                    TextButton(
+                        onClick = { openSpecialKeys(context) },
+                        modifier = Modifier.padding(start = 6.dp),
+                        contentPadding = PaddingValues(start = 10.dp, end = 4.dp),
+                    ) { Text(stringResource(R.string.special_keys_edit)) }
+                }
             }
         }
     }
 }
 
+private fun openSpecialKeys(context: Context) =
+    context.startActivity(SpecialKeysActivity.intent(context))
+
+private fun openFontStore(context: Context) =
+    context.startActivity(FontStoreActivity.intent(context))
+
+/** 终端底色：与 `:terminal` 那条 `@color/term_bg` 同一个值，预览才不像是在骗人。 */
+private val TermPreviewBack = Color(0xFF0C0E12)
+
+/**
+ * 一小块终端外观预览：图片按当前透明度压在深色底上，再叠两行等宽文字。
+ *
+ * 只画底色和文字是为了回答真正要判断的问题——图压到这个透明度以后，正文还读不读得清。
+ */
+@Composable
+private fun BackgroundPreview(path: String, transparency: Int) {
+    val bmp = remember(path) { UserImages.bitmap(path) }
+    if (bmp == null) return
+    Box(Modifier.fillMaxWidth().height(120.dp).padding(top = 8.dp).background(TermPreviewBack)) {
+        Image(
+            bitmap = bmp.asImageBitmap(),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.matchParentSize().alpha(1f - transparency.coerceIn(0, 100) / 100f),
+        )
+        val style = TextStyle(fontFamily = FontFamily.Monospace, color = Color.White, fontSize = 14.sp)
+        Column(Modifier.padding(10.dp)) {
+            Text("abox -n alpine enter", style = style)
+            Text("\$ ls -al · 中文对齐 0123456789", style = style)
+        }
+    }
+}
+
 /** 项标题行：右侧带当前值（字号、回滚行数这类数字项用）。 */
+
 @Composable
 private fun FieldHead(title: String, value: String? = null) {
     Row(
@@ -251,47 +441,80 @@ private fun FieldHead(title: String, value: String? = null) {
     }
 }
 
+/**
+ * 一行「标题 + 当前值」，点开是单选弹窗。
+ *
+ * 之前四组选项都是胶囊 chips：字体五个 chip 换四排、每组的行数还不一样高，
+ * 整页节奏乱了。改成和独立终端 App 一样的「行 + 单选」形状——多一次点击，
+ * 但每行都是同一个样子，眼睛扫一遍就知道哪里能改。
+ */
 @Composable
-private fun Hint(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 2.dp),
-    )
-}
-
-/** 单选项做成胶囊而不是再套一层系统单选弹窗：少一次跳转，候选也看得见。 */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun <T> ChipFlow(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
-    FlowRow(
-        Modifier.fillMaxWidth().padding(top = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+private fun <T> ChoiceRow(title: String, current: T, options: List<Pair<T, String>>, onSelect: (T) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().clickable { open = true }.padding(vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        options.forEach { (value, label) ->
-            // 与 SettingsScreen 的主题切换同款：选中实心、未选中描边
-            if (value == selected) {
-                Button(onClick = { onSelect(value) }) { Text(label) }
-            } else {
-                OutlinedButton(onClick = { onSelect(value) }) { Text(label) }
-            }
-        }
+        Text(title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+        Text(
+            options.firstOrNull { it.first == current }?.second ?: "—",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
+    if (open) {
+        AlertDialog(
+            onDismissRequest = { open = false },
+            title = { Text(title) },
+            text = {
+                Column {
+                    options.forEach { (value, label) ->
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .clickable {
+                                    onSelect(value)
+                                    open = false
+                                }
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = value == current, onClick = {
+                                onSelect(value)
+                                open = false
+                            })
+                            Text(
+                                label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(start = 10.dp),
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            // 点外面不关：这是从列表里挑一项，误触关掉等于白点一次
+            properties = dialogStayOpen(),
+        )
     }
 }
 
+/** 「特殊按键」那行右侧的摘要：出厂表说「默认」，改过就说自定义了几颗。 */
 @Composable
-private fun SwitchRow(title: String, sub: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun specialKeysSummary(count: Int, isDefault: Boolean): String = stringResource(
+    if (isDefault) R.string.special_keys_summary_default else R.string.special_keys_summary_custom,
+    count,
+)
+
+@Composable
+private fun SwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Text(title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
         Switch(checked = checked, onCheckedChange = onChange)
-        Column(Modifier.padding(start = 10.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium)
-            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
     }
 }
 
@@ -302,7 +525,9 @@ private fun snapToStep(v: Int, step: Int, min: Int, max: Int): Int =
 private fun Int.snapped(): Int = snapToStep(this, SCROLLBACK_STEP, SCROLLBACK_MIN, SCROLLBACK_MAX)
 
 // 未知值按各自 getter/标签的 else 分支显示，别在 UI 里造第三套语义
-private fun String.normalizedFont(): String = if (this in FONT_KEYS) this else "monospace"
+// 用户字体键（file: 前缀）原样留着：回落成 monospace 会让刚选的字体下次进页面就凭空变掉
+private fun String.normalizedFont(): String =
+    if (this in FONT_KEYS || UserFonts.isUserKey(this)) this else "monospace"
 
 private fun String.normalizedBell(): String = if (this in BELL_KEYS) this else "vibrate"
 

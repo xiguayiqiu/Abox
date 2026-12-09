@@ -8,6 +8,113 @@
 
 ---
 
+## [Unreleased]
+
+> **本版概要：删除旧版 Wails App 及其构建目标。**
+> 只影响构建与仓库结构，`abox` 本体的命令行行为没有变化，v0.2.2 的实例与配置照旧可用。
+
+### 移除
+
+- **旧版 Abox App（`Abox-app/`）整体下线**：目录删除，`make app-old` / `app-old-install` /
+  `app-old-dev` / `app-old-clean` 四个目标与 `dist/aboxapp-wails-<版本>.apk` 产物一起去掉，
+  README 的「旧版框架」徽章同步删除。原生版（`Abox-app-android/`，`make app`）已功能对齐，
+  保留两套只会让 UI 漂移。旧版依赖的 wails3 / go-task CLI 从此不再是本项目的构建前提。
+
+### 变更
+
+- **发行版品牌表搬进原生工程**：`distroLogos.ts` 与 `distroBrand.ts` 从 `Abox-app/frontend/src/`
+  移到 `Abox-app-android/scripts/`，`gen-distro-icons.sh` 改读新路径，生成物逐字节不变。
+  此前删目录会让 `make app` 在重新生成图标那一步报「缺少 …/distroLogos.ts」而整个构建失败，
+  现在链路恢复：品牌数据跟着唯一在维护的那份 UI 走。
+- **logo 资产提到仓库根**：`logo.svg` / `logo-flat.svg` / `logo.png`，README 头图与
+  docs/DEVELOP.md 的「图标规范」随之改路径；`.gitignore` 的预览目录从 `Abox-app/preview/`
+  改成 `/preview/`。
+
+---
+
+## [0.2.2] - 2026-12-08
+
+> **本版概要：终端会话管理与特殊按键自定义；`abox start -u` 指定实例的默认用户。**
+> 三条版本线继续同号：abox 本体 `v0.2.2`、Abox App 随本体版本号出包、Abox-Terminal `0.2.2`
+> （`versionCode` 202，大于 0.2.1 的 201）。
+> 本版没有破坏性变更：不带 `-u` 仍是 root，`-s`/`--net`/`--dns` 与 0.2.1 的写法完全一致。
+> 伴侣应用的变更见 [Abox-app-android/README.md](Abox-app-android/README.md) 与
+> [Abox-terminal/README.md](Abox-terminal/README.md) 的「更新记录」。
+
+### 新增
+
+- **`abox sessions -n <别名> [-j] [--kill <会话号>] [--force]`**：列出实例里活着的 shell 会话
+  （会话号、pid、终端/管道、客户端数、缓冲、命令），并按会话号结束它们；`-j` 给 App 和脚本当接口。
+  老写法 `abox -n <别名> sessions` 等价。此前 holder 里已经有 `opKill`，但没有任何命令能打进去，
+  想收掉一个卡住的会话只能 `abox stop` 把整个实例带走。
+- **两端终端顶部新增会话条**（Abox App 内置终端与 Abox-Terminal 同步），一行可横滑：
+  `[实例名 ▾] [0 ×] [1 ×] … [＋]`。点会话号＝切过去——只换本地这条管道，容器里的会话继续跑；
+  点号上的 ×＝**直接结束**那个会话（不弹窗，× 本身就是意图）；点实例名＝在**运行中的实例**之间切换，
+  已停止的不列（连不上占位置没用）；「＋」开下一个空闲号；当前会话高亮。
+  杀掉眼前这台会自动落到还活着的会话上，一个不剩就开新号，不停在已消失的号上。
+  每个实例记住上次用的会话号：从实例列表点进终端回到那一台，桌面快捷方式与 `abox://` 深链仍按给定的号进。
+- **终端底部那排特殊按键可以自定义了**：终端设置里新增「特殊按键」编辑页（主 App 与 Abox-Terminal
+  各一份实现），可添加、删除、上下移，每 7 颗自动换一行，顺序就是屏上的顺序；每颗键＝标签 + 发送内容
+  +（可选）长按内容，改一次落盘一次，切回终端立即生效（终端页在 `onResume` 重跑按键行，两边只共用
+  SharedPreferences、没有回调通道）。发送内容三种形态：`@ctrl`/`@alt`/`@shift` 是粘键开关，
+  `@esc`/`@up`/`@ins`… 走终端自己的功能键派发，其余按文本处理、转义写 `\e` `\n` `\r` `\t` `\\` 与
+  `\NNN` 八进制（`\003` 就是 Ctrl-C）。**方向键请用 `@up` 而不是写死 `\e[A`**：终端在 cursor-app 模式
+  （vim、less）里要的是 `\eOA`，写死转义在那类程序里是坏的——这条写在编辑弹窗的说明里。
+  表存坏了或偏好里没有这一项（老版本升上来）一律回落出厂 14 颗，不会把按键行清空；
+  「—」长按发「|」这个老行为变成「长按内容」字段，没丢。
+- **特殊按键编辑页加了「键盘映射」帮助页**（两端 toolbar 右上角的问号）：标准 108 键在 Linux 终端里
+  到底发什么的对照表——粘键 `@ctrl/@alt/@shift`、14 个有 @ 名的键、Ctrl+A…Ctrl+Z 的八进制、
+  Ctrl + 符号与其他控制字符（`Ctrl-[` 就是 ESC）、Alt 组合、F1–F12、编辑区、方向键的两种模式、
+  小键盘 NumLock 两侧、哪些键根本不进容器、以及转义写法本身。
+  表放在两端共用的 `Keymap` 里：转义序列不是文案，不该各翻一遍，两端只翻标题与注释。
+  方向键那节写清为什么别写死 `\e[A`：普通模式发 `\e[*`，cursor-app 模式（vim、less）发 `\eO*`。
+- **`abox start -u <用户>`：实例的默认用户**。`enter` / `shell` / `exec` 起来的会话都以这个账号运行：
+  `setgroups → setgid → setuid` 在 chroot 之后、exec 之前完成（顺序反了就没权限改组了），
+  `HOME` / `USER` / `LOGNAME` 按容器里的 `/etc/passwd` 给，附加组从 `/etc/group` 补。
+  查的是 **容器** 的 passwd——静态二进制用不了容器的 NSS，所以自己解析那两个文件，数字 uid 也认。
+  容器里没这个人就在启动前直接拒绝并写清原因（`容器里没有用户 "x"`），不会留下登记，
+  也不会等会话报一句「执行 /bin/sh 失败」才发现。留空或不写就是 root（现有行为不变）。
+  `abox status` 多一行「用户」；App 侧新建/编辑方案都有「用户」输入框（占位 root（默认）），
+  只有改过才在方案卡片上显示这一行。
+
+### 变更
+
+- **设置页的说明文字全部删掉**（终端设置与主程序设置，两端两份）：主题、字号字体、光标样式、
+  回滚上限那几条「什么时候生效」的段落，以及开关下面的副标题，全清了——页面只剩标题、
+  候选项和当前值。主程序设置页同时把开关行统一成「标题靠左、开关靠右」（原来开关在文字左边，
+  和终端设置页反着）；「测试 su」只剩一个按钮就不再包一层 Row；更新卡片在没点过「检查更新」之前
+  不再放一段占位说明。字段标签里的括号说明也收成纯字段名——「abox 路径（留空 = 自动探测）」「su 路径
+  （留空 = 自动探测 su、/system/bin/su、/data/adb/ap/bin/su 等）」「ABOX_HOME（状态目录，留空用默认）」
+  「默认 DNS（可选）」，「留空自动探测」只留在输入框的占位符里。随之失效的字符串与样式一并删掉
+  （`SettingSub`、`SettingRowText`、`SettingTitleV`、Compose 侧的 `Hint`，以及 `settings_use_su_sub`、
+  `settings_default_net_sub`、`terminal_entry_section_desc`、`update_check_exception`、
+  `settings_default_dns_help`），不留没人引用的定义。
+- **新建/编辑按键的弹窗里不再有描述**：三种写法的说明表、字段下面的提示文字全删了，只剩三个输入框
+  和一行校验错误——写法参考挪到 toolbar 的帮助页（四十多行映射表塞对话框里既滚不动也读不完）。
+  校验报错的措辞跟着改成指向帮助页；随之失效的字符串与样式（`key_help_*`、`key_label_hint`、
+  `key_long_payload_hint`、`special_keys_help_*`、`KeyFieldNote`、`KeyHelp*`）一并删掉。
+- **终端设置页重排成「标题 + 当前值」行**：主题、字体、光标样式、响铃四组原来是胶囊 chips，
+  字体五个换四排、每组行数还不一样，整页节奏乱。现在每行都是「标题靠左、当前值靠右」，点开是单选弹窗
+  （点外面不关，选中即落盘并关闭）；开关行统一成标题左、开关右，与主程序设置页同款；
+  字号与回滚上限保持「标题 + 值 + 滑杆」。形状对齐独立终端 App 的 `pickTheme/pickFont/pickCursor/pickBell`，
+  两端从此是同一个交互。代价是改选项多一次点击，换来的是每行形状一致、页面矮了一截。
+- **「特殊按键」入口做成看得懂能点的行**：以前是一行标题加一行灰字，看着像说明文字；
+  现在状态短值进胶囊气泡（默认（14 颗）/ 已自定义（N 颗）），动作交给右侧「编辑」按钮，整行照旧可点。
+
+### 修复
+
+- **结束会话的 SIGTERM 根本叫不动 shell**：交互式 shell 按惯例忽略 SIGTERM（防误杀），
+  实测手工 `kill -TERM` 也一样，会话原样留在列表里。现在按「把那台终端关掉」的语义走：
+  先 SIGHUP，1.5 秒内没走再 SIGKILL，`--force` 直接跳到 SIGKILL；
+  客户端在连接里发的 kill 请求也从 SIGTERM 改成 SIGHUP。
+- **会话的子进程逃过结束**：开了作业控制的 shell 会把前台命令放进**另一个进程组**，
+  `kill(-pid)` 只打到 shell 自己，`sleep`、`top` 变成孤儿继续跑。现在按 session id 扫 `/proc`
+  把整棵会话树一起收（`__entry` 里 `setsid` 过，会话进程就是组长），扫不到才退回按进程组打。
+- **`abox sessions` 会报已经死掉的会话**：holder 只在 attach 前巡检死会话，列表读到的还是没更新的表，
+  界面就留着一个再也接不回去的号。现在 `opList` 先巡检再列。
+
+---
+
 ## [0.2.1] - 2026-12-08
 
 > **本版概要：新增 Android APP 使用 Abox；删除 img 与 umount 模块。**
@@ -15,7 +122,7 @@
 > 模块目录换到 `/data/local/abox/bin/abox`。装过旧模块的设备由 App 或 `make push` 自动迁移。
 > 三条版本线并到一个号：abox 本体 `v0.2.1`、Abox App 随本体版本号出包、Abox-Terminal 从自走的
 > `0.1.x` 对齐到 `0.2.1`（`versionCode` 201，大于 `v0.2-beta` 的 200）。
-> 伴侣应用的变更见 [Abox-app/README.md](Abox-app/README.md) 与
+> 伴侣应用的变更见 [Abox-app-android/README.md](Abox-app-android/README.md) 与
 > [Abox-terminal/README.md](Abox-terminal/README.md) 的「更新记录」。
 
 ## [0.1.0] - 2026-12-05

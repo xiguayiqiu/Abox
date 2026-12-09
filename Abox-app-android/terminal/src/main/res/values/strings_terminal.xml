@@ -16,4 +16,13 @@
     <string name="confirm_exit">Disconnect and leave this session?</string>
     <string name="exit">Leave</string>
     <string name="cancel">Cancel</string>
+    <!-- 会话管理：会话条与「结束会话」 -->
+    <string name="session_chip">Session %1$d</string>
+    <string name="sessions_new">New session</string>
+    <string name="kill_done">Session %1$d ended</string>
+    <string name="kill_failed">Could not end the session</string>
+    <string name="pick_instance">Connect to container</string>
+    <string name="session_kill_desc">End session %1$d</string>
+    <string name="sessions_unavailable">Cannot read the instance list (no root, or no abox yet)</string>
+    <string name="sessions_only_one">Only this container is running</string>
 </resources>

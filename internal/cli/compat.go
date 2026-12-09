@@ -10,6 +10,7 @@ import (
 //
 //	abox -n 别名 exec=命令 [参数...]   ->  exec -n 别名 [abox开关] -- 命令 参数...
 //	abox -n 别名 enter|shell [会话号]  ->  enter|shell [会话号] -n 别名
+//	abox -n 别名 sessions [开关]       ->  sessions -n 别名 [开关]
 //	abox start a.ext4 -n 别名 -net        -> ... --net        （裸写=共享 Android 网络）
 //
 // pflag 不支持单横线的长开关名（`-net` 会被当成 -n -e -t 组合），
@@ -39,6 +40,7 @@ func compat(args []string) []string {
 var subcommands = map[string]bool{
 	"start": true, "stop": true,
 	"ps": true, "status": true, "exec": true, "enter": true, "shell": true,
+	"sessions": true, "sess": true,
 	"help": true, "version": true, "completion": true, "doctor": true,
 	"check": true,
 }
@@ -49,18 +51,23 @@ func isSubcommand(s string) bool {
 
 // legacyInstanceOp 重组 `abox -n 别名 <操作>` 形式的参数。
 func legacyInstanceOp(args []string) ([]string, bool) {
-	// 先找出操作 token（exec=... / exec / enter / shell）。
+	// 先找出操作 token（exec=... / exec / enter / shell / sessions）。
 	opIdx, op := -1, ""
 	for i, a := range args {
 		if a == "--" {
 			break
+		}
+		// 紧跟在 -n/--name 后面的那个 token 是别名值：别名叫 sessions 时
+		// 不能把它当成操作名抢走。
+		if i > 0 && isNameFlag(args[i-1]) {
+			continue
 		}
 		if strings.HasPrefix(a, "exec=") {
 			opIdx, op = i, "exec"
 			break
 		}
 		switch a {
-		case "exec", "enter", "shell":
+		case "exec", "enter", "shell", "sessions", "sess":
 			opIdx, op = i, a
 		}
 		if op != "" {
@@ -78,10 +85,10 @@ func legacyInstanceOp(args []string) ([]string, bool) {
 	var cmdArgs []string
 
 	switch op {
-	case "enter":
-		// enter 后面的开关仍属于 abox
+	case "enter", "sessions", "sess":
+		// 这几个操作后面的开关仍属于 abox
 		flags = append(flags, normalizeFlags(tail)...)
-		return append([]string{"enter"}, flags...), true
+		return append([]string{op}, flags...), true
 	case "shell":
 		// shell 的会话号是位置参数，其余开关照抄
 		for _, t := range tail {
@@ -210,6 +217,12 @@ func nameOf(token string) string {
 		return n
 	}
 	return t
+}
+
+// isNameFlag 判断这个 token 是不是「后面要吃掉一个 token 当别名值」的写法。
+// 写成 -n=x / --name=x 时值在同一个 token 里，不算。
+func isNameFlag(token string) bool {
+	return (token == "-n" || token == "--name")
 }
 
 // isABOXFlag 判断一个 token 是不是 abox 自己的开关。

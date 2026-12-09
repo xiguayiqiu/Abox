@@ -210,7 +210,7 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                                 // 进容器敲命令：终端已经内置在同一个 APK 里，不再跳外部应用
                                 TextButton(
                                     onClick = {
-                                        vm.openTerminal(row.name, 0)
+                                        vm.openTerminal(row.name, -1)
                                     },
                                     enabled = busy.isEmpty(),
                                 ) { Text(stringResource(R.string.containers_open_terminal)) }
@@ -236,6 +236,14 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                                     if (st.isNotEmpty()) StatusChip(stateLabel(st), toneFor(st))
                                 }
                                 Mono(pr.source)
+                                // 只有改过默认用户才占一行：root 是常态，写出来只是噪音
+                                if (pr.user.isNotBlank()) {
+                                    Text(
+                                        stringResource(R.string.containers_profile_user, pr.user),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                                 Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(
                                         onClick = {

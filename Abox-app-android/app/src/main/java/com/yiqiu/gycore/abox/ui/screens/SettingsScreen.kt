@@ -101,15 +101,8 @@ fun SettingsScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
         }
 
         MCard(title = stringResource(R.string.settings_group_env)) {
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Switch(
-                    checked = settings.useSu,
-                    onCheckedChange = { v -> vm.updateSettings { it.copy(useSu = v) } },
-                )
-                Column(Modifier.padding(start = 8.dp)) {
-                    Text(stringResource(R.string.settings_use_su_title))
-                    Text(stringResource(R.string.settings_use_su_sub), style = MaterialTheme.typography.bodySmall)
-                }
+            SwitchRow(stringResource(R.string.settings_use_su_title), settings.useSu) { v ->
+                vm.updateSettings { it.copy(useSu = v) }
             }
 
             OutlinedTextField(
@@ -136,16 +129,17 @@ fun SettingsScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                OutlinedButton(onClick = {
+            OutlinedButton(
+                onClick = {
                     scope.launch {
                         val st = vm.container.settings.load()
                         val (su, log) = vm.container.shell.su(st)
                         suResult = if (su.isNotEmpty()) context.getString(R.string.settings_su_ok, su)
                         else context.getString(R.string.settings_su_all_unavailable, log)
                     }
-                }) { Text(stringResource(R.string.settings_test_su)) }
-            }
+                },
+                modifier = Modifier.padding(top = 8.dp),
+            ) { Text(stringResource(R.string.settings_test_su)) }
             if (suResult.isNotEmpty()) {
                 Mono(suResult, Modifier.padding(top = 8.dp))
             }
@@ -154,17 +148,11 @@ fun SettingsScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
         UpdateCard(vm)
 
         MCard(title = stringResource(R.string.terminal_entry_section_title)) {
-            Text(
-                stringResource(R.string.terminal_entry_section_desc),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
             // 三个按钮放不进窄屏的一行：Row 会把每个压到最小宽度，
             // 中文标签就变成一字一行的竖排。FlowRow 让它换行而不是挤压。
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(top = 10.dp),
             ) {
                 Button(onClick = { vm.openTerminal("") }) { Text(stringResource(R.string.terminal_entry_open)) }
                 OutlinedButton(onClick = {
@@ -183,15 +171,8 @@ fun SettingsScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
         }
 
         MCard(title = stringResource(R.string.settings_group_container)) {
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Switch(
-                    checked = settings.defaultNet,
-                    onCheckedChange = { v -> vm.updateSettings { it.copy(defaultNet = v) } },
-                )
-                Column(Modifier.padding(start = 8.dp)) {
-                    Text(stringResource(R.string.settings_default_net_title))
-                    Text(stringResource(R.string.settings_default_net_sub), style = MaterialTheme.typography.bodySmall)
-                }
+            SwitchRow(stringResource(R.string.settings_default_net_title), settings.defaultNet) { v ->
+                vm.updateSettings { it.copy(defaultNet = v) }
             }
             OutlinedTextField(
                 value = settings.defaultDns,
@@ -201,6 +182,19 @@ fun SettingsScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             )
         }
+    }
+}
+
+/** 标题靠左、开关靠右：设置页里的开关都长这样，别一处左一处右。 */
+@Composable
+private fun SwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onChange)
     }
 }
 
@@ -240,13 +234,7 @@ private fun UpdateCard(vm: AboxViewModel) {
         ) { Text(if (checking) stringResource(R.string.update_entry_checking) else stringResource(R.string.update_check_btn)) }
     }) {
         val i = info
-        if (i == null) {
-            Text(
-                stringResource(R.string.update_check_exception),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else {
+        if (i != null) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.update_current_version), style = MaterialTheme.typography.bodyMedium)
                 Mono(i.current.ifEmpty { "—" })

@@ -11,15 +11,15 @@ android {
         applicationId "com.yiqiu.gycore.abox.terminal"
         minSdk 24
         targetSdk 35
-        versionCode 201
-        versionName "0.2.1"
+        versionCode 202
+        versionName "0.2.2"
     }
 
     def keystoreFile = System.getenv("ANDROID_KEYSTORE_FILE")
     def hasKeystore = keystoreFile != null && !keystoreFile.trim().isEmpty()
 
     signingConfigs {
-        // 与 Abox-app 一致：没有 keystore 环境变量时用 debug 签名，方便测试安装。
+        // 与 Abox 主程序（Abox-app-android）一致：没有 keystore 环境变量时用 debug 签名，方便测试安装。
         release {
             if (hasKeystore) {
                 storeFile file(keystoreFile)

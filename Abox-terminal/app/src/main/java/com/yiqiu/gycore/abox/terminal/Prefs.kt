@@ -17,7 +17,7 @@ class Prefs(context: Context) {
         get() = sp.getString("theme", "dark") ?: "dark"
         set(v) = sp.edit().putString("theme", v).apply()
 
-    /** 字体族：monospace / sans / serif / 0xproto / jetbrains（后两个为内置 Nerd Font） */
+    /** 字体族：monospace / sans / serif / 0xproto / jetbrains（内置 Nerd Font）或 `file:` 用户字体 */
     var fontFamily: String
         get() = sp.getString("font_family", "monospace") ?: "monospace"
         set(v) = sp.edit().putString("font_family", v).apply()
@@ -28,8 +28,16 @@ class Prefs(context: Context) {
             "serif" -> Typeface.SERIF
             "0xproto" -> assetTypeface("fonts/0xProtoNerdFont-Regular.ttf")
             "jetbrains" -> assetTypeface("fonts/JetBrainsMonoNerdFont-Regular.ttf")
-            else -> Typeface.MONOSPACE
+            else -> userTypefaceOrMono()
         }
+
+    /**
+     * 用户自放字体（`file:` 前缀）读不到就回落等宽：文件被删、存储权限被收回、
+     * 字体本身损坏，都不该让终端渲染起不来。
+     */
+    private fun userTypefaceOrMono(): Typeface =
+        if (UserFonts.isUserKey(fontFamily)) UserFonts.typeface(fontFamily) ?: Typeface.MONOSPACE
+        else Typeface.MONOSPACE
 
     /** createFromAsset 每次都要解析整个 TTF，按路径缓存。 */
     private fun assetTypeface(path: String): Typeface = typefaceCache.getOrPut(path) {
@@ -39,6 +47,14 @@ class Prefs(context: Context) {
             Typeface.MONOSPACE
         }
     }
+
+    /**
+     * 首次启动有没有问过存储权限。只问一次：「所有文件访问」要跳系统设置页，
+     * 每次冷启动都拦一道会被当成 bug；没给的人之后从「下载字体」页里自己进去。
+     */
+    var storageAsked: Boolean
+        get() = sp.getBoolean("storage_asked", false)
+        set(v) = sp.edit().putBoolean("storage_asked", v).apply()
 
     /** 默认字号（sp）。 */
     var fontSizeSp: Int
@@ -69,6 +85,17 @@ class Prefs(context: Context) {
     var sttyOnResize: Boolean
         get() = sp.getBoolean("stty_on_resize", true)
         set(v) = sp.edit().putBoolean("stty_on_resize", v).apply()
+
+    /** 底部特殊按键表（JSON 字符串）；没配过或配坏了都用 SpecialKeys.DEFAULT。 */
+    var specialKeys: String
+        get() = sp.getString("special_keys", "") ?: ""
+        set(v) = sp.edit().putString("special_keys", v).apply()
+
+    /** 每个实例上次用的会话号：下次打开终端回到同一台会话前，而不是从头再来。 */
+    fun lastSession(instance: String): Int = sp.getInt("last_session_$instance", 0)
+
+    fun setLastSession(instance: String, session: Int) =
+        sp.edit().putInt("last_session_$instance", session).apply()
 
     companion object {
         const val MIN_FONT = 10

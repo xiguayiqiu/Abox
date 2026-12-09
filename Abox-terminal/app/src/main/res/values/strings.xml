@@ -42,11 +42,49 @@
     <string name="theme_auto">System default</string>
     <string name="theme_restart_hint">The theme applies to the next terminal screen</string>
     <string name="setting_stty">Re-run stty after rotation</string>
-    <string name="setting_stty_sub">When the column count changes, write stty into the session and redraw (same as the old app\'s Fit button)</string>
 
     <string name="font_mono">Monospace</string>
     <string name="font_sans">Sans serif</string>
     <string name="font_serif">Serif</string>
+
+    <!-- 用户字体：扫目录识别 + 下载字体页 -->
+    <string name="font_missing">%1$s (file missing)</string>
+    <string name="font_store">Download fonts</string>
+    <string name="font_store_title">Download fonts</string>
+    <string name="font_store_footer">Fonts placed in %1$s show up in the Font picker above. Downloads land in the same folder, so a file you copy in yourself counts exactly the same.</string>
+    <string name="font_store_dir_state">%1$s · %2$d recognised</string>
+    <string name="font_store_perm_hint">Without storage access Android 11+ reports this folder as empty, even when the files are there — and it fails silently.</string>
+    <string name="font_store_no_perm">Grant storage access first</string>
+    <string name="font_store_empty">No fonts yet</string>
+    <string name="font_perm_grant">Grant storage access</string>
+    <string name="font_download">Download</string>
+    <string name="font_redownload">Download again</string>
+    <string name="font_preview">Preview</string>
+    <string name="font_use">Use this font</string>
+    <string name="font_download_and_use">Download and use</string>
+    <string name="font_download_done">%1$s is now in the font folder</string>
+    <string name="font_download_fail">Download failed: %1$s</string>
+    <string name="font_mkdir_fail">Cannot create %1$s</string>
+    <string name="font_applied">Terminal font set to %1$s</string>
+    <string name="font_preview_fetching">Fetching the font for a preview…</string>
+    <string name="font_preview_fetching_pct">Fetching the font for a preview… %1$d%%</string>
+    <string name="font_preview_fail">Could not fetch it: %1$s</string>
+    <string name="font_preview_broken">This file cannot be used as a font</string>
+    <string name="font_preview_note">%1$s · %2$s · %3$s</string>
+    <string name="font_preview_local">in the font folder</string>
+    <string name="font_preview_cached">cache only</string>
+    <string name="font_preview_letters">Letters</string>
+    <string name="font_preview_symbols">Digits and symbols</string>
+    <string name="font_preview_code">Code</string>
+    <string name="font_preview_ambiguous">Easily confused</string>
+    <string name="font_preview_cjk">Chinese</string>
+
+    <!-- 首次启动要存储权限：Android 11+ 只能跳系统设置页 -->
+    <string name="not_now">Later</string>
+    <string name="storage_perm_title">Storage access needed</string>
+    <string name="storage_perm_msg">The terminal reads its fonts from %1$s. On Android 11 and later a custom folder can only be listed once “All files access” is on; without it the font picker stays empty.</string>
+    <string name="storage_perm_go">Open settings</string>
+    <string name="storage_perm_fail">Could not open the system page. Enable “All files access” under App info → Permissions.</string>
 
     <string name="settings_cursor">Cursor</string>
     <string name="cursor_style">Cursor style</string>
@@ -54,7 +92,6 @@
     <string name="cursor_underline">Underline</string>
     <string name="cursor_bar">Bar</string>
     <string name="cursor_blink">Cursor blink</string>
-    <string name="cursor_blink_sub">Toggle the cursor on a fixed cadence</string>
 
     <string name="settings_bell">Bell</string>
     <string name="bell_silent">Silent</string>
@@ -96,4 +133,62 @@
     <!-- 语言名用自称，不随界面语言变化，所以只在这里定义一次 -->
     <string name="lang_zh" translatable="false">简体中文</string>
     <string name="lang_en" translatable="false">English</string>
+    <!-- 会话管理：会话条与「结束会话」 -->
+    <string name="session_chip">Session %1$d</string>
+    <string name="sessions_new">New session</string>
+    <string name="kill_done">Session %1$d ended</string>
+    <string name="kill_failed">Could not end the session</string>
+    <string name="pick_instance">Connect to container</string>
+    <string name="session_kill_desc">End session %1$d</string>
+    <string name="sessions_unavailable">Cannot read the instance list (no root, or no abox yet)</string>
+    <string name="sessions_only_one">Only this container is running</string>
+
+    <!-- 特殊按键：设置页入口、编辑页与添加/编辑弹窗 -->
+    <string name="special_keys">Special keys</string>
+    <string name="special_keys_default">Default (%1$d keys)</string>
+    <string name="special_keys_custom">Custom (%1$d keys)</string>
+    <string name="special_keys_hint">The keys under the terminal, seven per row, sent in this order.</string>
+    <string name="special_keys_add">Add key</string>
+    <string name="special_keys_reset">Restore defaults</string>
+    <string name="special_keys_reset_confirm">Replace the whole table with the %1$d factory keys? Your custom keys are discarded.</string>
+    <string name="special_keys_edit">Edit</string>
+    <string name="key_save">Save</string>
+    <string name="keymap_title">Keyboard map</string>
+    <string name="keymap_intro">What a full-size keyboard actually sends into a Linux terminal. Sequences follow the xterm family, because the container runs with TERM=xterm-256color. Any line here can go straight into a key\'s payload field.</string>
+    <string name="keymap_sec_sticky">Sticky modifiers</string>
+    <string name="keymap_sec_named">Keys with a name (use these)</string>
+    <string name="keymap_sec_ctrl_letters">Ctrl + letter</string>
+    <string name="keymap_sec_ctrl_symbols">Ctrl + symbol and other control characters</string>
+    <string name="keymap_sec_alt">Alt (Meta) combinations</string>
+    <string name="keymap_sec_function">Function keys F1–F12</string>
+    <string name="keymap_sec_editing">Editing cluster</string>
+    <string name="keymap_sec_arrows">Arrow keys</string>
+    <string name="keymap_sec_numpad">Numeric keypad</string>
+    <string name="keymap_sec_silent">Keys that send nothing</string>
+    <string name="keymap_sec_escape">Escape syntax</string>
+    <string name="keymap_note_sticky">Light one up and the next key you press carries that modifier, then it clears itself.</string>
+    <string name="keymap_note_named">Prefer the name: the terminal picks the right sequence for the current mode itself.</string>
+    <string name="keymap_note_ctrl_letters">Octal follows the alphabet: A is \\001, Z is \\032.</string>
+    <string name="keymap_note_ctrl_symbols">Several of these are the same character another key already sends.</string>
+    <string name="keymap_note_alt">Alt is one ESC in front of the key, so @alt plus a key does the same thing.</string>
+    <string name="keymap_note_function">On a real Linux console F1–F4 are \\e[[A through \\e[[D instead.</string>
+    <string name="keymap_note_editing">These keys have @ names — use them; the sequences are listed for reference.</string>
+    <string name="keymap_note_arrows">Normal mode sends \\e[*, cursor-app mode (vim, less) sends \\eO*. That is why a hardcoded \\e[A breaks inside those programs — use @up.</string>
+    <string name="keymap_note_numpad">Android keyboards have no keypad; this only matters with an external one.</string>
+    <string name="keymap_note_silent">Local state or system-held keys never reach the container.</string>
+    <string name="keymap_note_escape">What the payload field understands besides plain text.</string>
+    <string name="special_keys_reset_ok">Restore</string>
+    <string name="key_add_title">Add key</string>
+    <string name="key_edit_title">Edit key</string>
+    <string name="key_label">Label</string>
+    <string name="key_payload">Payload</string>
+    <string name="key_long_payload">Long press</string>
+    <string name="key_summary_with_long">%1$s · long press %2$s</string>
+    <string name="key_err_label">The label cannot be empty.</string>
+    <string name="key_err_payload">The payload cannot be empty.</string>
+    <string name="key_err_unknown_at">%1$s is neither a sticky modifier nor a known function key, so it would be sent as the literal text and the key would just look broken. Use one of the @names, or a real escape sequence — see the keyboard map behind the help button.</string>
+    <string name="move_up">Move up</string>
+    <string name="move_down">Move down</string>
+    <string name="edit_key">Edit</string>
+    <string name="delete_key">Delete</string>
 </resources>

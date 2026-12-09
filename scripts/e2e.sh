@@ -135,6 +135,20 @@ printf 'echo CHARLIE\nexit\n' | TMO=20 abox -n "$NAME" shell 2 >"$WORK/log-shell
 check "shell 2 是独立会话" "grep -q 'CHARLIE' '$WORK/log-shell2.txt'"
 check "status 列出会话" "abox status -n $NAME | grep -q '终端'"
 
+log "4b. sessions 命令：列出与结束会话"
+printf 'echo DELTA-SESSION\n' | TMO=20 abox -n "$NAME" shell 3 >/dev/null 2>&1
+check "sessions 列出会话号" "abox sessions -n $NAME | grep -qw 3"
+check "sessions -j 输出 JSON 数组" "abox sessions -n $NAME -j | head -1 | grep -q '\\['"
+check "sessions -j 带会话号字段" "abox sessions -n $NAME -j | grep -q '\"id\": \"3\"'"
+check "老写法 abox -n 别名 sessions" "abox -n $NAME sessions | grep -q 会话号"
+check "sessions --kill 结束会话" "abox sessions -n $NAME --kill 3 >/dev/null 2>&1 && ! abox sessions -n $NAME -j | grep -q '\"id\": \"3\"'"
+check "结束不存在的会话报错" "! abox sessions -n $NAME --kill 42 >/dev/null 2>&1"
+printf 'sleep 271\n' | TMO=20 abox -n "$NAME" shell 5 >/dev/null 2>&1
+check "结束会话连前台命令一起收" "abox sessions -n $NAME --kill 5 >/dev/null 2>&1 && ! for p in \$(pgrep -x sleep); do grep -q 'sleep 271' /proc/\$p/cmdline 2>/dev/null && exit 1; done; true"
+printf "trap '' HUP; sleep 272\n" | TMO=20 abox -n "$NAME" shell 6 >/dev/null 2>&1
+check "忽略 HUP 的会话升级到 SIGKILL" "abox sessions -n $NAME --kill 6 >/dev/null 2>&1 && ! abox sessions -n $NAME -j | grep -q '\"id\": \"6\"'"
+check "--force 直接 SIGKILL" "printf 'sleep 273\\n' | TMO=20 abox -n $NAME shell 7 >/dev/null 2>&1 && abox sessions -n $NAME --kill 7 --force >/dev/null 2>&1 && ! abox sessions -n $NAME -j | grep -q '\"id\": \"7\"'"
+
 log "5. 停止并回收（无网络）"
 abox stop -n "$NAME" >"$WORK/log-stop.txt" 2>&1
 check "stop 成功" "grep -q '已停止' '$WORK/log-stop.txt'"
@@ -299,6 +313,23 @@ check "空目录被拒绝" "{ abox start -r '$WORK/empty-dir' -n ${NAME}empty 2>
 check "不存在的目录报错清楚" "{ abox start -r '$WORK/nope-dir' -n ${NAME}miss 2>&1 || true; } | grep -q 'rootfs 目录不可用'"
 check "文件喂给 -r 会被拒" "{ abox start -r '$ROOTFS' -n ${NAME}wrong 2>&1 || true; } | grep -q '不是目录'"
 check "doctor 能自检 rootfs 目录" "abox doctor -r '$DIR' 2>&1 | grep -q 'rootfs 目录'"
+
+log "10b. -u 默认用户"
+check "-u 不存在的用户被拒" "{ abox start -r '$DIR' -n ${NAME}usr -u nosuchuser 2>&1 || true; } | grep -q '没有用户'"
+check "-u 被拒时不留登记" "absent '${NAME}usr'"
+# 别把 start 直接管进 grep -q：grep 找到就退出，写侧收到 SIGPIPE 会在
+# 「已就绪」之前被打断，实例只落了登记没起起来——先写文件再断言。
+abox start -r "$DIR" -n ${NAME}usr -u nobody >"$WORK/log-rusr.txt" 2>&1
+check "-u nobody 启动成功" "grep -q '默认用户' '$WORK/log-rusr.txt' && grep -q '已就绪' '$WORK/log-rusr.txt'"
+check "会话 uid 是 nobody" "abox -n ${NAME}usr exec='id -u' | grep -q '^65534$'"
+check "会话环境变量跟着账号走" "abox -n ${NAME}usr exec='echo \$USER' | grep -q nobody"
+check "status 显示默认用户" "abox status -n ${NAME}usr | grep -q '用户      nobody'"
+printf 'id -un\n' | TMO=20 abox -n "$NAME"usr shell 1 >"$WORK/log-russh.txt" 2>&1
+check "交互会话同样降权" "grep -q nobody '$WORK/log-russh.txt'"
+abox stop -n "${NAME}usr" >/dev/null 2>&1
+abox start -r "$DIR" -n ${NAME}usr >"$WORK/log-rusr0.txt" 2>&1
+check "不带 -u 就是 root" "grep -q '已就绪' '$WORK/log-rusr0.txt' && abox -n ${NAME}usr exec='id -u' | grep -q '^0$'"
+abox stop -n "${NAME}usr" >/dev/null 2>&1
 
 log "11. 目录模式正常启动（不再有 loop 预检）"
 check "位置参数给目录直接就绪" "abox start '$WORK/$NAME-built' -n ${NAME}pre 2>&1 | grep -q 已就绪"

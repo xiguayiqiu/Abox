@@ -70,6 +70,21 @@
             android:contentDescription="@string/close" />
     </LinearLayout>
 
+    <!-- 会话条：可横滑的会话号，点一下切会话，长按结束它；末尾固定一个「＋」新建。 -->
+    <HorizontalScrollView
+        android:id="@+id/session_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingHorizontal="8dp"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/session_strip"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal" />
+    </HorizontalScrollView>
+
     <com.termux.view.TerminalView
         android:id="@+id/terminal_view"
         android:layout_width="match_parent"
@@ -77,42 +92,13 @@
         android:layout_weight="1"
         android:focusableInTouchMode="true" />
 
-    <!-- 特殊按键：Termux 同款双行布局，每行 7 键等宽铺满；手势条高度由底部 inset 补进来 -->
+    <!-- 特殊按键：内容由终端设置里的「特殊按键」表决定，键位在这里按表生成 -->
     <LinearLayout
         android:id="@+id/key_rows"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:paddingHorizontal="4dp"
-        android:paddingBottom="4dp">
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <TextView android:id="@+id/key_esc" style="@style/ExtraKey" android:layout_width="0dp" android:layout_weight="1" android:text="ESC" />
-            <TextView android:id="@+id/key_tab" style="@style/ExtraKey" android:layout_width="0dp" android:layout_weight="1" android:text="↹" />
-            <TextView android:id="@+id/key_ctrl" style="@style/ExtraKey" android:layout_width="0dp" android:layout_weight="1" android:text="CTRL" />
-            <TextView android:id="@+id/key_alt" style="@style/ExtraKey" android:layout_width="0dp" android:layout_weight="1" android:text="ALT" />
-            <TextView android:id="@+id/key_dash" style="@style/ExtraKey" android:layout_width="0dp" android:layout_weight="1" android:text="—" />
-            <TextView android:id="@+id/key_up" style="@style/ExtraKey" android:layout_width="0dp" android:layout_weight="1" android:text="↑" />
-            <TextView android:id="@+id/key_down" style="@style/ExtraKey" android:layout_width="0dp" android:layout_weight="1" android:text="↓" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <TextView android:id="@+id/key_ins" style="@style/ExtraKey" android:layout_width="0dp" android:layout_weight="1" android:text="INS" />
-            <TextView android:id="@+id/key_end" style="@style/ExtraKey" android:layout_width="0dp" android:layout_weight="1" android:text="END" />
-            <TextView android:id="@+id/key_shift" style="@style/ExtraKey" android:layout_width="0dp" android:layout_weight="1" android:text="SHIFT" />
-            <TextView android:id="@+id/key_colon" style="@style/ExtraKey" android:layout_width="0dp" android:layout_weight="1" android:text=":" />
-            <TextView android:id="@+id/key_left" style="@style/ExtraKey" android:layout_width="0dp" android:layout_weight="1" android:text="←" />
-            <TextView android:id="@+id/key_down2" style="@style/ExtraKey" android:layout_width="0dp" android:layout_weight="1" android:text="↓" />
-            <TextView android:id="@+id/key_right" style="@style/ExtraKey" android:layout_width="0dp" android:layout_weight="1" android:text="→" />
-        </LinearLayout>
-    </LinearLayout>
+        android:paddingBottom="4dp" />
 
 </LinearLayout>

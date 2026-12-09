@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  「下载字体」页与存储权限的文案。键名统一带 font_ / storage_perm_ 前缀，
+  与独立终端 App 的同名资源互不影响（两个应用各自一份资源，不合并）。
+-->
+<resources>
+    <string name="font_store_title">Download fonts</string>
+    <string name="font_store_group_dir">Font folder</string>
+    <!-- 数量写在标题上：清单二十几项，不数一遍没人知道下面还能滚出多少 -->
+    <string name="font_store_group_catalog_count">Curated fonts · %1$d</string>
+    <string name="font_store_no_perm_short">No storage access</string>
+    <string name="font_store_empty">No fonts yet</string>
+    <string name="font_store_count">%1$d fonts</string>
+    <string name="font_perm_grant">Grant storage access</string>
+    <string name="font_store_no_perm">Grant storage access first — this folder reads as empty without it</string>
+    <string name="font_mkdir_fail">Cannot create %1$s</string>
+
+    <string name="font_download">Download</string>
+    <string name="font_downloaded">downloaded</string>
+    <string name="font_preview">Preview</string>
+    <string name="font_use">Use this font</string>
+    <string name="font_download_and_use">Download and use</string>
+
+    <string name="font_preview_fetching">Fetching a copy for preview…</string>
+    <string name="font_preview_fail">Could not fetch it: %1$s</string>
+    <string name="font_preview_broken">This file cannot be used as a font</string>
+    <string name="font_preview_from_dir">in the font folder</string>
+    <string name="font_preview_from_cache">preview copy only</string>
+    <string name="font_preview_letters">Letters</string>
+    <string name="font_preview_symbols">Digits and symbols</string>
+    <string name="font_preview_code">Code</string>
+    <string name="font_preview_ambiguous">Easily confused</string>
+    <string name="font_preview_cjk">Chinese</string>
+
+    <!-- 首次启动要存储权限：Android 11+ 只能跳系统设置页，没有应用内弹窗 -->
+    <string name="storage_perm_title">Storage access needed</string>
+    <string name="storage_perm_msg">The terminal reads its fonts from %1$s. On Android 11 and later a folder the app created itself can only be listed once “All files access” is on; without it the font picker stays empty and nothing reports an error.</string>
+    <string name="storage_perm_go">Open settings</string>
+    <string name="not_now">Later</string>
+</resources>

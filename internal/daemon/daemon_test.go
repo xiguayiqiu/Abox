@@ -11,31 +11,48 @@ import (
 )
 
 func TestParseEntryArgs(t *testing.T) {
-	rootfs, cwd, tty, argv, err := parseEntryArgs([]string{
+	o, err := parseEntryArgs([]string{
 		"--rootfs", "/data/abox/instances/u/rootfs", "--cwd", "/srv", "--tty", "--",
 		"/bin/sh", "-lc", "echo hi",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rootfs != "/data/abox/instances/u/rootfs" || cwd != "/srv" || !tty {
-		t.Fatalf("开关解析不对: %s %s %v", rootfs, cwd, tty)
+	if o.Rootfs != "/data/abox/instances/u/rootfs" || o.Cwd != "/srv" || !o.Tty {
+		t.Fatalf("开关解析不对: %s %s %v", o.Rootfs, o.Cwd, o.Tty)
 	}
-	if !reflect.DeepEqual(argv, []string{"/bin/sh", "-lc", "echo hi"}) {
-		t.Fatalf("命令没被完整保留: %v", argv)
+	if !reflect.DeepEqual(o.Argv, []string{"/bin/sh", "-lc", "echo hi"}) {
+		t.Fatalf("命令没被完整保留: %v", o.Argv)
 	}
-	// 没有 --cwd 时留空，由入口退回 /
-	_, cwd, tty, argv, err = parseEntryArgs([]string{"--rootfs", "/r", "--", "uname", "-a"})
-	if err != nil || cwd != "" || tty || len(argv) != 2 {
-		t.Fatalf("默认值不对: cwd=%q tty=%v argv=%v err=%v", cwd, tty, argv, err)
+	// 没给身份参数时必须是「不改」，而不是 0——0 会把每个会话都降成 root 以外的语义混乱
+	if o.UID != -1 || o.GID != -1 {
+		t.Fatalf("默认不该改身份: uid=%d gid=%d", o.UID, o.GID)
 	}
-	// = 形式
-	rootfs, _, _, _, err = parseEntryArgs([]string{"--rootfs=/x", "--", "true"})
-	if err != nil || rootfs != "/x" {
-		t.Fatalf("--rootfs= 形式没被接受: %q %v", rootfs, err)
+
+	// -u 的数字身份：uid/gid/groups 一起给
+	o, err = parseEntryArgs([]string{
+		"--rootfs", "/r", "--uid", "65534", "--gid", "65534", "--groups", "65534,100", "--", "id",
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, _, _, _, err := parseEntryArgs([]string{"--rootfs"}); err == nil {
+	if o.UID != 65534 || o.GID != 65534 || !reflect.DeepEqual(o.Groups, []int{65534, 100}) {
+		t.Fatalf("身份参数没解析对: uid=%d gid=%d groups=%v", o.UID, o.GID, o.Groups)
+	}
+
+	// = 形式与默认值
+	o, err = parseEntryArgs([]string{"--rootfs=/x", "--", "uname", "-a"})
+	if err != nil || o.Rootfs != "/x" || o.Cwd != "" || o.Tty || len(o.Argv) != 2 {
+		t.Fatalf("--rootfs= 形式或默认值不对: %+v err=%v", o, err)
+	}
+	if _, err := parseEntryArgs([]string{"--rootfs"}); err == nil {
 		t.Error("--rootfs 缺值应报错")
+	}
+	if _, err := parseEntryArgs([]string{"--uid", "abc", "--", "true"}); err == nil {
+		t.Error("--uid 非数字应报错")
+	}
+	if _, err := parseEntryArgs([]string{"--groups", "10,xx", "--", "true"}); err == nil {
+		t.Error("--groups 里非数字应报错")
 	}
 }
 

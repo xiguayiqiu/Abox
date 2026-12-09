@@ -7,7 +7,7 @@
 # 本项目不再提供 Magisk/APatch/KernelSU 模块：二进制由 App 原子写到
 # /data/local/abox/bin/abox，root shell 的 PATH 靠软链接进管理器的持久 bin 目录。
 #
-# 版本号只有一个来源：cmd/abox/main.go 的 VERSION 常量（v0.2.1）。
+# 版本号只有一个来源：cmd/abox/main.go 的 VERSION 常量（v0.2.2）。
 #
 # 两个必须记住的坑：
 #   1. 必须 CGO_ENABLED=0：带 cgo 的二进制在 unshare 出的命名空间里
@@ -28,16 +28,11 @@ ANDROID32  := $(OUT)/$(BIN)-android-arm
 HOSTOS     := $(shell go env GOOS)
 HOSTARCH   := $(shell go env GOARCH)
 
-# Abox App：主程序现在是 Kotlin 原生（Compose + Material 3），产物名就是发布资产名 Aboxapp-<版本>.apk；
-# 旧版 Wails v3 + Vue 框架保留在 Abox-app/，走 make app-old。
-APPDIR     := Abox-app
+# Abox App：主程序是 Kotlin 原生（Compose + Material 3），产物名就是发布资产名 Aboxapp-<版本>.apk。
 APPNATIVE  := Abox-app-android
 APK        := $(OUT)/Aboxapp-$(VERSION).apk
-# 旧版产物刻意与原生版拉开名字（不能只靠大小写区分，且 aboxapp-* 会被更新检查当成发布资产）
-APK_OLD    := $(OUT)/aboxapp-wails-$(VERSION).apk
 # abox 本体 go:embed 的内置工具目录（按 GOARCH 分）
 E2FS_DATA  := internal/e2fs/data
-GOPATHBIN  := $(shell go env GOPATH)/bin
 # Android SDK / NDK 定位（与 GYcore Makefile 同策略）：优先环境变量，其次默认路径。
 # 若环境变量指向的 SDK 没有 NDK，但 ~/Android/Sdk 装了 NDK，则自动改用后者，
 # 避免 Gradle/task 定位到 /opt/android-sdk 这类只有 platform-tools 的目录。
@@ -58,7 +53,7 @@ gobuild = CGO_ENABLED=0 GOOS=$(1) GOARCH=$(2)$(if $(3), GOARM=$(3)) go build $(G
 
 .DEFAULT_GOAL := build
 
-.PHONY: help build android android-arm64 android-arm32 host test vet fmt lint e2e clean install 	push push-check dist install-device version app app-install app-clean app-old app-old-install app-old-dev app-old-clean terminal e2fsprogs e2fsprogs-arm64 e2fsprogs-arm
+.PHONY: help build android android-arm64 android-arm32 host test vet fmt lint e2e clean install 	push push-check dist install-device version app app-install app-clean terminal e2fsprogs e2fsprogs-arm64 e2fsprogs-arm
 
 help: ## 显示可用目标
 	@echo "abox $(VERSION)  目标平台: Android arm64（本机 $(HOSTOS)/$(HOSTARCH) 只用于测试）"
@@ -66,7 +61,7 @@ help: ## 显示可用目标
 	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z0-9_-]+:.*?## / {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 	@echo ""
 	@echo "  产物: $(ANDROID64) / $(ANDROID32) 是 Android 可执行文件；$(HOSTBIN)/$(BIN) 是 PC 测试用的"
-	@echo "        $(APK) 是 Abox 主程序（Kotlin 原生）安装包，make app 生成；旧版 Wails 框架走 make app-old；$(TERMAPK) 是 Abox-Terminal"
+	@echo "        $(APK) 是 Abox 主程序（Kotlin 原生）安装包，make app 生成；$(TERMAPK) 是 Abox-Terminal"
 	@echo "  不确定设备该用哪个：make push-check（会打印设备 ABI 与需要的架构）"
 
 build: android-arm64 ## 默认：构建 Android arm64 可执行文件
@@ -146,10 +141,8 @@ install-device: android-arm64 ## 推 arm64 二进制到设备唯一落点 /data/
 	@# 不卸载就永远敲到旧副本（umount 之后还要 rm 掉 tmpfs 里的 0 字节占位文件）
 	@adb shell su -c 'if [ -e /system/bin/abox ] && [ ! -d /data/adb/modules/abox ]; then umount /system/bin/abox 2>/dev/null; rm -f /system/bin/abox 2>/dev/null; fi; command -v abox'
 # ---------------------------------------------------------------------------
-# Abox App（Wails v3，Android APK）
-#   App 内置 abox 二进制与 Magisk 模块 zip（make app 自动生成到 Abox-app/embed/）。
-#   依赖：wails3 CLI、go-task（go install github.com/go-task/task/v3/cmd/task@latest）、
-#   Android SDK（platform 35 + build-tools + NDK r26+）、JDK 17/21、node/npm。
+# 内置 e2fsprogs：交叉编译产物按 GOARCH 落到 internal/e2fs/data/，go:embed 进 abox 本体
+#   依赖：Android NDK r26+（make 自动定位，见上方 ANDROID_SDK_ROOT / NDK_HOME）
 # ---------------------------------------------------------------------------
 
 e2fsprogs: e2fsprogs-arm64 e2fsprogs-arm ## 交叉编译 e2fsprogs（arm64 + armv7），go:embed 打进 abox 本体
@@ -196,7 +189,8 @@ app: e2fsprogs android-arm64 ## 构建 Abox 主程序（Kotlin 原生）release 
 	@cp $(ANDROID64) $(APPNATIVE)/app/src/main/assets/abox
 	@# 欢迎页「查看完整条款」读的是这份随 APK 打包的副本，跟着仓库 LICENSE 走
 	@cp LICENSE $(APPNATIVE)/app/src/main/assets/LICENSE.txt
-	@# 发行版 logo 的真相在前端两张表里；每次构建重新生成，避免「前端有、原生没有」
+	@# 发行版 logo 的真相在 $(APPNATIVE)/scripts/distroLogos.ts 与 distroBrand.ts 两张表里；
+	@# 每次构建重新生成，避免「表里有、 drawable 没有」
 	@$(APPNATIVE)/scripts/gen-distro-icons.sh >/dev/null
 	@echo "构建 Abox 主程序（SDK=$(ANDROID_SDK_ROOT) JAVA=$(or $(JAVA_HOME),系统)）..."
 	@cd $(APPNATIVE) && ANDROID_HOME=$(ANDROID_SDK_ROOT) ANDROID_SDK_ROOT=$(ANDROID_SDK_ROOT) \
@@ -216,51 +210,3 @@ app-install: app ## adb install 把 Abox 主程序（原生）装到已连接设
 app-clean: ## 清理 Abox 主程序（原生）构建中间产物（不动 dist 里的 APK）
 	@rm -rf $(APPNATIVE)/app/build $(APPNATIVE)/build
 	@echo "已清理原生 App 中间产物；重新构建：make app"
-
-# ---------------------------------------------------------------------------
-# 旧版框架：Abox App（Wails v3 + Vue3，产物 dist/aboxapp-<版本>.apk）
-#
-# 主程序已经换成 Kotlin 原生（make app）。这套保留到原生版功能对齐为止，
-# 用来对照行为、验证旧设备上的安装，不再是默认构建路径。
-# ---------------------------------------------------------------------------
-
-app-old: e2fsprogs android-arm64 ## 构建旧版 Wails 框架的 Abox App（对照用，不进 make app 的默认路径）
-	@command -v wails3 >/dev/null || [ -x $(GOPATHBIN)/wails3 ] || { \
-		echo "缺少 wails3 CLI：go install github.com/wailsapp/wails/v3/cmd/wails3@latest"; exit 1; }
-	@command -v task >/dev/null || [ -x $(GOPATHBIN)/task ] || { \
-		echo "缺少 go-task：go install github.com/go-task/task/v3/cmd/task@latest"; exit 1; }
-	@if [ -z "$(NDK_HOME)" ] || [ ! -d "$(NDK_HOME)" ]; then \
-		echo "未找到 Android NDK（当前 SDK: $(ANDROID_SDK_ROOT)）。"; \
-		echo "  安装：sdkmanager 'ndk;26.3.11579264'，或设置 ANDROID_NDK_HOME / ANDROID_HOME 指向含 ndk/ 的 SDK"; \
-		exit 1; \
-	fi
-	@echo "嵌入 abox $(VERSION) 到旧版 App..."
-	@mkdir -p $(APPDIR)/embed
-	@cp $(ANDROID64) $(APPDIR)/embed/abox
-	@rm -rf $(APPDIR)/embed/e2fs
-	@# 欢迎页的「查看完整条款」读的是这个随 APK 打包的副本，跟着仓库 LICENSE 走
-	@cp LICENSE $(APPDIR)/frontend/public/LICENSE.txt
-	@$(APPDIR)/scripts/gen-android-icons.sh
-	@echo "构建旧版 Abox App（SDK=$(ANDROID_SDK_ROOT) NDK=$(notdir $(NDK_HOME)) JAVA=$(or $(JAVA_HOME),系统)）..."
-	@cd $(APPDIR) && PATH="$(GOPATHBIN):$$PATH" ANDROID_HOME=$(ANDROID_SDK_ROOT) \
-		ANDROID_SDK_ROOT=$(ANDROID_SDK_ROOT) ANDROID_NDK_HOME=$(NDK_HOME) \
-		$(if $(JAVA_HOME),JAVA_HOME=$(JAVA_HOME)) task android:package PRODUCTION=true ARCH=arm64
-	@mkdir -p $(OUT)
-	@cp $(APPDIR)/bin/aboxapp.apk $(APK_OLD)
-	@echo "产物: $(APK_OLD)（旧版 Wails 框架）"
-	@ls -lh $(APK_OLD) | awk '{print "     大小: "$$5}'
-
-app-old-install: app-old ## adb install 旧版 Wails 框架的 Abox App（会和原生版互相覆盖安装）
-	@adb get-state >/dev/null 2>&1 || { echo "未检测到设备（adb devices 为空）"; exit 1; }
-	@echo "注意：与原生版同一个 applicationId，装上会覆盖现有安装"
-	@adb install -r $(APK_OLD) && echo "已安装 $(APK_OLD)"
-	@adb shell am force-stop com.yiqiu.gycore.abox 2>/dev/null || true
-
-app-old-dev: ## 旧版 Abox App 桌面调试模式（Linux，需 webkit2gtk 依赖）
-	@cd $(APPDIR) && PATH="$(GOPATHBIN):$$PATH" task dev
-
-app-old-clean: ## 清理旧版 Wails App 构建中间产物（不动 dist 里的 APK）
-	@rm -rf $(APPDIR)/bin $(APPDIR)/frontend/node_modules $(APPDIR)/frontend/dist
-	@rm -rf $(APPDIR)/build/android/app/build $(APPDIR)/build/android/build $(APPDIR)/build/android/.gradle
-	@find $(APPDIR)/build/android/app/src/main/jniLibs -name '*.so' -delete 2>/dev/null || true
-	@echo "已清理旧版 App 中间产物；重新构建：make app-old"

@@ -1,4 +1,64 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="en">
     <string name="app_name" translatable="false">Abox</string>
+
+    <!--
+      内置终端「特殊按键」编辑页（SpecialKeysActivity）与终端设置页里的那行入口。
+      键名统一带 special_keys_ 前缀：terminal 模块自己有一份资源，同名会在合并时报
+      duplicate resources。
+      转义写法要显示成 \e、\n 时，XML 里必须写 \\e、\\n：单反斜杠加未知转义字符会被
+      aapt2 吃掉（实测 "\e" 编出来是 "e"）；真正的换行才用单写法的 \n。
+    -->
+    <string name="special_keys_title">Special keys</string>
+    <string name="special_keys_summary_default">Default (%1$d keys)</string>
+    <string name="special_keys_summary_custom">Customised (%1$d keys)</string>
+    <string name="special_keys_intro">These are the keys in the strip under the terminal. Seven go on a row, and the order here is the order on screen. Each change is written straight away and shows up when you go back to the terminal.</string>
+    <string name="special_keys_group_keys">Keys (%1$d)</string>
+    <string name="special_keys_add">Add key</string>
+    <string name="special_keys_reset">Restore defaults</string>
+    <string name="special_keys_reset_title">Restore the factory keys?</string>
+    <string name="special_keys_reset_body">The table you edited is replaced by the factory set. This cannot be undone.</string>
+    <string name="special_keys_reset_confirm">Restore defaults</string>
+    <string name="special_keys_cancel">Cancel</string>
+    <string name="special_keys_action_up">Move up</string>
+    <string name="special_keys_action_down">Move down</string>
+    <string name="special_keys_action_edit">Edit key</string>
+    <string name="special_keys_action_delete">Delete key</string>
+    <string name="special_keys_row_sends">Sends %1$s</string>
+    <string name="special_keys_row_long">Long press sends %1$s</string>
+    <string name="special_keys_empty">The table is empty. An empty table is ignored: the terminal falls back to the factory keys.</string>
+    <string name="special_keys_dialog_add_title">New key</string>
+    <string name="special_keys_dialog_edit_title">Edit key \"%1$s\"</string>
+    <string name="special_keys_field_label">Label</string>
+    <string name="special_keys_field_payload">Payload</string>
+    <string name="special_keys_field_long_payload">Long press</string>
+    <string name="special_keys_err_label">The label is what the key shows; it cannot be empty.</string>
+    <string name="special_keys_err_payload">The payload cannot be empty.</string>
+    <!-- 1=payload -->
+    <string name="special_keys_err_unknown_at">\"%1$s\" starts with @ but is neither a sticky key nor a function key, so it goes out as plain text and looks like a dead key. Drop the @ or use one of the names in the keyboard map behind the help button.</string>
+    <string name="special_keys_edit">Edit</string>
+    <string name="keymap_title">Keyboard map</string>
+    <string name="keymap_intro">What a full-size keyboard actually sends into a Linux terminal. Sequences follow the xterm family, because the container runs with TERM=xterm-256color. Anything here can go straight into a key\'s payload field.</string>
+    <string name="keymap_sec_sticky">Sticky modifiers</string>
+    <string name="keymap_sec_named">Keys with a name (use these)</string>
+    <string name="keymap_sec_ctrl_letters">Ctrl + letter</string>
+    <string name="keymap_sec_ctrl_symbols">Ctrl + symbol and other control characters</string>
+    <string name="keymap_sec_alt">Alt (Meta) combinations</string>
+    <string name="keymap_sec_function">Function keys F1–F12</string>
+    <string name="keymap_sec_editing">Editing cluster</string>
+    <string name="keymap_sec_arrows">Arrow keys</string>
+    <string name="keymap_sec_numpad">Numeric keypad</string>
+    <string name="keymap_sec_silent">Keys that send nothing</string>
+    <string name="keymap_sec_escape">Escape syntax</string>
+    <string name="keymap_note_sticky">Light one up and the next key you press carries that modifier, then it clears itself.</string>
+    <string name="keymap_note_named">Prefer the name: the terminal picks the right sequence for the current mode itself.</string>
+    <string name="keymap_note_ctrl_letters">Octal follows the alphabet: A is \\001, Z is \\032.</string>
+    <string name="keymap_note_ctrl_symbols">Several of these are the same character another key already sends.</string>
+    <string name="keymap_note_alt">Alt is one ESC in front of the key, so @alt plus a key does the same thing.</string>
+    <string name="keymap_note_function">On a real Linux console F1–F4 are \\e[[A through \\e[[D instead.</string>
+    <string name="keymap_note_editing">These keys have @ names — use them; the sequences are listed for reference.</string>
+    <string name="keymap_note_arrows">Normal mode sends \\e[*, cursor-app mode (vim, less) sends \\eO*. That is why a hardcoded \\e[A breaks inside those programs — use @up.</string>
+    <string name="keymap_note_numpad">Android keyboards have no keypad; this only matters with an external one.</string>
+    <string name="keymap_note_silent">Local state or system-held keys never reach the container.</string>
+    <string name="keymap_note_escape">What the payload field understands besides plain text.</string>
 </resources>

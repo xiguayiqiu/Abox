@@ -90,6 +90,8 @@ data class StartRequest(
     val shares: List<String> = emptyList(),
     val dns: String = "",
     val shell: String = "",
+    // 容器内默认用户（abox start -u）；空就是 root。
+    val user: String = "",
 )
 
 @Serializable

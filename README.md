@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="Abox-app/logo.png" width="128" height="128" alt="abox 图标：盒子里的终端提示符">
+  <img src="logo.png" width="128" height="128" alt="abox 图标：盒子里的终端提示符">
 </p>
 
 # Abox
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/%E5%8D%8F%E8%AE%AE-GPL--3.0-blue" alt="开源协议 GPL-3.0"></a>
-  <img src="https://img.shields.io/badge/%E7%89%88%E6%9C%AC-v0.2.1-2ea44f" alt="版本 v0.2.1">
+  <img src="https://img.shields.io/badge/%E7%89%88%E6%9C%AC-v0.2.2-2ea44f" alt="版本 v0.2.2">
   <a href="https://go.dev"><img src="https://img.shields.io/badge/%E8%AF%AD%E8%A8%80-Go%201.27-00ADD8?logo=go&logoColor=white" alt="Go 1.27"></a>
   <img src="https://img.shields.io/badge/%E5%BD%A2%E6%80%81-%E5%8D%95%E4%B8%AA%E9%9D%99%E6%80%81%E4%BA%8C%E8%BF%9B%E5%88%B6%20%C2%B7%20%E6%97%A0%20cgo-6b7280" alt="单个静态二进制，CGO_ENABLED=0">
   <img src="https://img.shields.io/badge/%E8%BF%90%E8%A1%8C%E4%BA%8E-Android%20(%E5%B7%B2%20Root)%20%C2%B7%20Linux-8bc34a" alt="运行于已 Root 的 Android 与 Linux 桌面">
@@ -16,15 +16,14 @@
   <a href="https://pkg.go.dev/golang.org/x/sys"><img src="https://img.shields.io/badge/%E7%B3%BB%E7%BB%9F%E8%B0%83%E7%94%A8-x%2Fsys-00ADD8" alt="golang.org/x/sys、x/term"></a>
   <a href="https://github.com/topjohnwu/Magisk"><img src="https://img.shields.io/badge/root%20%E6%96%B9%E6%A1%88-Magisk%20%C2%B7%20APatch%20%C2%B7%20KernelSU-00b4d8" alt="支持 Magisk / APatch / KernelSU 三种 root 方案"></a>
   <a href="https://developer.android.com/jetpack/compose"><img src="https://img.shields.io/badge/Abox%20App-Kotlin%20%C2%B7%20Compose%20M3-7F52FF" alt="Abox 主程序：Kotlin + Jetpack Compose Material 3"></a>
-  <a href="https://github.com/wailsapp/wails"><img src="https://img.shields.io/badge/%E6%97%A7%E7%89%88%E6%A1%86%E6%9E%B6-Wails%20v3%20%C2%B7%20Vue%203-06b6d4" alt="旧版 Wails v3 + Vue 3 实现保留在 Abox-app/"></a>
 </p>
 
 **徽章说明**：语言/运行时 = Go 1.27（`CGO_ENABLED=0` 编出的单个静态二进制，push 到设备即可用）；
 内核侧只用现成能力 —— `mount` + `unshare` + `chroot` + bind mount，不改内核、不装内核模块；
 发行版来源统一为解包好的 rootfs 目录（`abox rootfs` 纯 Go 解压，不依赖 loop 与 e2fsprogs）；
 Abox 主程序（`Abox-app-android/`）是 Kotlin + Jetpack Compose（Material 3）原生 Android 应用，`make app` 构建；
-旧版 Wails v3 + Vue 3 + TypeScript 实现保留在 `Abox-app/`，`make app-old` 构建，用于对照行为，功能对齐后删除。
-没有放 CI / 覆盖率徽章：仓库暂未配置 CI，验证靠 `make test`、`sudo make e2e`（210 项端到端）
+旧版 Wails v3 + Vue 3 实现已整体删除，不再构建也不再对照。
+没有放 CI / 覆盖率徽章：仓库暂未配置 CI，验证靠 `make test`、`sudo make e2e`（211 项端到端）
 与 `scripts/device-check.sh`（设备端逐项自检）。
 
 在已经拿到 Root 的 Android 手机上跑**标准 Linux 发行版**：Alpine、Debian、Ubuntu、Arch 都行。
@@ -79,6 +78,7 @@ abox start -r /data/adb/abox/alpine-rootfs -n alpine -net
 abox -n alpine enter            # 直接进发行版的 shell 提示符
 abox -n alpine exec=uname -a    # 执行一条命令拿输出
 abox -n alpine shell 1          # 开第 1 个会话，断开后随时接回并回放历史
+abox sessions -n alpine         # 看有哪些会话；--kill 1 结束第 1 个
 abox stop -n alpine             # 停止并回收（挂载、登记一起清）
 ```
 
@@ -93,14 +93,18 @@ abox doctor         # 要看细节：root/SELinux、命名空间、DNS 上游、
 ### 启动与来源
 
 ```bash
-abox start <rootfs 目录> -n <别名> [--net] [-s <android目录>] [--dns 223.5.5.5]
+abox start <rootfs 目录> -n <别名> [--net] [-u <用户>] [-s <android目录>] [--dns 223.5.5.5]
 abox start -r alpine-rootfs -n alpine      # 显式指定 rootfs 目录
 abox start alpine-rootfs -n alpine -s /sdcard/Download   # 共享 Android 目录到容器同路径
 abox start alpine-rootfs -n alpine -s /data/x:/mnt/x     # 共享并改容器内路径
+abox start alpine-rootfs -n alpine -u nobody        # 会话默认用容器里的 nobody 跑（留空=root）
 ```
 
 - 来源只有一个：解包好的 rootfs 目录（位置参数或 `-r`）。ext4 磁盘模式（`-i`）已移除。
 - 别名是实例的唯一标识，之后所有命令都靠它找到这个容器。
+- `-u <用户>` 定下这个实例的默认用户：`enter`/`shell`/`exec` 起来的会话都以它运行
+  （uid/gid/附加组与 `HOME`/`USER`/`LOGNAME` 都按容器里的 `/etc/passwd` 给）。
+  容器里没有这个人就直接拒绝启动并说明原因，不会等会话起不来才发现。留空就是 root。
 - 同一个 rootfs 目录同一时刻只能被一个实例使用。
 
 ### 进去做事
@@ -116,7 +120,7 @@ abox -n alpine exec='ps aux' -j      # 单行 JSON，给网站/App 当接口用
 `-j` 的输出形如：
 
 ```json
-{"abox_version":"v0.2.1","code":7,"duration_ms":8,"message":"退出码 7","ok":false,
+{"abox_version":"v0.2.2","code":7,"duration_ms":8,"message":"退出码 7","ok":false,
  "session":"exec-2","stderr":"err\n","stdout":"out\n"}
 ```
 
@@ -208,6 +212,7 @@ abox start -r <rootfs 目录> -n <别名> [--net] [-s <目录>] [--dns <IP,…>]
 abox ps [-j] [-a]
 abox status -n <别名> [-j]
 abox -n <别名> enter | shell [会话号] | exec=<命令> [-j]
+abox sessions -n <别名> [-j] [--kill <会话号>] [--force]   # 列会话 / 结束会话
 abox stop -n <别名> [--force] [--keep] | abox stop all
 abox version | abox --help | abox completion zsh
 ```
@@ -217,6 +222,6 @@ PRD 的老写法（`abox -n 别名 exec=命令`、`-net`、单横线长开关）
 
 ## 想自己编译 / 参与开发
 
-日常使用不需要编译。构建、测试（单测 + 210 项端到端 + 设备端脚本）、装到设备（`make push` / `make install-device`）、
+日常使用不需要编译。构建、测试（单测 + 211 项端到端 + 设备端脚本）、装到设备（`make push` / `make install-device`）、
 实现结构与内部角色、图标规范见 **[docs/DEVELOP.md](docs/DEVELOP.md)**；
 变更记录见 **[LOG.md](LOG.md)**；原始需求见 **[prd.md](prd.md)**。

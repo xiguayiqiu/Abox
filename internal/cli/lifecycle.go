@@ -333,6 +333,9 @@ func printStatus(m *inst.Meta, state string, sessions []struct {
 	if m.Shell != "" {
 		fmt.Printf("Shell     %s\n", m.Shell)
 	}
+	if m.User != "" && m.User != "root" {
+		fmt.Printf("用户      %s\n", m.User)
+	}
 	if len(m.Shares) > 0 {
 		fmt.Printf("共享      %s\n", shareLine(m.Shares))
 	}

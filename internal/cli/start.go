@@ -11,6 +11,7 @@ import (
 
 	"abox/internal/daemon"
 	"abox/internal/img"
+	"abox/internal/passwd"
 	"abox/internal/inst"
 
 	"github.com/spf13/cobra"
@@ -25,6 +26,7 @@ func newStartCmd() *cobra.Command {
 		netRaw    string
 		shares    []string
 		shell     string
+		user      string
 		dns       []string
 		waitFor   time.Duration
 	)
@@ -43,7 +45,8 @@ Android 上先 su，PC 上用 sudo。`,
   abox start -r /data/adb/abox/alpine-rootfs -n alpine
   abox start /data/adb/abox/alpine-rootfs -n alpine -net    # 位置参数是目录也一样
   abox start -r /data/adb/abox/alpine-rootfs -n alpine -s /sdcard -s /data/x:/mnt/x
-  abox start -r /data/adb/abox/alpine-rootfs -n alpine bash # 指定交互 shell`,
+  abox start -r /data/adb/abox/alpine-rootfs -n alpine bash # 指定交互 shell
+  abox start -r /data/adb/abox/alpine-rootfs -n alpine -u nobody  # 会话默认用 nobody 跑`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			mode, err := netSpec(netRaw, cmd.Flags().Changed("net"))
 			if err != nil {
@@ -67,12 +70,16 @@ Android 上先 su，PC 上用 sudo。`,
 			if err != nil {
 				return err
 			}
-			return startInstance(name, source, mode, shares, shellArg, normalized, waitFor)
+			if err := checkUser(source, user); err != nil {
+				return err
+			}
+			return startInstance(name, source, mode, shares, shellArg, user, normalized, waitFor)
 		},
 	}
 	cmd.Flags().StringVarP(&name, "name", "n", "", "运行别名（唯一标识，之后所有命令靠它找到实例）")
 	cmd.Flags().StringVarP(&rootfsDir, "rootfs", "r", "", "rootfs 目录路径，直接用它启动（也可作为位置参数）")
 	cmd.Flags().StringVar(&shell, "shell", "", "容器内交互 shell，如 bash / zsh / /bin/bash")
+	cmd.Flags().StringVarP(&user, "user", "u", "", "容器内默认用户，如 nobody；留空就是 root")
 	cmd.Flags().StringVar(&netRaw, "net", "",
 		"网络模式：省略=只有 lo（出不去）；裸写=共享 Android 网络栈")
 	cmd.Flags().Lookup("net").NoOptDefVal = "share"
@@ -144,7 +151,7 @@ func normalizeDNS(in []string) ([]string, error) {
 	return out, nil
 }
 
-func startInstance(name, source, mode string, shares []string, shell string, dns []string, waitFor time.Duration) error {
+func startInstance(name, source, mode string, shares []string, shell, user string, dns []string, waitFor time.Duration) error {
 	if err := requireRoot(); err != nil {
 		return err
 	}
@@ -197,7 +204,8 @@ func startInstance(name, source, mode string, shares []string, shell string, dns
 	// 目录模式原地 chroot，不新建挂载点。
 	mount := source
 	m := &inst.Meta{
-		Name: name, Image: source, Source: inst.SrcDir, Shell: shell, Net: mode, Shares: parsed, DNS: dns,
+		Name: name, Image: source, Source: inst.SrcDir, Shell: shell, User: user, Net: mode,
+		Shares: parsed, DNS: dns,
 		Mount: mount, State: inst.StateStarting, CreatedAt: time.Now(), Home: inst.Home(),
 	}
 	if err := m.Save(); err != nil {
@@ -216,6 +224,23 @@ func startInstance(name, source, mode string, shares []string, shell string, dns
 		m = running
 	}
 	printStarted(m)
+	return nil
+}
+
+// checkUser 在启动前把 -u 的用户名查实：容器里没有这个人就直接拒绝，
+// 而不是等会话起不来再报一句「执行 /bin/sh 失败」。
+//
+// 查的是 rootfs 里的 etc/passwd（静态二进制用不了容器的 NSS），所以数字 uid 也认。
+func checkUser(source, user string) error {
+	if user == "" || user == "root" {
+		return nil
+	}
+	u, err := passwd.Lookup(source, user)
+	if err != nil {
+		return fmt.Errorf("%w；先 abox -n <别名> enter 进去用 adduser/useradd 建一个，"+
+			"或者去掉 -u 用 root", err)
+	}
+	fmt.Printf("  默认用户   %s（uid=%d gid=%d，home=%s）\n", u.Name, u.UID, u.GID, u.Home)
 	return nil
 }
 

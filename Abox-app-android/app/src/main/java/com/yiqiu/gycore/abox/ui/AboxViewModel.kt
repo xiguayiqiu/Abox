@@ -86,7 +86,7 @@ class AboxViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** 打开内置终端；instance 为空时由入口页先列实例让人挑。 */
-    fun openTerminal(instance: String, session: Int = 0) {
+    fun openTerminal(instance: String, session: Int = -1) {
         val ctx = getApplication<Application>()
         val intent = Intent(ctx, TerminalShortcutActivity::class.java)
             .putExtra(TerminalShortcutActivity.EXTRA_NAME, instance)

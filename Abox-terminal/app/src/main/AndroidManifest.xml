@@ -7,6 +7,15 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- 响铃=振动（默认档）要用 Vibrator；不声明时终端来一个 BEL 就抛 SecurityException 崩掉主线程 -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- 用户字体在 /storage/emulated/0/Abox/Fonts/：Android 11+ 的分区存储让媒体权限
+         看不到自建目录（列出来是空，不是报错），只有「所有文件访问」能扫到 ttf -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
 
     <application
         android:allowBackup="true"
@@ -72,6 +81,26 @@
             android:name=".SettingsActivity"
             android:exported="false"
             android:label="@string/settings" />
+
+        <!-- 特殊按键表编辑器：转屏不重建，弹窗里敲到一半的 payload 不会丢 -->
+        <activity
+            android:name=".SpecialKeysActivity"
+            android:exported="false"
+            android:label="@string/special_keys"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode" />
+
+        <activity
+            android:name=".SpecialKeysHelpActivity"
+            android:exported="false"
+            android:label="@string/keymap_title"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode" />
+
+        <!-- 下载字体页：转屏不重建，否则下到一半的进度会随 Activity 一起没了 -->
+        <activity
+            android:name=".FontStoreActivity"
+            android:exported="false"
+            android:label="@string/font_store_title"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode" />
     </application>
 
 </manifest>

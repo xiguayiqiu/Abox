@@ -16,4 +16,13 @@
     <string name="confirm_exit">断开并退出该会话？</string>
     <string name="exit">退出</string>
     <string name="cancel">取消</string>
+    <!-- 会话管理：会话条与「结束会话」 -->
+    <string name="session_chip">会话 %1$d</string>
+    <string name="sessions_new">新建会话</string>
+    <string name="kill_done">会话 %1$d 已结束</string>
+    <string name="kill_failed">没能结束会话</string>
+    <string name="pick_instance">连接容器</string>
+    <string name="session_kill_desc">结束会话 %1$d</string>
+    <string name="sessions_unavailable">读不到实例列表（没有 root，或还没装 abox）</string>
+    <string name="sessions_only_one">只有这一个容器在运行</string>
 </resources>

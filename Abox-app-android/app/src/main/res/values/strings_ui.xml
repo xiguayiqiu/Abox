@@ -151,6 +151,9 @@
     <string name="containers_f_net_title">Share Android network (--net)</string>
     <string name="containers_f_net_sub">Recommended, otherwise the container has no network access</string>
     <string name="containers_f_dns">DNS (optional, comma separated)</string>
+    <string name="containers_f_user">User</string>
+    <string name="containers_f_user_ph">root (default)</string>
+    <string name="containers_profile_user">User: %1$s</string>
     <string name="containers_f_shares">Shared directories (one per line: host, or host:container)</string>
     <string name="containers_f_shell">Interactive shell (optional)</string>
     <string name="containers_cancel">Cancel</string>
@@ -204,7 +207,6 @@
     <string name="update_check_title">Check for updates</string>
     <string name="update_check_btn">Check</string>
     <!-- update_check_failed 已存在于 strings_services.xml，此处不重复定义 -->
-    <string name="update_check_exception">Failed to check for updates</string>
     <string name="update_current_version">Current version</string>
     <string name="update_latest_version">Latest version</string>
     <string name="update_update_available">Update available</string>
@@ -242,18 +244,17 @@
     <string name="settings_sec_env">Runtime environment</string>
     <string name="settings_execution">Execution</string>
     <string name="settings_use_su_title">Elevate with su</string>
-    <string name="settings_use_su_sub">mount/unshare need root; turning this off is for debugging only</string>
-    <string name="settings_abox_path">abox path (empty = auto-detect)</string>
+    <string name="settings_abox_path">abox path</string>
     <string name="settings_browse">Browse</string>
     <string name="settings_auto_detect">Auto-detect</string>
     <string name="settings_pick_abox">Select abox binary</string>
     <string name="settings_pick_su">Select su</string>
     <string name="settings_pick_abox_home">Select ABOX_HOME</string>
     <string name="settings_abox_help">Recommended: leave it empty and use the Install card, which installs the bundled binary to /data/local/abox/bin/abox</string>
-    <string name="settings_su_path">su path (empty = auto-detect su, /system/bin/su, /data/adb/ap/bin/su, etc.)</string>
-    <string name="settings_detect_placeholder">Leave empty to auto-detect</string>
+    <string name="settings_su_path">su path</string>
+    <string name="settings_detect_placeholder">Auto-detect</string>
     <string name="settings_test_su">Test access</string>
-    <string name="settings_abox_home">ABOX_HOME (state directory, empty = default)</string>
+    <string name="settings_abox_home">ABOX_HOME</string>
     <string name="settings_sec_theme">Theme</string>
     <string name="settings_theme_system">System default</string>
     <string name="settings_theme_light">Light</string>
@@ -261,9 +262,7 @@
     <string name="settings_theme_sub">Material 3 baseline palette (Purple 40/80), light and dark schemes.</string>
     <string name="settings_sec_container_defaults">Defaults for new containers</string>
     <string name="settings_default_net_title">Share network by default (--net)</string>
-    <string name="settings_default_net_sub">Pre-selected when creating a container</string>
-    <string name="settings_default_dns">Default DNS (optional)</string>
-    <string name="settings_default_dns_help">abox fills one in when the container\'s resolv.conf has no usable nameserver; a value here takes precedence.</string>
+    <string name="settings_default_dns">Default DNS</string>
     <string name="settings_unsaved_hint">You have unsaved setting changes</string>
     <string name="settings_save_failed">Save failed: the settings could not be written to the device, please retry</string>
     <string name="settings_detect_failed">No usable abox found; enter a path manually or install one with make push</string>

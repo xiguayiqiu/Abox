@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 内置终端「特殊按键」编辑页文案（中文）。键与 values/strings.xml 里的 special_keys_* 一一对应。 -->
+<resources>
+    <string name="special_keys_title">特殊按键</string>
+    <string name="special_keys_summary_default">默认（%1$d 颗）</string>
+    <string name="special_keys_summary_custom">已自定义（%1$d 颗）</string>
+    <string name="special_keys_intro">这些键排在终端下方的按键带上，每 7 颗自动换一行，这里的顺序就是屏上的顺序。改一项立刻写盘，切回终端时生效。</string>
+    <string name="special_keys_group_keys">按键表（%1$d 颗）</string>
+    <string name="special_keys_add">添加按键</string>
+    <string name="special_keys_reset">恢复默认</string>
+    <string name="special_keys_reset_title">恢复出厂键位？</string>
+    <string name="special_keys_reset_body">当前这张表会被出厂那套键位替换，无法撤销。</string>
+    <string name="special_keys_reset_confirm">恢复默认</string>
+    <string name="special_keys_cancel">取消</string>
+    <string name="special_keys_action_up">上移</string>
+    <string name="special_keys_action_down">下移</string>
+    <string name="special_keys_action_edit">编辑</string>
+    <string name="special_keys_action_delete">删除</string>
+    <string name="special_keys_row_sends">发送 %1$s</string>
+    <string name="special_keys_row_long">长按发送 %1$s</string>
+    <string name="special_keys_empty">表是空的。空表会被终端忽略，它会退回出厂键位。</string>
+    <string name="special_keys_dialog_add_title">新建按键</string>
+    <string name="special_keys_dialog_edit_title">编辑按键「%1$s」</string>
+    <string name="special_keys_field_label">标签</string>
+    <string name="special_keys_field_payload">发送内容</string>
+    <string name="special_keys_field_long_payload">长按内容</string>
+    <string name="special_keys_err_label">标签是键面上显示的字，不能为空。</string>
+    <string name="special_keys_err_payload">发送内容不能为空。</string>
+    <!-- 1=发送内容 -->
+    <string name="special_keys_err_unknown_at">「%1$s」以 @ 开头，但它既不是粘键也不是功能键，会被当成普通文本原样发出去，看着就像这颗键坏了。去掉开头的 @，或者改用帮助页「键盘映射」里列出的名字。</string>
+    <string name="special_keys_edit">编辑</string>
+    <string name="keymap_title">键盘映射</string>
+    <string name="keymap_intro">标准全尺寸键盘在 Linux 终端里到底发什么。序列按 xterm 系给——容器里的 TERM 就是 xterm-256color。这里任何一行的写法都能直接填进按键的「发送内容」。</string>
+    <string name="keymap_sec_sticky">粘键修饰</string>
+    <string name="keymap_sec_named">有名字的键（推荐用这些）</string>
+    <string name="keymap_sec_ctrl_letters">Ctrl + 字母</string>
+    <string name="keymap_sec_ctrl_symbols">Ctrl + 符号与其他控制字符</string>
+    <string name="keymap_sec_alt">Alt（Meta）组合</string>
+    <string name="keymap_sec_function">功能键 F1–F12</string>
+    <string name="keymap_sec_editing">编辑区</string>
+    <string name="keymap_sec_arrows">方向键</string>
+    <string name="keymap_sec_numpad">数字小键盘</string>
+    <string name="keymap_sec_silent">不发字节的键</string>
+    <string name="keymap_sec_escape">转义写法</string>
+    <string name="keymap_note_sticky">点亮后下一颗键会带上这个修饰，发完自动熄灭。</string>
+    <string name="keymap_note_named">优先写名字：序列由终端按当前模式自己挑。</string>
+    <string name="keymap_note_ctrl_letters">八进制按字母顺序排：A 是 \\001，Z 是 \\032。</string>
+    <string name="keymap_note_ctrl_symbols">括号里标出它与哪颗键发的是同一个字符。</string>
+    <string name="keymap_note_alt">Alt 就是键前面加一个 ESC，用 @alt 粘键效果相同。</string>
+    <string name="keymap_note_function">在真 Linux 控制台里 F1–F4 是 \\e[[A 到 \\e[[D。</string>
+    <string name="keymap_note_editing">这些键都有 @ 名，优先用名字；序列列在这儿只做对照。</string>
+    <string name="keymap_note_arrows">普通模式发 \\e[*，cursor-app 模式（vim、less）发 \\eO*。所以别写死 \\e[A——在那些程序里是坏的，请用 @up。</string>
+    <string name="keymap_note_numpad">Android 键盘没有小键盘，接了外接键盘才用得上这一节。</string>
+    <string name="keymap_note_silent">本地状态或被系统截走的键，不会进到容器里。</string>
+    <string name="keymap_note_escape">「发送内容」里除了字面文本之外能用的写法。</string>
+</resources>

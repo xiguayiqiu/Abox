@@ -6,7 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
+	"strconv"
+"strings"
 	"syscall"
 
 	"golang.org/x/sys/unix"
@@ -21,10 +22,11 @@ const tiocsctty = 0x540E
 // 必须由它做 setsid/TIOCSCTTY/chroot：这些调用要发生在 fork 之后、exec 之前，
 // 而 holder 自己是容器 PID 1，不能替所有会话改命名空间根。
 func RunEntry(args []string) error {
-	rootfs, cwd, tty, argv, err := parseEntryArgs(args)
+	o, err := parseEntryArgs(args)
 	if err != nil {
 		return err
 	}
+	rootfs, cwd, tty, argv := o.Rootfs, o.Cwd, o.Tty, o.Argv
 	if len(argv) == 0 {
 		return errors.New("__entry 缺少要执行的命令")
 	}
@@ -55,6 +57,11 @@ func RunEntry(args []string) error {
 			return fmt.Errorf("进入 %s 失败: %w", cwd, err)
 		}
 		fmt.Fprintf(os.Stderr, "abox entry: 工作目录 %s 不存在，已用 /\n", cwd)
+	}
+	// 降权必须在 chroot/chdir 之后、exec 之前：这三个调用都要求还是 root 才能做，
+	// 而 uid 一旦改了就读不到容器里的影子文件了。
+	if err := dropPrivilege(o); err != nil {
+		return err
 	}
 	env := environ()
 	// syscall.Exec 走的是裸 execve，不做 PATH 查找；chroot 之后按容器内 PATH 自己解析。
@@ -107,7 +114,45 @@ func environ() []string {
 }
 
 // parseEntryArgs 解析 __entry 的参数，命令用 -- 分隔。
-func parseEntryArgs(args []string) (rootfs, cwd string, tty bool, argv []string, err error) {
+// entryOpts 是 __entry 收到的一次会话启动请求。
+type entryOpts struct {
+	Rootfs string
+	Cwd    string
+	Tty    bool
+	Argv   []string
+	// UID/GID <0 表示不改身份（沿用 root）；Groups 只在给了 UID 时生效。
+	UID    int
+	GID    int
+	Groups []int
+}
+
+// dropPrivilege 按请求换到容器里的账号。
+//
+// 顺序有讲究：setgroups → setgid → setuid。反过来先改 uid 就没权限改组了。
+func dropPrivilege(o *entryOpts) error {
+	if o.UID < 0 && o.GID < 0 {
+		return nil
+	}
+	if o.GID >= 0 {
+		if err := unix.Setgroups(o.Groups); err != nil {
+			return fmt.Errorf("setgroups %v: %w", o.Groups, err)
+		}
+		if err := unix.Setgid(o.GID); err != nil {
+			return fmt.Errorf("setgid %d: %w", o.GID, err)
+		}
+	}
+	if o.UID >= 0 {
+		if err := unix.Setuid(o.UID); err != nil {
+			return fmt.Errorf("setuid %d: %w", o.UID, err)
+		}
+	}
+	return nil
+}
+
+func parseEntryArgs(args []string) (*entryOpts, error) {
+	o := &entryOpts{UID: -1, GID: -1}
+	var rootfs, cwd string
+	var tty bool
 	i := 0
 	for ; i < len(args); i++ {
 		a := args[i]
@@ -123,9 +168,43 @@ func parseEntryArgs(args []string) (rootfs, cwd string, tty bool, argv []string,
 			val = args[i+1]
 		}
 		switch name {
+		case "--uid", "--gid":
+			if !hasInline && i+1 >= len(args) {
+				return nil, fmt.Errorf("%s 缺少取值", a)
+			}
+			if !hasInline {
+				i++
+			}
+			n, cerr := strconv.Atoi(val)
+			if cerr != nil {
+				return nil, fmt.Errorf("%s 需要数字，收到 %q", a, val)
+			}
+			if name == "--uid" {
+				o.UID = n
+			} else {
+				o.GID = n
+			}
+		case "--groups":
+			if !hasInline && i+1 >= len(args) {
+				return nil, fmt.Errorf("%s 缺少取值", a)
+			}
+			if !hasInline {
+				i++
+			}
+			for _, g := range strings.Split(val, ",") {
+				g = strings.TrimSpace(g)
+				if g == "" {
+					continue
+				}
+				n, cerr := strconv.Atoi(g)
+				if cerr != nil {
+					return nil, fmt.Errorf("--groups 里有非数字 %q", g)
+				}
+				o.Groups = append(o.Groups, n)
+			}
 		case "--rootfs", "--cwd":
 			if !hasInline && i+1 >= len(args) {
-				return "", "", false, nil, fmt.Errorf("%s 缺少取值", a)
+				return nil, fmt.Errorf("%s 缺少取值", a)
 			}
 			if !hasInline {
 				i++
@@ -143,8 +222,9 @@ func parseEntryArgs(args []string) (rootfs, cwd string, tty bool, argv []string,
 				i++
 			}
 		default:
-			return "", "", false, nil, fmt.Errorf("__entry 不认识参数 %q", a)
+			return nil, fmt.Errorf("__entry 不认识参数 %q", a)
 		}
 	}
-	return rootfs, cwd, tty, args[i:], nil
+	o.Rootfs, o.Cwd, o.Tty, o.Argv = rootfs, cwd, tty, args[i:]
+	return o, nil
 }

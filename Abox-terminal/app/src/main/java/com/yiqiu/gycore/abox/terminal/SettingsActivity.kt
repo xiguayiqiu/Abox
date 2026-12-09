@@ -16,7 +16,7 @@ import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.android.material.slider.Slider
 import java.io.File
 
-/** 终端设置页：外观（主题/字体/字号）、光标、反馈与缓冲（响铃/回滚）、行为。 */
+/** 终端设置页：外观（主题/字体/字号）、光标、反馈与缓冲（响铃/回滚）、行为（特殊按键表/转屏 stty）。 */
 class SettingsActivity : AppCompatActivity() {
 
     private lateinit var prefs: Prefs
@@ -28,6 +28,8 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var valCursor: TextView
     private lateinit var valBell: TextView
     private lateinit var valScrollback: TextView
+    private lateinit var valSpecialKeys: TextView
+    private lateinit var valFontStore: TextView
     private lateinit var sliderFont: Slider
     private lateinit var sliderScrollback: Slider
 
@@ -51,6 +53,8 @@ class SettingsActivity : AppCompatActivity() {
         valCursor = findViewById(R.id.val_cursor)
         valBell = findViewById(R.id.val_bell)
         valScrollback = findViewById(R.id.val_scrollback)
+        valSpecialKeys = findViewById(R.id.val_special_keys)
+        valFontStore = findViewById(R.id.val_font_store)
         sliderFont = findViewById(R.id.slider_font)
         sliderScrollback = findViewById(R.id.slider_scrollback)
 
@@ -59,6 +63,12 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<android.view.View>(R.id.row_font).setOnClickListener { pickFont() }
         findViewById<android.view.View>(R.id.row_cursor_style).setOnClickListener { pickCursor() }
         findViewById<android.view.View>(R.id.row_bell).setOnClickListener { pickBell() }
+        val openSpecialKeys = { startActivity(SpecialKeysActivity.intent(this)) }
+        findViewById<android.view.View>(R.id.row_special_keys).setOnClickListener { openSpecialKeys() }
+        findViewById<android.view.View>(R.id.btn_edit_special_keys).setOnClickListener { openSpecialKeys() }
+        findViewById<android.view.View>(R.id.row_font_store).setOnClickListener {
+            startActivity(FontStoreActivity.intent(this))
+        }
 
         wireUpdate()
 
@@ -107,8 +117,36 @@ class SettingsActivity : AppCompatActivity() {
         valScrollback.text = resources.getQuantityString(
             R.plurals.scrollback_value, prefs.scrollback, prefs.scrollback
         )
+        valSpecialKeys.text = specialKeysSummary()
+        valFontStore.text = fontStoreSummary()
         sliderFont.value = prefs.fontSizeSp.toFloat()
         sliderScrollback.value = snap(prefs.scrollback.toFloat(), sliderScrollback)
+    }
+
+    /** 从子页回来重新读一遍偏好：两边只共用 SharedPreferences，没有回调通道。 */
+    override fun onResume() {
+        super.onResume()
+        valSpecialKeys.text = specialKeysSummary()
+        // 字体目录可能刚被「下载字体」页改过，标签和字体选择弹窗都要跟上
+        refreshLabels()
+    }
+
+    /** 跟出厂表逐颗比对（顺序也算），一样才算「默认」。 */
+    private fun specialKeysSummary(): String {
+        val keys = SpecialKeys.decode(prefs.specialKeys)
+        val res = if (keys == SpecialKeys.DEFAULT) R.string.special_keys_default else R.string.special_keys_custom
+        return getString(res, keys.size)
+    }
+
+    /**
+     * 字体目录摘要。没权限时目录列出来是空的（系统不报错），
+     * 所以这里必须把「扫不到」和「没有字体」分开说，否则用户只会以为功能坏了。
+     */
+    private fun fontStoreSummary(): String {
+        if (!StoragePerm.hasAccess(this)) return getString(R.string.font_store_no_perm)
+        val n = UserFonts.list().size
+        if (n == 0) return getString(R.string.font_store_empty)
+        return resources.getQuantityString(R.plurals.font_store_count, n, n)
     }
 
     private fun choice(names: Array<String>, keys: Array<String>, current: String, onPick: (String) -> Unit) {
@@ -145,13 +183,19 @@ class SettingsActivity : AppCompatActivity() {
         recreate() // 设置页立刻换肤，不留到“下次进入”
     }
 
-    private fun pickFont() = choice(
-        arrayOf(
+    private fun pickFont() {
+        val names = mutableListOf(
             getString(R.string.font_mono), getString(R.string.font_sans), getString(R.string.font_serif),
             "0xProto Nerd Font", "JetBrains Mono Nerd Font",
-        ),
-        arrayOf("monospace", "sans", "serif", "0xproto", "jetbrains"), prefs.fontFamily,
-    ) { prefs.fontFamily = it }
+        )
+        val keys = mutableListOf("monospace", "sans", "serif", "0xproto", "jetbrains")
+        // 用户自放/下载的字体跟在内置项后面：目录里没有就是五条，跟旧版本一模一样
+        for (f in UserFonts.list()) {
+            keys.add(UserFonts.keyOf(f))
+            names.add(f.nameWithoutExtension)
+        }
+        choice(names.toTypedArray(), keys.toTypedArray(), prefs.fontFamily) { prefs.fontFamily = it }
+    }
 
     private fun pickCursor() = choice(
         arrayOf(getString(R.string.cursor_block), getString(R.string.cursor_underline), getString(R.string.cursor_bar)),
@@ -169,11 +213,16 @@ class SettingsActivity : AppCompatActivity() {
         else -> getString(R.string.theme_dark)
     }
 
-    private fun fontLabel() = when (prefs.fontFamily) {
-        "sans" -> getString(R.string.font_sans)
-        "serif" -> getString(R.string.font_serif)
-        "0xproto" -> "0xProto Nerd Font"
-        "jetbrains" -> "JetBrains Mono Nerd Font"
+    private fun fontLabel() = when {
+        UserFonts.isUserKey(prefs.fontFamily) -> {
+            val name = UserFonts.label(prefs.fontFamily)
+            // 文件被删/权限被收回时终端会回落等宽，这里得说明白，不能顶着一个用不了的名字
+            if (UserFonts.exists(prefs.fontFamily)) name else getString(R.string.font_missing, name)
+        }
+        prefs.fontFamily == "sans" -> getString(R.string.font_sans)
+        prefs.fontFamily == "serif" -> getString(R.string.font_serif)
+        prefs.fontFamily == "0xproto" -> "0xProto Nerd Font"
+        prefs.fontFamily == "jetbrains" -> "JetBrains Mono Nerd Font"
         else -> getString(R.string.font_mono)
     }
 

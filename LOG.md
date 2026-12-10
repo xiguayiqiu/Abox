@@ -8,6 +8,18 @@ App 的 `+pN`（如 `0.3+p1`）只是 App 自己的修订号，不参与 abox �
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 ---
+# 2026-12-10 v0.3.2
+### 修改
+- **容器加固**：会话入口 `__entry` 安装 seccomp 黑名单（拒绝 `reboot`、`kexec_load`/`kexec_file_load`、`init_module`/`finit_module`/`delete_module`、`swapon`/`swapoff`），交互/exec/自启三类会话实测 `Seccomp: 2`；cgroup 给容器留 90% 内存（`memory.max`，写在 `/sys/fs/cgroup/apps/abox-<别名>`）；CPU 组在测试机上被 SELinux 拒绝写，日志明确降级；holder 设 `RLIMIT_CORE=0`。seccomp 是 per-thread 的，所以不在 holder 里装，而是装在每个被 exec 替换的会话进程里。
+- **版本号**：abox 二进制升到 `v0.3.2`（唯一来源 `cmd/abox/main.go` 的 `const VERSION`），APK 内置的那份与 `abox.version` 标记跟着一起升。
+
+# 2026-12-10 v0.3.1+p2
+### 修复
+- **特殊按键长按不能连发**：方向键、翻页、Home/End、Ins/Del/退格按住后到长按阈值开始连发（60ms 一颗）；ESC/Enter/Tab 不连发，避免误执行。
+- **CTRL/SHIFT 粘键不会一次性熄灭**：带粘键按特殊按键（文本或功能键）或外接键盘按键后自动清掉修饰；文本 payload 也会套用 Shift/Ctrl/Alt（如 `a` 变 `^A`、加 ESC 前缀）。
+### 修改
+- **版本号**：App 升到 `0.3.1+p2`（versionCode 304，APK 叫 `Aboxapp-v0.3.1+p2.apk`）；本版只动 App/终端，基线仍是 `0.3.1`，内置二进制已随上面的 `v0.3.2` 升级。
+
 # 2026-12-10 v0.3.1+p1
 ### 修改
 - **全新安装补齐用户目录**：拿到存储权限后同时创建 `Abox/Fonts` 与 `Abox/Background`——以前只会在下载字体时长出 Fonts，背景目录要用户自己建。

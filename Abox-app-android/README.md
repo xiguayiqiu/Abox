@@ -67,8 +67,8 @@ tmpfs 或不存在、`/debug_ramdisk` 建链接会被 SELinux 拒，都不再尝
 
 - `applicationId` 沿用 `com.yiqiu.gycore.abox`：覆盖安装能保住 su 授权、协议同意与设置。
 - `settings.json` / `profiles.json` 同名同键，落在 `filesDir`，旧设置直接可用，不写迁移代码。
-- 版本号与 abox 二进制分开：二进制是 `cmd/abox/main.go` 的 `VERSION`（v0.3.1，永远只带具体版本号），
-  App 是 `app/build.gradle` 的 `versionName`（当前 0.3.1+p1）。`+pN` 只在「只改 App、不动二进制」时 +1；
+- 版本号与 abox 二进制分开：二进制是 `cmd/abox/main.go` 的 `VERSION`（v0.3.2，永远只带具体版本号），
+  App 是 `app/build.gradle` 的 `versionName`（当前 0.3.1+p2）。`+pN` 只在「只改 App、不动二进制」时 +1；
   检查 abox 是否过旧、安装的与内置的是否同版本都忽略它，App 自更新时才比它。
 
 ## 目录

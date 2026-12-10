@@ -58,6 +58,11 @@ func RunEntry(args []string) error {
 		}
 		fmt.Fprintf(os.Stderr, "abox entry: 工作目录 %s 不存在，已用 /\n", cwd)
 	}
+	// seccomp 过滤器是 per-thread 的：必须在这个即将被 exec 替换的会话进程里装。
+	// 此时还是 root（有 CAP_SYS_ADMIN），不需要 no_new_privs；装完再降权，exec 后过滤器仍在。
+	if err := installSeccompBlacklist(); err != nil {
+		return err
+	}
 	// 降权必须在 chroot/chdir 之后、exec 之前：这三个调用都要求还是 root 才能做，
 	// 而 uid 一旦改了就读不到容器里的影子文件了。
 	if err := dropPrivilege(o); err != nil {

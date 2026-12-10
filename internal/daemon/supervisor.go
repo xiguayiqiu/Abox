@@ -461,6 +461,8 @@ func (d *supervisor) cleanup() {
 		fmt.Fprintf(os.Stderr, "abox daemon: 回收了 %d 个仍在使用 %s 的进程\n", n, m.Mount)
 	}
 	unmountAndWait(m.Mount)
+	// 容器进程都清完后再删限额组；holder 自己收尾没删掉的空组在这里兜底
+	cleanupInstanceCgroups(m.Name)
 	for _, f := range []string{"ctl.sock", "session.sock", "resolv.conf"} {
 		_ = os.Remove(filepath.Join(inst.Dir(m.Name), f))
 	}

@@ -7,7 +7,7 @@
 # 本项目不再提供 Magisk/APatch/KernelSU 模块：二进制由 App 原子写到
 # /data/local/abox/bin/abox，root shell 的 PATH 靠软链接进管理器的持久 bin 目录。
 #
-# 版本号有两个来源：abox 二进制取 cmd/abox/main.go 的 VERSION 常量（v0.3.1），
+# 版本号有两个来源：abox 二进制取 cmd/abox/main.go 的 VERSION 常量（v0.3.2），
 # App 取 Abox-app-android/app/build.gradle 的 versionName（带 +pN 修订号）。
 #
 # 两个必须记住的坑：

@@ -35,6 +35,15 @@ object SpecialKeys {
     /** 每行几颗：沿用改动前那两行七键的宽度，键面才不会忽大忽小。 */
     const val PER_ROW = 7
 
+    /**
+     * 长按应连续发送的功能键：方向/翻页/删除。
+     *
+     * ESC/Enter/Tab 长按连发只会把命令提前执行或刷屏，不算在内。
+     */
+    val REPEATABLE = setOf("@up", "@down", "@left", "@right", "@home", "@end", "@pgup", "@pgdn", "@ins", "@del", "@bs")
+
+    fun isRepeatable(payload: String): Boolean = payload in REPEATABLE
+
     /** 粘键开关。 */
     val STICKY = listOf("@ctrl", "@alt", "@shift")
 

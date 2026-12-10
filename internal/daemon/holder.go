@@ -121,6 +121,9 @@ type holder struct {
 	bootEnv  []string
 	pamEnv   []string
 	envShell string
+	// 资源限额组的落点（cgroup v2 memory / v1 cpuctl），shutdown 时尝试清理
+	cgMemoryDir string
+	cgCPUDir    string
 
 	ln       net.Listener
 	mu       sync.Mutex
@@ -150,6 +153,9 @@ func (h *holder) serve() error {
 	if err := h.prepareFS(); err != nil {
 		return fmt.Errorf("准备容器文件系统失败: %w", err)
 	}
+	// 先限额，再交给会话入口做 seccomp：后面的登录环境抓取与所有会话都继承这些约束。
+	h.setupCgroups()
+	h.hardenHolder()
 	// 标准 Linux 的登录环境在 init/PAM 之后才成立；这里没有 init，就在容器就绪后
 	// 用登录 shell 抓一次，供 exec 与自启使用。抓不到只记日志，不影响启动。
 	h.loadBootEnv()
@@ -558,6 +564,7 @@ func (h *holder) shutdown(reason string) {
 		s.kill(unix.SIGKILL)
 	}
 	sleepMs(100)
+	h.cleanupCgroups()
 	_ = mnt.UnmountTree(h.rootfs)
 	_ = os.Remove(h.sock)
 	unix.Exit(0)

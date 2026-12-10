@@ -15,6 +15,7 @@ import android.view.Surface
 import android.view.TextureView
 import android.view.Gravity
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
@@ -44,6 +45,9 @@ class TerminalActivity : AppCompatActivity() {
 
         /** 尺寸变化后等多久再同步：够覆盖一次软键盘动画。 */
         const val RESIZE_DEBOUNCE_MS = 250L
+
+        /** 特殊按键按住后的连发间隔：够快才像真实键盘。 */
+        const val KEY_REPEAT_MS = 60L
     }
 
     private lateinit var prefs: TermPrefs
@@ -75,6 +79,32 @@ class TerminalActivity : AppCompatActivity() {
     private var ctrlDown = false
     private var altDown = false
     private var shiftDown = false
+
+    // 特殊按键的按住状态：方向/翻页键到点连发，带第二 payload 的长按只发一次
+    private var heldKey: SpecialKey? = null
+    private var heldLongFired = false
+    private val keyLongPress = Runnable {
+        val k = heldKey ?: return@Runnable
+        when {
+            k.longPayload.isNotEmpty() -> {
+                heldLongFired = true
+                sendPayload(k.longPayload)
+            }
+            SpecialKeys.isRepeatable(k.payload) -> {
+                heldLongFired = true
+                pressKey(k)
+                main.postDelayed(keyRepeat, KEY_REPEAT_MS)
+            }
+            // 粘键/普通文本没有长按行为：不标记，松手仍按普通点击处理
+        }
+    }
+    private val keyRepeat = object : Runnable {
+        override fun run() {
+            val k = heldKey ?: return
+            pressKey(k)
+            main.postDelayed(this, KEY_REPEAT_MS)
+        }
+    }
 
     private val main = Handler(Looper.getMainLooper())
     private var pendingResize: Runnable? = null
@@ -193,7 +223,13 @@ class TerminalActivity : AppCompatActivity() {
 
         override fun copyModeChanged(copyMode: Boolean) {}
 
-        override fun onKeyDown(keyCode: Int, e: KeyEvent, session: TerminalSession): Boolean = false
+        override fun onKeyDown(keyCode: Int, e: KeyEvent, session: TerminalSession): Boolean {
+            if (!hasSticky() || isModifierKey(keyCode)) return false
+            // 外接键盘：粘键点亮时按一次就把修饰带上并熄灭，和屏上特殊按键保持一致
+            terminalView.handleKeyCode(keyCode, modMask())
+            clearSticky()
+            return true
+        }
 
         override fun onKeyUp(keyCode: Int, e: KeyEvent) = false
 
@@ -413,6 +449,16 @@ class TerminalActivity : AppCompatActivity() {
 
     private fun hasSticky() = ctrlDown || altDown || shiftDown
 
+    /** 粘键自身与锁定键不能吃粘键修饰，否则本来要点 Ctrl 反而发了个怪字符。 */
+    private fun isModifierKey(code: Int): Boolean = when (code) {
+        KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SHIFT_RIGHT,
+        KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_CTRL_RIGHT,
+        KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_ALT_RIGHT,
+        KeyEvent.KEYCODE_META_LEFT, KeyEvent.KEYCODE_META_RIGHT,
+        KeyEvent.KEYCODE_CAPS_LOCK, KeyEvent.KEYCODE_NUM_LOCK -> true
+        else -> false
+    }
+
     private fun clearSticky() {
         ctrlDown = false
         altDown = false
@@ -452,6 +498,7 @@ class TerminalActivity : AppCompatActivity() {
      * 设置页改完没有回调通道（两边只共用 SharedPreferences），所以 onResume 也要重跑一次。
      */
     private fun rebuildKeyRows() {
+        cancelKeyHold()
         specialKeys = SpecialKeys.decode(prefs.specialKeys)
         keyRows.removeAllViews()
         stickyViews.clear()
@@ -471,16 +518,29 @@ class TerminalActivity : AppCompatActivity() {
                 text = k.label
                 contentDescription = k.label
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                // 无障碍点击走这里；物理触控由下面的 OnTouchListener 接管（长按要连发）
                 setOnClickListener {
-                    keyHaptic(this)
+                    keyHaptic(it)
                     pressKey(k)
                 }
-                if (k.longPayload.isNotEmpty()) {
-                    // 长按是另一个 payload（比如 - 长按出 |），没有反馈就分不清自己按到了哪个
-                    setOnLongClickListener {
-                        keyHaptic(this)
-                        sendPayload(k.longPayload)
-                        true
+                setOnTouchListener { v, e ->
+                    when (e.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            keyHaptic(v)
+                            beginKeyHold(k, v)
+                            true
+                        }
+                        MotionEvent.ACTION_UP -> {
+                            v.isPressed = false
+                            finishKeyHold(k)
+                            true
+                        }
+                        MotionEvent.ACTION_CANCEL -> {
+                            v.isPressed = false
+                            cancelKeyHold()
+                            true
+                        }
+                        else -> false
                     }
                 }
             }
@@ -495,6 +555,31 @@ class TerminalActivity : AppCompatActivity() {
     /** 按键触感：档位来自终端设置，系统触感关了则整体无效。 */
     private fun keyHaptic(v: android.view.View) {
         prefs.keyHapticConstant()?.let { v.performHapticFeedback(it) }
+    }
+
+    /** 按下特殊按键：到长按阈值后连发，或发第二 payload；松手前不发普通点击。 */
+    private fun beginKeyHold(k: SpecialKey, v: View) {
+        cancelKeyHold()
+        heldKey = k
+        heldLongFired = false
+        v.isPressed = true
+        main.postDelayed(keyLongPress, ViewConfiguration.getLongPressTimeout().toLong())
+    }
+
+    /** 松手：没有触发长按行为才按普通点击发一次；粘键的开关也在这里。 */
+    private fun finishKeyHold(k: SpecialKey) {
+        // 多指同时按两颗键时后按的那颗接管了按住状态，前一颗的抬手不再单独触发
+        if (heldKey !== k) return
+        val longFired = heldLongFired
+        cancelKeyHold()
+        if (!longFired) pressKey(k)
+    }
+
+    private fun cancelKeyHold() {
+        main.removeCallbacks(keyLongPress)
+        main.removeCallbacks(keyRepeat)
+        heldKey = null
+        heldLongFired = false
     }
 
     /**
@@ -513,8 +598,32 @@ class TerminalActivity : AppCompatActivity() {
     }
 
     private fun sendPayload(payload: String) {
-        val text = SpecialKeys.expand(payload)
-        if (text.isNotEmpty()) writeString(text)
+        val raw = SpecialKeys.expand(payload)
+        if (raw.isEmpty()) return
+        if (!hasSticky()) {
+            writeString(raw)
+            return
+        }
+        // 粘键是「一次性的」：带上修饰发完就熄灭，不用再点它一次
+        writeString(applyStickyTo(raw))
+        clearSticky()
+    }
+
+    /** 把点亮的粘键套到特殊按键的文本 payload 上（单字符才谈得上修饰）。 */
+    private fun applyStickyTo(text: String): String {
+        if (text.length != 1) return text
+        var c = text[0]
+        if (shiftDown && c in 'a'..'z') c = c.uppercaseChar()
+        if (ctrlDown) {
+            c = when {
+                c in 'a'..'z' -> (c.code - 96).toChar()   // a -> 0x01
+                c in '@'..'_' -> (c.code - 64).toChar()   // @ -> 0x00, [ -> ESC
+                c == '?' -> 0x7f.toChar()
+                else -> c
+            }
+        }
+        val out = c.toString()
+        return if (altDown) "\u001b" + out else out
     }
 
     /** 把功能键连同当前粘键修饰交给 TerminalView，发完熄灭粘键（Termux 行为）。 */
@@ -809,6 +918,8 @@ class TerminalActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        // 退到后台还按着方向键时别继续往会话里灌输入
+        cancelKeyHold()
         // 看不见就停解码：终端挂着不动时不该继续吃电
         runCatching { if (videoPlayer?.isPlaying == true) videoPlayer?.pause() }
     }

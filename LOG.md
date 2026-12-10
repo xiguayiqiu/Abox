@@ -8,6 +8,12 @@ App 的 `+pN`（如 `0.3+p1`）只是 App 自己的修订号，不参与 abox �
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 ---
+# 2026-12-10 v0.3.3
+### 修复
+- **App 启动的容器里 glibc 程序被 SIGSYS 杀掉（退出码 159）**：App 用 `su -c` 拉起 abox 时，Android 应用级的 seccomp 过滤器链会一路带进容器；su 之后它处于「链还在、`Seccomp: 0`」的休眠状态，glibc 本来不受影响。v0.3.2 在会话入口再装一层过滤器，`prctl(PR_SET_SECCOMP)` 会把这条继承链一起激活，Kali 的 bash/dash、coreutils 这类 glibc 程序一启动就踩到应用白名单外的 syscall 收到 SIGSYS；Alpine/busybox（musl）和 adb/root 直启的实例不受影响。现在入口检测到已有继承过滤器（`Seccomp_filters > 0`）就**跳过本层黑名单并写入日志**，容器恢复可运行；adb、root 终端、开机服务这类干净起点仍在入口安装黑名单。
+- **跳过黑名单不会放过 reboot/kexec/模块加载**：会话入口无条件从 capability bounding set 丢掉 `CAP_SYS_BOOT`（`reboot`、`kexec_load`/`kexec_file_load`）与 `CAP_SYS_MODULE`（`init_module`/`finit_module`/`delete_module`）。这层不依赖 seccomp，App 启动的容器里照样生效，bset 只能缩小，容器内 setuid-root 也加不回来。`CAP_SYS_ADMIN` 保留给容器内 mount，所以 `swapon`/`swapoff` 只在能装黑名单的干净起点上被拦。
+- **版本号**：abox 二进制升到 `v0.3.3`（唯一来源 `cmd/abox/main.go` 的 `const VERSION`），APK 内置的那份与 `abox.version` 标记跟着一起升。
+
 # 2026-12-10 v0.3.2
 ### 修改
 - **容器加固**：会话入口 `__entry` 安装 seccomp 黑名单（拒绝 `reboot`、`kexec_load`/`kexec_file_load`、`init_module`/`finit_module`/`delete_module`、`swapon`/`swapoff`），交互/exec/自启三类会话实测 `Seccomp: 2`；cgroup 给容器留 90% 内存（`memory.max`，写在 `/sys/fs/cgroup/apps/abox-<别名>`）；CPU 组在测试机上被 SELinux 拒绝写，日志明确降级；holder 设 `RLIMIT_CORE=0`。seccomp 是 per-thread 的，所以不在 holder 里装，而是装在每个被 exec 替换的会话进程里。

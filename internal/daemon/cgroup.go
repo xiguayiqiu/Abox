@@ -225,8 +225,10 @@ func (h *holder) hardenHolder() {
 	if err := unix.Setrlimit(unix.RLIMIT_CORE, &unix.Rlimit{Cur: 0, Max: 0}); err != nil {
 		fmt.Fprintf(os.Stderr, "abox holder(%s): RLIMIT_CORE=0 设置失败（忽略）: %v\n", h.name, err)
 	}
-	fmt.Fprintf(os.Stderr, "abox holder(%s): seccomp 黑名单将在每个会话入口启用：%s\n",
+	fmt.Fprintf(os.Stderr, "abox holder(%s): seccomp 黑名单按会话入口启用（已继承外来过滤器链时跳过）：%s\n",
 		h.name, strings.Join(seccompDeniedNames(), "/"))
+	fmt.Fprintf(os.Stderr, "abox holder(%s): 会话入口无条件从 bounding set 丢弃：%s\n",
+		h.name, strings.Join(droppedCapabilityNames(), "/"))
 }
 
 // cleanupCgroups 先把自己挪回父组再删限额组；删不掉（还有僵尸/残留进程）只记日志。

@@ -17,8 +17,6 @@
     <string name="install_binary">abox binary</string>
     <string name="install_state_installed">Installed</string>
     <string name="install_not_installed">Not installed</string>
-    <!-- 1=ver -->
-    <string name="install_embedded_version">Bundled in the app: %1$s</string>
     <string name="install_installed_version">Installed version</string>
     <string name="install_path_link">PATH link</string>
     <!-- 1=link -->

@@ -17,8 +17,6 @@
     <string name="install_binary">abox 二进制</string>
     <string name="install_state_installed">已安装</string>
     <string name="install_not_installed">未安装</string>
-    <!-- 1=ver -->
-    <string name="install_embedded_version">App 内置 %1$s</string>
     <string name="install_installed_version">已装版本</string>
     <string name="install_path_link">PATH 链接</string>
     <!-- 1=link -->

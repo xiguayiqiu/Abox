@@ -37,6 +37,37 @@ func TestSeccompProgramContainsDeniedAndAllowsRest(t *testing.T) {
 	}
 }
 
+func TestParseSeccompStatus(t *testing.T) {
+	status := "Name:\tabox\n" +
+		"NoNewPrivs:\t0\n" +
+		"Seccomp:\t2\n" +
+		"Seccomp_filters:\t1\n"
+	if mode, filters := parseSeccompStatus(status); mode != 2 || filters != 1 {
+		t.Fatalf("解析应得到 mode=2 filters=1，实际 mode=%d filters=%d", mode, filters)
+	}
+	// 老内核没有 Seccomp_filters 行：按 0 处理，照常安装。
+	if mode, filters := parseSeccompStatus("Seccomp:\t0\n"); mode != 0 || filters != 0 {
+		t.Fatalf("缺行时应为 0/0，实际 mode=%d filters=%d", mode, filters)
+	}
+}
+
+func TestDroppedCapabilitiesKeepSysAdmin(t *testing.T) {
+	got := map[uintptr]string{}
+	for _, c := range droppedCapabilities {
+		got[c.cap] = c.name
+	}
+	if _, ok := got[unix.CAP_SYS_BOOT]; !ok {
+		t.Fatal("应从 bounding set 丢弃 CAP_SYS_BOOT（reboot/kexec）")
+	}
+	if _, ok := got[unix.CAP_SYS_MODULE]; !ok {
+		t.Fatal("应从 bounding set 丢弃 CAP_SYS_MODULE（加载/卸载模块）")
+	}
+	// CAP_SYS_ADMIN 要留给容器内 mount；swapon 只能靠 seccomp 黑名单，不能在这里动。
+	if _, ok := got[unix.CAP_SYS_ADMIN]; ok {
+		t.Fatal("不能丢弃 CAP_SYS_ADMIN：容器内 mount 需要它")
+	}
+}
+
 func TestMemoryAndCPUFormula(t *testing.T) {
 	if got := memoryLimitBytes(1000); got != 900 {
 		t.Fatalf("内存应留 10%%: %d", got)

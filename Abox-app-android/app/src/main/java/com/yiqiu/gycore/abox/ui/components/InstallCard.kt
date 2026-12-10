@@ -138,7 +138,7 @@ fun InstallCard(vm: AboxViewModel, modifier: Modifier = Modifier) {
                 ) {
                     StatusChip(s.aboxVersion, Tone.NEUTRAL)
                     if (versionMismatch) {
-                        StatusChip(stringResource(R.string.install_embedded_version, s.embeddedVersion), Tone.STALE)
+                        StatusChip(s.embeddedVersion, Tone.STALE)
                     }
                 }
             }

@@ -43,6 +43,17 @@ func RunEntry(args []string) error {
 			fmt.Fprintf(os.Stderr, "abox entry: 设置控制终端失败（忽略）: %v\n", err)
 		}
 	}
+	// 先剥掉危险能力，再装 seccomp：PR_CAPBSET_DROP 也是 prctl，放在过滤器安装前跑，
+	// 免得被继承来的应用策略按参数拦截；这层不依赖 seccomp，App 启动的会话也生效。
+	if err := dropDangerousCapabilities(); err != nil {
+		return err
+	}
+	// seccomp 过滤器是 per-thread 的：必须在这个即将被 exec 替换的会话进程里装。
+	// 必须在 chroot 之前：判断「已继承过滤器链」要读宿主 /proc，容器里不一定挂了 /proc。
+	// 此时还是 root（有 CAP_SYS_ADMIN），不需要 no_new_privs；exec 后过滤器仍在。
+	if err := installSeccompBlacklist(); err != nil {
+		return err
+	}
 	if rootfs != "" {
 		if err := unix.Chroot(rootfs); err != nil {
 			return fmt.Errorf("chroot %s: %w", rootfs, err)
@@ -57,11 +68,6 @@ func RunEntry(args []string) error {
 			return fmt.Errorf("进入 %s 失败: %w", cwd, err)
 		}
 		fmt.Fprintf(os.Stderr, "abox entry: 工作目录 %s 不存在，已用 /\n", cwd)
-	}
-	// seccomp 过滤器是 per-thread 的：必须在这个即将被 exec 替换的会话进程里装。
-	// 此时还是 root（有 CAP_SYS_ADMIN），不需要 no_new_privs；装完再降权，exec 后过滤器仍在。
-	if err := installSeccompBlacklist(); err != nil {
-		return err
 	}
 	// 降权必须在 chroot/chdir 之后、exec 之前：这三个调用都要求还是 root 才能做，
 	// 而 uid 一旦改了就读不到容器里的影子文件了。

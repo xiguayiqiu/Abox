@@ -51,4 +51,7 @@
 
     <string name="help_item15_q">容器里没有声音（mpv 最后报 Audio: no audio）</string>
     <string name="help_item15_a">abox 不提供音频通路：容器是类 chroot，只共享内核。直接写 /dev/snd 在真机上进不了 PREPARE（EINVAL），走 Android 自己的通路（OpenSL ES / AudioTrack）又要经 binder 找 audioserver，容器里没有。属于接受下来的限制。</string>
+
+    <string name="help_item16_q">Abox 的隔离能挡住什么？安全边界在哪？</string>
+    <string name="help_item16_a">容器是类 chroot：只换文件系统视图，和 Android 共用同一个内核——没有虚拟机，也没有内核隔离。所以容器里能做的事天然会作用到整机。比如容器里带着 glibc 的 libc.so.6，一行 python / ctypes 调 reboot() 就能让设备关机（Android 原生没有 libc.so.6，这类 payload 只在容器里成立）。\n\nabox 不是安全沙箱，它只封住几条已知会直接打到内核或整机的路径：\n· 从 adb / root 终端 / 开机服务这类干净起点启动的实例：seccomp 拦 reboot、kexec、加载/卸载内核模块与 swapon / swapoff，统一回 EPERM。\n· App 用 su 启动的实例：会话继承了 Android 应用级 seccomp 链，再叠一层过滤器会把它一并激活、让容器里的 glibc 程序收到 SIGSYS；这类实例改从 capability bounding set 丢掉 CAP_SYS_BOOT 与 CAP_SYS_MODULE，reboot / kexec / 模块加载同样回 EPERM，setuid-root 也拿不回来，但 swapon / swapoff（需要 CAP_SYS_ADMIN，和容器内 mount 共用）拦不住。\n· 另外还有：私有 mount namespace（容器内挂载不传播回 Android）、cgroup 内存/CPU 限额、RLIMIT_CORE=0。\n\n明确不承诺的：写 /proc/sysrq-trigger、直接写块设备/刷分区、杀或注入 Android 进程、写 sysfs 或关 SELinux、共享网络时改网络、没有 PID/IPC namespace、fork 炸弹、内核 0day。结论是容器里就是 root，别把不信任的程序跑在里面。\n\n下面两条命令用来看当前边界：Seccomp / CapBnd 的实际状态；那条 reboot payload 在新版应当回 Operation not permitted（在没防护的旧版里会真的关机，只用来验证）。</string>
 </resources>

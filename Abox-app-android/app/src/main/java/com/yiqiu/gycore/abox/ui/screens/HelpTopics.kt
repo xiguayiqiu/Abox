@@ -42,6 +42,7 @@ val HELP_TOPICS = listOf(
         extra = R.string.help_item14_why, more = R.string.help_item14_more,
         target = ProgramHelpActivity::class.java),
     HelpTopic(R.string.help_item15_q, R.string.help_item15_a),
+    HelpTopic(R.string.help_item16_q, R.string.help_item16_a, R.string.help_item16_cmd),
 )
 
 /** 按问题资源 id 找回条目；详情页的 Intent 带的就是它。 */

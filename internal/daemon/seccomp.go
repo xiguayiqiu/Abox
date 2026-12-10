@@ -2,6 +2,9 @@ package daemon
 
 import (
 	"fmt"
+	"os"
+	"strconv"
+	"strings"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -45,9 +48,47 @@ func seccompDeniedNames() []string {
 	return names
 }
 
-// installSeccompBlacklist 在 holder 里装一次过滤器：holder 及其所有会话进程都会继承，
-// 容器内 root 也无法把过滤器拆掉。需要 CAP_SYS_ADMIN；装不上按硬失败处理。
+// seccompStatus 从 /proc/self/status 读当前线程的 seccomp 模式与过滤器链长度。
+func seccompStatus() (mode, filters int, err error) {
+	data, err := os.ReadFile("/proc/self/status")
+	if err != nil {
+		return 0, 0, err
+	}
+	mode, filters = parseSeccompStatus(string(data))
+	return mode, filters, nil
+}
+
+func parseSeccompStatus(status string) (mode, filters int) {
+	for _, line := range strings.Split(status, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) != 2 {
+			continue
+		}
+		switch fields[0] {
+		case "Seccomp:":
+			mode, _ = strconv.Atoi(fields[1])
+		case "Seccomp_filters:":
+			filters, _ = strconv.Atoi(fields[1])
+		}
+	}
+	return mode, filters
+}
+
+// installSeccompBlacklist 在会话入口装过滤器，exec 之后随线程保留，容器内 root 也拆不掉。
+// 需要 CAP_SYS_ADMIN；装不上按硬失败处理。
+//
+// 已经继承过滤器链时不能装：App 用 `su -c` 拉起 abox 时，Android 应用级的 seccomp 链会
+// 一路带进容器，而 su 之后它处于「链还在、mode=0」的休眠状态（glibc 程序本来不受影响）。
+// 这时再 prctl(PR_SET_SECCOMP) 会把 mode 切回 FILTER，连带把那条继承链一起激活，
+// 容器里 glibc 的程序（bash/dash/coreutils）一启动就踩到应用白名单外的 syscall 被 SIGSYS 杀掉。
+// 所以只在自己是「干净起点」时安装：adb/root 终端、开机服务这类没有继承链的启动路径。
 func installSeccompBlacklist() error {
+	if mode, filters, err := seccompStatus(); err == nil && filters > 0 {
+		fmt.Fprintf(os.Stderr, "abox entry: 已继承 seccomp 过滤器（filters=%d mode=%d），跳过黑名单安装："+
+			"再叠一层会把继承来的策略一起激活，容器里的 glibc 程序会被 SIGSYS；"+
+			"reboot/kexec/模块加载已由 capability bounding set 兜底\n", filters, mode)
+		return nil
+	}
 	filters := seccompProgram()
 	prog := unix.SockFprog{Len: uint16(len(filters)), Filter: &filters[0]}
 	if err := unix.Prctl(unix.PR_SET_SECCOMP, unix.SECCOMP_MODE_FILTER,

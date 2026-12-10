@@ -271,6 +271,13 @@
     <string name="update_apk_downloaded">APK 已下载到 Download/Abox，请在文件管理器里点开安装</string>
     <string name="update_file_downloaded">已下载到 Download/Abox</string>
     <string name="update_apk_hint">APK 已下载到 Download/Abox，请在文件管理器点开安装（或允许“安装未知应用”）。</string>
+    <!-- 1=百分比 -->
+    <string name="update_progress">下载中… %1$d%%</string>
+    <string name="update_mt_title">下载完成</string>
+    <!-- 1=文件名 -->
+    <string name="update_mt_body">已保存到 Download/Abox/%1$s。\n请用 MT 管理器打开并安装——系统安装器可能提示「安装包损坏」。</string>
+    <string name="update_mt_ok">知道了</string>
+    <string name="update_mt_open">打开 MT 管理器</string>
 
     <!-- ==================== settings ==================== -->
     <string name="settings_language">语言</string>

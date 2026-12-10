@@ -51,6 +51,10 @@ class TerminalActivity : AppCompatActivity() {
     private lateinit var sessionStrip: LinearLayout
     private var liveSessions: List<AboxSession> = emptyList()
     private var sessionsLoading = false
+    /** 当前会话的本地管道是否还活着：exit 之后不能再用 sessionNo 把号码画回会话条。 */
+    private var currentAlive = false
+    /** 正在被杀的会话号：abox 列表要等进程回收才更新，先本地过滤，避免 × 之后又冒回来。 */
+    private val pendingKill = HashSet<Int>()
     private lateinit var keyRows: LinearLayout
     private var specialKeys: List<SpecialKey> = SpecialKeys.DEFAULT
     private val stickyViews = HashMap<String, MutableList<TextView>>()
@@ -102,10 +106,12 @@ class TerminalActivity : AppCompatActivity() {
             // 切会话时旧那条本地管道也会回调这里：它不代表当前会话断了，
             // 照旧写「已断开」会把刚连上的新会话标成掉的。
             if (finishedSession !== session) return
+            currentAlive = false
             statusText.text = getString(R.string.disconnected)
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
             imm.hideSoftInputFromWindow(terminalView.windowToken, 0)
             // 会话自己走掉了（exit / Ctrl+D）：从会话条上摘掉，别留个接不回去的号
+            rebuildSessionBar()
             refreshSessions()
         }
 
@@ -443,6 +449,7 @@ class TerminalActivity : AppCompatActivity() {
             { _, _ -> syncWinsize(force = false) },
         )
         session = s
+        currentAlive = true
         lastSentSize = size[0] to size[1]
         terminalView.attachSession(s)
         terminalView.requestFocus()
@@ -466,13 +473,15 @@ class TerminalActivity : AppCompatActivity() {
         titleText.text = getString(R.string.session_title, instanceName, sessionNo)
         session?.finishIfRunning()
         session = null
+        currentAlive = false
         startSession()
         refreshSessions()
     }
 
     /** 下一个没被占用的会话号；拿不到列表时退化成当前号 +1。 */
     private fun nextFreeSession(): Int {
-        val used = liveSessions.map { it.id }.toSet()
+        // 待杀的号也不能复用：abox 那边可能还没回收完，抢同一个号会撞上正在走的会话
+        val used = liveSessions.map { it.id }.toSet() + pendingKill
         var n = sessionNo + 1
         while (n in used) n++
         return n
@@ -487,7 +496,11 @@ class TerminalActivity : AppCompatActivity() {
             main.post {
                 sessionsLoading = false
                 // 拿不到（旧版 abox、su 被拒）就保留上一次的样子，别让会话条闪成空
-                if (list != null) liveSessions = list
+                if (list != null) {
+                    liveSessions = list
+                    // 列表里已经没有的待杀号可以忘掉了；还在的继续过滤，等 abox 回收完
+                    pendingKill.removeAll { id -> list.none { it.id == id } }
+                }
                 rebuildSessionBar()
             }
         }.start()
@@ -502,7 +515,8 @@ class TerminalActivity : AppCompatActivity() {
         val head = newChip("$instanceName ▾", getString(R.string.pick_instance))
         head.setOnClickListener { showInstances() }
         sessionStrip.addView(head)
-        for (id in (liveSessions.map { it.id } + sessionNo).distinct().sorted()) {
+        for (id in (liveSessions.map { it.id }.filter { it !in pendingKill } +
+            listOfNotNull(sessionNo.takeIf { currentAlive })).distinct().sorted()) {
             val chip = layoutInflater.inflate(R.layout.item_session_chip, sessionStrip, false) as LinearLayout
             chip.findViewById<TextView>(R.id.chip_no).text = id.toString()
             chip.contentDescription = getString(R.string.session_chip, id)
@@ -549,6 +563,8 @@ class TerminalActivity : AppCompatActivity() {
         titleText.text = getString(R.string.session_title, instanceName, sessionNo)
         session?.finishIfRunning()
         session = null
+        currentAlive = false
+        pendingKill.clear()
         startSession()
         refreshSessions()
     }
@@ -560,16 +576,28 @@ class TerminalActivity : AppCompatActivity() {
         }
 
     private fun killSession(id: Int) {
+        // 已经退出（本地管道已结束）的当前会话没有可杀的远端进程：× 只负责把它
+        // 从条上摘掉，绝不能「杀掉当前 → 自动开新号」——否则每点一次 × 就多一个会话。
+        if (id == sessionNo && !currentAlive) {
+            rebuildSessionBar()
+            refreshSessions()
+            return
+        }
+        if (id in pendingKill) return
         val cmd = AboxEnv.killCommandFor(instanceName, id)
         if (cmd == null) {
             statusText.text = getString(R.string.no_abox)
             return
         }
+        pendingKill.add(id)
+        // 立刻从条上摘掉：abox 要等进程回收后才从列表里消失，晚这一拍就会「点掉又冒回来」
+        rebuildSessionBar()
         Thread {
             val r = runCatching { AboxEnv.runSuShell(cmd) }.getOrNull()
             main.post {
-                val why = r?.first?.trim()?.lines()?.lastOrNull { it.isNotBlank() }
                 if (r == null || r.second != 0) {
+                    pendingKill.remove(id)
+                    val why = r?.first?.trim()?.lines()?.lastOrNull { it.isNotBlank() }
                     statusText.text = why ?: getString(R.string.kill_failed)
                     refreshSessions()
                     return@post
@@ -577,12 +605,20 @@ class TerminalActivity : AppCompatActivity() {
                 statusText.text = getString(R.string.kill_done, id)
                 liveSessions = liveSessions.filter { it.id != id }
                 if (id == sessionNo) {
-                    // 杀掉的是眼前这台：落到还活着的会话上，一个不剩就开新号。
-                    // 停在一个已经没了的号上，看着就像终端坏了。
-                    switchTo(liveSessions.firstOrNull()?.id ?: nextFreeSession())
-                } else {
-                    rebuildSessionBar()
+                    // 杀掉的是眼前这台：只切到还活着的邻居；一个不剩就停在这里，
+                    // 让用户按「＋」再开——× 的语义是关掉，不是换个号接着开
+                    currentAlive = false
+                    session?.finishIfRunning()
+                    session = null
+                    val next = liveSessions.firstOrNull()?.id
+                    if (next != null) {
+                        switchTo(next)
+                    } else {
+                        statusText.text = getString(R.string.disconnected)
+                    }
                 }
+                rebuildSessionBar()
+                refreshSessions()
             }
         }.start()
     }

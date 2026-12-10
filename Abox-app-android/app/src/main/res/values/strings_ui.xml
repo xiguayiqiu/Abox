@@ -270,6 +270,13 @@
     <string name="update_apk_downloaded">The APK was downloaded to Download/Abox — open it in a file manager to install</string>
     <string name="update_file_downloaded">Downloaded to Download/Abox</string>
     <string name="update_apk_hint">The APK was downloaded to Download/Abox — open it in a file manager to install (or allow “Install unknown apps”).</string>
+    <!-- 1=percent -->
+    <string name="update_progress">Downloading… %1$d%%</string>
+    <string name="update_mt_title">Download complete</string>
+    <!-- 1=file name -->
+    <string name="update_mt_body">Saved to Download/Abox/%1$s.\nOpen it with MT Manager to install — the system installer may report the package is corrupt.</string>
+    <string name="update_mt_ok">Got it</string>
+    <string name="update_mt_open">Open MT Manager</string>
 
     <!-- ==================== settings ==================== -->
     <string name="settings_language">Language</string>

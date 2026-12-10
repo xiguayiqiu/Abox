@@ -1,8 +1,6 @@
 package com.yiqiu.gycore.abox.update
 
 import android.content.Context
-import android.content.Intent
-import androidx.core.content.FileProvider
 import com.yiqiu.gycore.abox.R
 import com.yiqiu.gycore.abox.core.Outcome
 import com.yiqiu.gycore.abox.core.Paths
@@ -111,9 +109,16 @@ class AppUpdater(
 
     /**
      * 下载资产到共享 Download/Abox 目录（经 su 写入，与 Wails 版同一落点），
-     * 进度按 300ms 节流发到 LogBus 的 update session。
+     * 进度按 300ms 节流发到 LogBus 的 update session，并回调给界面画进度条。
+     *
+     * 下载完成后**不**拉起系统安装器：这份 APK 经 root 写入共享目录，
+     * 部分 ROM 的包管理器会把它报成「安装包损坏」，提示用户用 MT 管理器打开安装更稳。
      */
-    suspend fun download(tag: String, assetName: String = ""): Outcome<DownloadedFile> =
+    suspend fun download(
+        tag: String,
+        assetName: String = "",
+        onProgress: ((written: Long, total: Long) -> Unit)? = null,
+    ): Outcome<DownloadedFile> =
         withContext(Dispatchers.IO) {
             val (releases, _, err) = releasesCached()
             if (err != null) return@withContext Outcome.fail(tr[R.string.update_release_fetch_failed, err])
@@ -147,6 +152,7 @@ class AppUpdater(
                 if (now - lastEmit > 300) {
                     lastEmit = now
                     logs.emit("update", "progress", "$written/$total")
+                    onProgress?.invoke(written, total)
                 }
             }
             conn.disconnect()
@@ -159,21 +165,12 @@ class AppUpdater(
                 return@withContext Outcome.fail(tr[R.string.common_write_failed, r.stderr.trim()], r.exitCode)
             }
             logs.emit("update", "ok", tr[R.string.common_downloaded, dest])
+            onProgress?.invoke(done, total)
             Outcome.ok(
                 DownloadedFile(dest, done, asset.name, asset.name.lowercase().endsWith(".apk")),
                 tr[R.string.update_downloaded_to, dest],
             )
         }
-
-    /** 交给系统安装器；APK 在共享目录，必须经 FileProvider 授权 URI。 */
-    fun installIntent(path: String): Intent {
-        val file = java.io.File(path)
-        val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
-        return Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-    }
 
     private var lastError = ""
 

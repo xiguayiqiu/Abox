@@ -178,6 +178,9 @@ exit 1
         val items = ArrayList<AboxSession>(arr.length())
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
+            // finished 的会话接不回去（abox shell 会把它换成一个新进程），
+            // 列出来只会多一个点了就“复活”的幽灵号
+            if (o.optBoolean("finished")) continue
             val id = o.optString("id").toIntOrNull() ?: continue
             items.add(AboxSession(id, o.optInt("pid"), o.optInt("clients")))
         }

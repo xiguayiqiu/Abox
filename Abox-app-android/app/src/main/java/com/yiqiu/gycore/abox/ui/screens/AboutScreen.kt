@@ -1,5 +1,7 @@
 package com.yiqiu.gycore.abox.ui.screens
 
+import android.content.Context
+import android.content.Intent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,13 +16,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -40,6 +45,7 @@ import com.yiqiu.gycore.abox.ui.components.Mono
 import com.yiqiu.gycore.abox.ui.components.StatusChip
 import com.yiqiu.gycore.abox.ui.components.Tone
 import com.yiqiu.gycore.abox.update.AppUpdater
+import com.yiqiu.gycore.abox.update.DownloadedFile
 import com.yiqiu.gycore.abox.update.UpdateInfo
 import kotlinx.coroutines.launch
 
@@ -180,7 +186,10 @@ private fun UpdateCard(updater: AppUpdater) {
     var info by remember { mutableStateOf<UpdateInfo?>(null) }
     var checking by remember { mutableStateOf(false) }
     var downloading by remember { mutableStateOf(false) }
+    var progress by remember { mutableStateOf<Float?>(null) }
+    var downloaded by remember { mutableStateOf<DownloadedFile?>(null) }
     var notice by remember { mutableStateOf("") }
+    val mtIntent = remember(context) { mtManagerIntent(context) }
 
     MCard(title = stringResource(R.string.update_check_title), actions = {
         OutlinedButton(
@@ -214,22 +223,49 @@ private fun UpdateCard(updater: AppUpdater) {
                     enabled = !downloading,
                     onClick = {
                         downloading = true
+                        progress = 0f
                         scope.launch {
-                            val res = updater.download(i.latest)
+                            val res = updater.download(i.latest, onProgress = { written, total ->
+                                scope.launch {
+                                    progress = if (total > 0) {
+                                        (written.toFloat() / total).coerceIn(0f, 1f)
+                                    } else {
+                                        null
+                                    }
+                                }
+                            })
                             downloading = false
+                            progress = null
                             val file = res.data
                             if (file != null) {
-                                notice = context.getString(R.string.update_apk_downloaded)
-                                runCatching {
-                                    context.startActivity(updater.installIntent(file.path))
-                                }
+                                // 不拉起系统安装器：经 root 写进共享目录的 APK，
+                                // 部分 ROM 的包管理器会报「安装包损坏」
+                                downloaded = file
                             } else {
                                 notice = res.error ?: context.getString(R.string.update_download_failed)
-
                             }
                         }
                     },
                 ) { Text(stringResource(R.string.update_download_btn)) }
+                if (downloading) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(top = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        val p = progress
+                        if (p == null) {
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                        } else {
+                            LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
+                        }
+                        Text(
+                            if (p == null) stringResource(R.string.update_phase_downloading)
+                            else stringResource(R.string.update_progress, (p * 100).toInt()),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
         }
         if (notice.isNotEmpty()) {
@@ -241,4 +277,35 @@ private fun UpdateCard(updater: AppUpdater) {
             )
         }
     }
+
+    downloaded?.let { file ->
+        AlertDialog(
+            onDismissRequest = { downloaded = null },
+            title = { Text(stringResource(R.string.update_mt_title)) },
+            text = { Text(stringResource(R.string.update_mt_body, file.name)) },
+            confirmButton = {
+                Button(onClick = { downloaded = null }) {
+                    Text(stringResource(R.string.update_mt_ok))
+                }
+            },
+            dismissButton = {
+                if (mtIntent != null) {
+                    TextButton(onClick = {
+                        downloaded = null
+                        runCatching { context.startActivity(mtIntent) }
+                    }) { Text(stringResource(R.string.update_mt_open)) }
+                }
+            },
+        )
+    }
+}
+
+/** MT 管理器的启动 Intent；没装就返回 null，弹窗上不显示那个按钮。 */
+private fun mtManagerIntent(context: Context): Intent? {
+    for (pkg in listOf("bin.mt.plus", "bin.mt.plus.canary")) {
+        context.packageManager.getLaunchIntentForPackage(pkg)?.let {
+            return it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+    return null
 }

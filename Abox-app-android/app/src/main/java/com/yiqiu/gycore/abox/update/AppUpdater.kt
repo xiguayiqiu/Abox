@@ -93,12 +93,11 @@ class AppUpdater(
         )
     }
 
-    /** APK 自己的版本名；读不到包信息就返回空串，让调用方按「不知道」处理而不是按 0 比。 */
+    /** APK 自己的 versionName；读不到包信息就返回空串，让调用方按「不知道」处理而不是按 0 比。 */
     private fun appVersion(): String {
-        val raw = runCatching {
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull().orEmpty()
-        return Versions.parse(raw).ifEmpty { "" }
+        return runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+        }.getOrDefault("").trim()
     }
 
     suspend fun changelog(tag: String): Outcome<Changelog> = withContext(Dispatchers.IO) {

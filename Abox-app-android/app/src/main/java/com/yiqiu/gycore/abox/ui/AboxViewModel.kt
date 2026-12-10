@@ -76,6 +76,10 @@ class AboxViewModel(app: Application) : AndroidViewModel(app) {
     /** 设备上的 abox 低于 [com.yiqiu.gycore.abox.core.AboxCompat.MIN_ABOX_VERSION]。 */
     val aboxOutdated: StateFlow<Boolean> = _aboxOutdated.asStateFlow()
 
+    private val _installTick = MutableStateFlow(0)
+    /** 安装卡片的「重新检查」信号：从版本过旧弹窗里重装成功后，卡片上的版本也要跟着变。 */
+    val installTick: StateFlow<Int> = _installTick.asStateFlow()
+
     private val _aboxUpgrading = MutableStateFlow(false)
     val aboxUpgrading: StateFlow<Boolean> = _aboxUpgrading.asStateFlow()
 
@@ -94,6 +98,7 @@ class AboxViewModel(app: Application) : AndroidViewModel(app) {
             setMessage(res?.error ?: "")
         } else {
             refreshEnv()
+            _installTick.value += 1
             setMessage(container.tr[R.string.abox_upgraded_restart_hint])
         }
     }

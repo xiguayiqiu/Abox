@@ -250,6 +250,9 @@ exit 0
         v.stdout.trim().lineSequence().filter { it.isNotBlank() }.forEach { log(session, "out", it) }
         // 刚写的就是新版，让 runner 重新解析一次，别抱着旧缓存。
         bin.resetCache()
+        // 解析路径也钉回落点：settings 里可能还留着早先探测到的旧副本路径
+        // （/data/local/tmp/abox 之类），不更新的话 detect() 仍先命它，界面一直报版本过旧。
+        settings.saveBlocking(st.copy(aboxPath = dst))
 
         var msg = tr[R.string.install_installed_to, dst, v.firstOutLine()]
         val where = linkIntoPath(dst)

@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,6 +62,7 @@ fun InstallCard(vm: AboxViewModel, modifier: Modifier = Modifier) {
     var logSession by remember { mutableStateOf("install") }
     val logLines = remember { androidx.compose.runtime.mutableStateListOf<LogLine>() }
     val scope = rememberCoroutineScope()
+    val installTick by vm.installTick.collectAsState()
 
     suspend fun refresh() {
         loading = true
@@ -74,7 +76,7 @@ fun InstallCard(vm: AboxViewModel, modifier: Modifier = Modifier) {
         vm.refreshEnv()
     }
 
-    LaunchedEffect(Unit) { refresh() }
+    LaunchedEffect(installTick) { refresh() }
 
     LaunchedEffect(logSession) {
         vm.logs.filter { it.session == logSession }.collect { logLines.add(it) }

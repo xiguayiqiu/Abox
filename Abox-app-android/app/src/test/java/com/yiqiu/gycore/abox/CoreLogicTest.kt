@@ -30,6 +30,18 @@ class CoreLogicTest {
     }
 
     @Test
+    fun `加 p 后缀只属于 App 不参与 abox 版本比较`() {
+        // 二进制永远是不带 +pN 的具体版本；App 修订号不能把 0.3+p1 变成 0.3.1。
+        assertEquals("0.3", Versions.base("0.3+p1"))
+        assertEquals(0, Versions.cmp("v0.3", "0.3+p1"))
+        assertEquals(0, Versions.cmp("v0.3+p1", "0.3+p3"))
+        // App 自更新则相反：同基础版本，p 号大的才是新版。
+        assertTrue(Versions.newer("v0.3+p2", "0.3+p1"))
+        assertFalse(Versions.newer("v0.3", "0.3+p1"))
+        assertTrue(Versions.newer("v0.3.1+p1", "0.3+p9"))
+    }
+
+    @Test
     fun `批量 su 输出的三段切分`() {
         val out = "@@VER@@\nv0.2.1\n@@CHK@@\n{\"runnable\":true}\n@@PS@@\n[{\"name\":\"a\"}]"
         val (ver, chk, ps) = AboxCli.splitMarks(out)

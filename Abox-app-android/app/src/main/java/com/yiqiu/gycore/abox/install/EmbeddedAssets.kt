@@ -16,12 +16,18 @@ class EmbeddedAssets(private val context: Context) {
     /**
      * 内置二进制的版本线。
      *
-     * 模块 zip 删了，module.prop 里的 version= 也就没了来源；APK 的 versionName 与
-     * cmd/abox/main.go 的 VERSION 同源（见 app/build.gradle 的注释），拿它当内置版本。
+     * 读 make 阶段随 APK 打进来的 abox.version（内容就是 cmd/abox/main.go 的 VERSION）；
+     * 模块 zip 删了，module.prop 里的 version= 也就没了来源。旧 APK 没有这份标记时
+     * 回退到 APK 的 versionName——它带 App 修订号 +pN，但 abox 版本比较会忽略这一段，
+     * 所以不会因此把「内置的 App 版本（带 +pN）」当成另一个 abox 版本。
      */
-    fun version(): String = runCatching {
-        context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
-    }.getOrDefault("")
+    fun version(): String {
+        val embedded = read(ABOX_ASSET_VERSION)?.toString(Charsets.UTF_8).orEmpty().trim()
+        if (embedded.isNotEmpty()) return embedded
+        return runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+        }.getOrDefault("")
+    }
 
     /**
      * 把内置二进制原样导出到 App 自己的 cacheDir，返回该文件；资产缺失返回 null。
@@ -92,6 +98,7 @@ class EmbeddedAssets(private val context: Context) {
         const val ARUN_ASSET = "arun"
         const val ARUN_MAN_ASSET = "arun.8.gz"
         const val ARUN_DOC_ZH_ASSET = "arun.zh.txt"
+        private const val ABOX_ASSET_VERSION = "abox.version"
         private const val ARUN_ASSET_VERSION = "arun.version"
         private const val STAGE_NAME = "abox-staged"
         private const val ARUN_STAGE_NAME = "arun-staged"

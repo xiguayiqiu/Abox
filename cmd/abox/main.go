@@ -10,12 +10,13 @@ import (
 	"abox/internal/cli"
 )
 
-// VERSION 是整个 abox 项目的版本号，唯一来源。
+// VERSION 是 abox 二进制的版本号，唯一来源。
 //
 // 放在这里而不是 internal/cli 里，是因为 package main 不能被 import：
 // main 在启动时把它注入 cli.Version，Makefile 与 App 构建也都从这里取版本。
-// 改版本只改这一行，LOG.md 同步记一条。
-const VERSION = "v0.3+p1"
+// App 的版本号另有来源（Abox-app-android/app/build.gradle 的 versionName，带 +pN 后缀）；
+// 两边数字部分相同，+ 后缀不参与比较。改版本只改这一行，LOG.md 同步记一条。
+const VERSION = "v0.3"
 
 func main() {
 	cli.Version = VERSION

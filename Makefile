@@ -7,7 +7,8 @@
 # 本项目不再提供 Magisk/APatch/KernelSU 模块：二进制由 App 原子写到
 # /data/local/abox/bin/abox，root shell 的 PATH 靠软链接进管理器的持久 bin 目录。
 #
-# 版本号只有一个来源：cmd/abox/main.go 的 VERSION 常量（v0.3+p1）。
+# 版本号有两个来源：abox 二进制取 cmd/abox/main.go 的 VERSION 常量（v0.3），
+# App 取 Abox-app-android/app/build.gradle 的 versionName（带 +pN 修订号）。
 #
 # 两个必须记住的坑：
 #   1. 必须 CGO_ENABLED=0：带 cgo 的二进制在 unshare 出的命名空间里
@@ -41,9 +42,10 @@ ARUNDOK_ZH  := $(OUT)/arun.zh.txt
 ARUN_PAYLOAD := p8
 ARUNVERSION := $(shell sed -n 's/^const VERSION = "\(.*\)"/\1/p' $(ARUNDIR)/main.go)
 
-# Abox App：主程序是 Kotlin 原生（Compose + Material 3），产物名就是发布资产名 Aboxapp-<版本>.apk。
+# Abox App：主程序是 Kotlin 原生（Compose + Material 3），产物名就是发布资产名 Aboxapp-<App 版本>.apk。
 APPNATIVE  := Abox-app-android
-APK        := $(OUT)/Aboxapp-$(VERSION).apk
+APPVERSION := $(shell sed -n 's/^[[:space:]]*versionName "\(.*\)"/\1/p' $(APPNATIVE)/app/build.gradle)
+APK        := $(OUT)/Aboxapp-v$(APPVERSION).apk
 # Android SDK 定位（与 GYcore Makefile 同策略）：优先环境变量，其次默认路径。
 # 环境变量可能指向 /opt/android-sdk 这类只有 platform-tools 的目录，Gradle 需要完整 SDK，
 # 所以 ~/Android/Sdk 存在时优先用它。
@@ -187,11 +189,12 @@ install-device: android-arm64 ## 推 arm64 二进制到设备唯一落点 /data/
 # Abox App —— 主程序（Kotlin 原生，Jetpack Compose + Material 3）
 # ---------------------------------------------------------------------------
 
-app: android-arm64 arun-arm64 arun-man ## 构建 Abox 主程序（Kotlin 原生）release APK，内置 abox 与 arun 两个二进制，产物 dist/Aboxapp-<版本>.apk
+app: android-arm64 arun-arm64 arun-man ## 构建 Abox 主程序（Kotlin 原生）release APK，内置 abox 与 arun 两个二进制，产物 dist/Aboxapp-<App 版本>.apk
 	@command -v java >/dev/null || [ -n "$(JAVA_HOME)" ] || { echo "缺少 JDK（Gradle 需要 17/21）"; exit 1; }
 	@echo "嵌入 abox $(VERSION) 与 arun $(ARUNVERSION) 到 $(APPNATIVE)/app/src/main/assets..."
 	@mkdir -p $(APPNATIVE)/app/src/main/assets
 	@cp $(ANDROID64) $(APPNATIVE)/app/src/main/assets/abox
+	@echo $(VERSION) > $(APPNATIVE)/app/src/main/assets/abox.version
 	@cp $(ARUN64) $(APPNATIVE)/app/src/main/assets/arun
 	@cp $(ARUNMAN_EN) $(APPNATIVE)/app/src/main/assets/arun.8.gz
 	@cp $(ARUNDOK_ZH) $(APPNATIVE)/app/src/main/assets/arun.zh.txt

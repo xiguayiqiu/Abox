@@ -104,19 +104,50 @@ func newSupervisor(l Layout, out io.Writer) *Supervisor {
 }
 
 func baseEnv(l Layout) []string {
-	env := []string{
-		"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-		"HOME=/root",
-		"SHELL=/bin/sh",
-		"ARUN=1",
-	}
-	if lang := os.Getenv("LANG"); lang != "" {
-		env = append(env, "LANG="+lang)
-	}
-	if tz := os.Getenv("TZ"); tz != "" {
-		env = append(env, "TZ="+tz)
-	}
+	// 继承 arun 自己的启动环境：它由 abox 的自启会话拉起，容器登录环境（/etc/environment、
+	// profile/rc 导出的变量）要能传到服务进程。旧版在这里重拼一套最小环境，全丢掉了。
+	env := append([]string(nil), os.Environ()...)
+	env = envDefault(env, "PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+	env = envDefault(env, "HOME", "/root")
+	env = envDefault(env, "SHELL", "/bin/sh")
+	env = envDefault(env, "ARUN", "1")
 	return env
+}
+
+// envDefault 只在键不存在时补默认值，不覆盖从父进程继承来的同一变量。
+func envDefault(env []string, key, val string) []string {
+	for _, kv := range env {
+		if k, _, ok := strings.Cut(kv, "="); ok && k == key {
+			return env
+		}
+	}
+	return append(env, key+"="+val)
+}
+
+// mergeEnv 合并两份环境，extra 覆盖 base 且每个键只保留一个值。
+// 服务的 env/用户 HOME/监听 fd 这些都必须真正盖掉继承来的同名变量。
+func mergeEnv(base, extra []string) []string {
+	out := make([]string, 0, len(base)+len(extra))
+	idx := make(map[string]int, len(base)+len(extra))
+	put := func(kv string) {
+		k, _, ok := strings.Cut(kv, "=")
+		if !ok || k == "" {
+			return
+		}
+		if i, seen := idx[k]; seen {
+			out[i] = kv
+			return
+		}
+		idx[k] = len(out)
+		out = append(out, kv)
+	}
+	for _, kv := range base {
+		put(kv)
+	}
+	for _, kv := range extra {
+		put(kv)
+	}
+	return out
 }
 
 // Reload 重新扫描定义目录。
@@ -263,7 +294,7 @@ func (s *Supervisor) Start(name string) error {
 func (s *Supervisor) spawn(p *proc, svc Service, w *logWriter) error {
 	cmd := exec.Command(svc.Run)
 	cmd.Dir = "/"
-	cmd.Env = append(append([]string(nil), s.baseEnv...), svc.Env...)
+	env := mergeEnv(s.baseEnv, svc.Env)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if svc.User != "" {
 		// 换身份只有 root 做得到；不是 root 就明确说清，而不是留一句 EPERM 让人猜
@@ -275,7 +306,7 @@ func (s *Supervisor) spawn(p *proc, svc Service, w *logWriter) error {
 			return newErr(codeBadUser, svc.Name, svc.User)
 		}
 		cmd.SysProcAttr.Credential = ra.credential()
-		cmd.Env = append(cmd.Env, ra.env()...)
+		env = mergeEnv(env, ra.env())
 	}
 	if p.act != nil && p.act.fdMode {
 		// fd 交接：Go 把 ExtraFiles 从 fd 3 开始放，正是 sd_listen_fds 的起始号。
@@ -286,12 +317,15 @@ func (s *Supervisor) spawn(p *proc, svc Service, w *logWriter) error {
 			return fmt.Errorf("take over listen fd: %w", ferr)
 		}
 		cmd.ExtraFiles = files
-		cmd.Env = append(cmd.Env,
-			"ARUN_LISTEN_FDS="+strconv.Itoa(len(files)),
-			"ARUN_LISTEN_FD_START=3",
-			"LISTEN_FDS="+strconv.Itoa(len(files)),
+		env = mergeEnv(env,
+			[]string{
+				"ARUN_LISTEN_FDS=" + strconv.Itoa(len(files)),
+				"ARUN_LISTEN_FD_START=3",
+				"LISTEN_FDS=" + strconv.Itoa(len(files)),
+			},
 		)
 	}
+	cmd.Env = env
 	// 走 io.Writer 而不是直接把 *os.File 交给 exec：后者会复制 fd，轮转 rename 之后
 	// 老 fd 还指着上一个文件，日志就写飞了。多一次拷贝换轮转正确。
 	cmd.Stdout = &lockedWriter{w: w}
@@ -389,7 +423,7 @@ func (s *Supervisor) stopLocked(p *proc, reason string) {
 	if svc.Stop != "" {
 		stopCmd := exec.Command(svc.Stop)
 		stopCmd.Dir = "/"
-		stopCmd.Env = append(append([]string(nil), s.baseEnv...), svc.Env...)
+		stopCmd.Env = mergeEnv(s.baseEnv, svc.Env)
 		if err := stopCmd.Run(); err != nil {
 			msg := msg(kStopScriptFailed, svc.Name, err)
 			fmt.Fprintln(s.out, "[arun] "+msg)

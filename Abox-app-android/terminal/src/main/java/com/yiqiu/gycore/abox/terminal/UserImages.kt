@@ -30,6 +30,9 @@ object UserImages {
 
     val path: String get() = dir.absolutePath
 
+    /** 目录不存在就建。失败多半是没给存储权限，由调用方提示。 */
+    fun ensureDir(): Boolean = dir.isDirectory || dir.mkdirs()
+
     private fun filesWith(suffixes: Set<String>): List<File> = runCatching {
         dir.listFiles { f -> f.isFile && f.extension.lowercase() in suffixes }
             ?.sortedBy { it.name.lowercase() } ?: emptyList()

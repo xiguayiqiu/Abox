@@ -62,11 +62,12 @@ func newExecCmd() *cobra.Command {
 			}
 			termCols, termRows := sessionSize(rowsFlag, colsFlag)
 			code := sessionOp(name, wire.Request{
-				// 调用方的语言优先于守护进程的快照：实例可能是早上起的，
-				// 而用户此刻换了终端语言——「我设了 LANG 却没生效」就是这么来的
+				// 客户端语言只当兜底：容器里的 /etc/environment 与 profile 优先，
+				// 用户设了 zh_CN.UTF-8 不该被终端进程的 C.UTF-8 盖回去
 				Op: wire.OpExec, Argv: argv, Cwd: cwd, Tty: tty,
-				Env:  append(environ.Pick(), env...),
-				Cols: termCols, Rows: termRows, Term: os.Getenv("TERM"),
+				EnvFallback: environ.Pick(),
+				Env:         env,
+				Cols:        termCols, Rows: termRows, Term: os.Getenv("TERM"),
 			}, jsonOut)
 			if code != 0 {
 				return &exitError{code: code}
@@ -118,8 +119,8 @@ func newEnterCmd() *cobra.Command {
 			cols, rows := sessionSize(rowsFlag, colsFlag)
 			code := sessionOp(name, wire.Request{
 				Op: wire.OpShell, Session: session, Shell: shell, Tty: true,
-				Env:  environ.Pick(),
-				Cols: cols, Rows: rows, Term: os.Getenv("TERM"),
+				EnvFallback: environ.Pick(),
+				Cols:        cols, Rows: rows, Term: os.Getenv("TERM"),
 			}, false)
 			if code != 0 {
 				return &exitError{code: code}
@@ -175,8 +176,8 @@ func newShellCmd() *cobra.Command {
 			cols, rows := sessionSize(rowsFlag, colsFlag)
 			code := sessionOp(name, wire.Request{
 				Op: wire.OpShell, Session: id, Shell: shell, Tty: true,
-				Env:  environ.Pick(),
-				Cols: cols, Rows: rows, Term: os.Getenv("TERM"),
+				EnvFallback: environ.Pick(),
+				Cols:        cols, Rows: rows, Term: os.Getenv("TERM"),
 			}, false)
 			if code != 0 {
 				return &exitError{code: code}

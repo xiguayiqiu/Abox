@@ -38,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +60,7 @@ import com.yiqiu.gycore.abox.FontStoreActivity
 import com.yiqiu.gycore.abox.R
 import com.yiqiu.gycore.abox.SpecialKeysActivity
 import com.yiqiu.gycore.abox.fonts.StoragePerm
+import com.yiqiu.gycore.abox.terminal.AboxUserDirs
 import com.yiqiu.gycore.abox.terminal.SpecialKeys
 import com.yiqiu.gycore.abox.terminal.TermPrefs
 import com.yiqiu.gycore.abox.terminal.UserImages
@@ -68,6 +70,7 @@ import com.yiqiu.gycore.abox.ui.components.StatusChip
 import com.yiqiu.gycore.abox.ui.components.Tone
 import com.yiqiu.gycore.abox.ui.components.dialogStayOpen
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 // 回滚区间 500..10000、步长 500：滑杆每档都要有意义，上限再高只是把内存吃掉。
@@ -98,6 +101,7 @@ fun TerminalSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     // 选振动档位时用它当场震一下做预览（回调里不能读 LocalView，所以先拿到手）
     val view = LocalView.current
     val prefs = remember(context) { TermPrefs(context) }
+    val scope = rememberCoroutineScope()
 
     // TermPrefs 不可观察：SharedPreferences 变化不触发重组，所以进页面时把当前值抄进
     // Compose 状态作为唯一显示源，改值时「先落盘再更新状态」。setter 内部自带 apply()。
@@ -134,6 +138,8 @@ fun TerminalSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 userFonts = UserFonts.list()
                 backgroundFiles = UserImages.listAll()
                 storageGranted = StoragePerm.hasAccess(context)
+                // 有权限就把 Fonts/Background 一起补齐，背景目录不该等用户自己建
+                if (storageGranted) scope.launch(Dispatchers.IO) { AboxUserDirs.ensure() }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)

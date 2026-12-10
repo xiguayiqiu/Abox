@@ -1,112 +1,172 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!--
+  DrawerLayout 自己处理从左边缘滑出的抽屉：
+  - 展开/收起、遮罩、滑动跟手都由它来做；
+  - 抽屉的触控区域按系统手势 inset 放宽，配合 Activity 里注册的
+    手势排除矩形，左边缘的内滑优先开抽屉而不是触发系统返回。
+-->
+<androidx.drawerlayout.widget.DrawerLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/session_drawer"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/term_bg"
-    android:orientation="vertical">
+    android:background="@color/term_bg">
 
-    <!-- 顶部条：标题 + 状态 + 动作图标。状态栏高度由 padTopForStatusBars 补进 paddingTop。 -->
     <LinearLayout
-        android:id="@+id/term_header"
+        android:id="@+id/term_content"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:paddingHorizontal="10dp"
-        android:paddingTop="6dp"
-        android:paddingBottom="4dp">
+        android:layout_height="match_parent"
+        android:orientation="vertical">
 
+        <!-- 顶部条：标题 + 状态 + 动作图标。状态栏高度由 padTopForStatusBars 补进 paddingTop。 -->
         <LinearLayout
-            android:layout_width="0dp"
+            android:id="@+id/term_header"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:orientation="vertical">
+            android:gravity="center_vertical"
+            android:paddingHorizontal="10dp"
+            android:paddingTop="6dp"
+            android:paddingBottom="4dp">
 
-            <TextView
-                android:id="@+id/term_title"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:textColor="@color/key_fg"
-                android:textSize="14sp"
-                android:textStyle="bold" />
+            <ImageButton
+                android:id="@+id/btn_sessions"
+                style="@style/TermActionIcon"
+                android:src="@drawable/ic_sessions"
+                android:contentDescription="@string/sessions_title" />
 
-            <TextView
-                android:id="@+id/term_status"
-                android:layout_width="wrap_content"
+            <LinearLayout
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:textColor="@color/term_status_fg"
-                android:textSize="12sp" />
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/term_title"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="@color/key_fg"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/term_status"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/term_status_fg"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <ImageButton
+                android:id="@+id/btn_fit"
+                style="@style/TermActionIcon"
+                android:src="@drawable/ic_fit"
+                android:contentDescription="@string/fit" />
+
+            <ImageButton
+                android:id="@+id/btn_paste"
+                style="@style/TermActionIcon"
+                android:src="@drawable/ic_paste"
+                android:contentDescription="@string/paste" />
+
+            <ImageButton
+                android:id="@+id/btn_reconnect"
+                style="@style/TermActionIcon"
+                android:src="@drawable/ic_refresh"
+                android:contentDescription="@string/reconnect" />
+
+            <ImageButton
+                android:id="@+id/btn_close"
+                style="@style/TermActionIcon"
+                android:src="@drawable/ic_close"
+                android:contentDescription="@string/close" />
         </LinearLayout>
 
-        <ImageButton
-            android:id="@+id/btn_fit"
-            style="@style/TermActionIcon"
-            android:src="@drawable/ic_fit"
-            android:contentDescription="@string/fit" />
+        <!-- 终端区：视频背景垫在 TerminalView 底下。
+             用 TextureView 而不是自己逐帧解 Bitmap——硬件解码出来的帧直接进 GPU 合成，
+             透明度也只是 View.setAlpha，一帧的 CPU 代价都没有。没有视频时它是 GONE，不解码。 -->
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
 
-        <ImageButton
-            android:id="@+id/btn_paste"
-            style="@style/TermActionIcon"
-            android:src="@drawable/ic_paste"
-            android:contentDescription="@string/paste" />
+            <TextureView
+                android:id="@+id/background_video"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:visibility="gone" />
 
-        <ImageButton
-            android:id="@+id/btn_reconnect"
-            style="@style/TermActionIcon"
-            android:src="@drawable/ic_refresh"
-            android:contentDescription="@string/reconnect" />
+            <com.termux.view.TerminalView
+                android:id="@+id/terminal_view"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:focusableInTouchMode="true" />
+        </FrameLayout>
 
-        <ImageButton
-            android:id="@+id/btn_close"
-            style="@style/TermActionIcon"
-            android:src="@drawable/ic_close"
-            android:contentDescription="@string/close" />
+        <!-- 特殊按键：内容由终端设置里的「特殊按键」表决定，键位在这里按表生成 -->
+        <LinearLayout
+            android:id="@+id/key_rows"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingHorizontal="4dp"
+            android:paddingBottom="4dp" />
+
     </LinearLayout>
 
-    <!-- 会话条：可横滑的会话号，点一下切会话，长按结束它；末尾固定一个「＋」新建。 -->
-    <HorizontalScrollView
-        android:id="@+id/session_bar"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:paddingHorizontal="8dp"
-        android:scrollbars="none">
-
-        <LinearLayout
-            android:id="@+id/session_strip"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal" />
-    </HorizontalScrollView>
-
-    <!-- 终端区：视频背景垫在 TerminalView 底下。
-         用 TextureView 而不是自己逐帧解 Bitmap——硬件解码出来的帧直接进 GPU 合成，
-         透明度也只是 View.setAlpha，一帧的 CPU 代价都没有。没有视频时它是 GONE，不解码。 -->
-    <FrameLayout
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1">
-
-        <TextureView
-            android:id="@+id/background_video"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:visibility="gone" />
-
-        <com.termux.view.TerminalView
-            android:id="@+id/terminal_view"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:focusableInTouchMode="true" />
-    </FrameLayout>
-
-    <!-- 特殊按键：内容由终端设置里的「特殊按键」表决定，键位在这里按表生成 -->
+    <!-- 会话侧边栏：从左边缘滑入或点标题栏按钮/音量下键展开 -->
     <LinearLayout
-        android:id="@+id/key_rows"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:paddingHorizontal="4dp"
-        android:paddingBottom="4dp" />
+        android:id="@+id/drawer_panel"
+        android:layout_width="284dp"
+        android:layout_height="match_parent"
+        android:layout_gravity="start"
+        android:background="@color/key_bg"
+        android:orientation="vertical">
 
-</LinearLayout>
+        <!-- 当前容器名：点它打开「连接容器」选择，和切会话是同一类动作 -->
+        <TextView
+            android:id="@+id/drawer_instance"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="?attr/selectableItemBackground"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="14dp"
+            android:textColor="@color/key_fg"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/session_strip"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingHorizontal="8dp" />
+        </ScrollView>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="#33FFFFFF" />
+
+        <TextView
+            android:id="@+id/drawer_new"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center_vertical"
+            android:paddingHorizontal="18dp"
+            android:paddingVertical="16dp"
+            android:textColor="@color/term_action_fg"
+            android:textSize="14sp" />
+    </LinearLayout>
+
+</androidx.drawerlayout.widget.DrawerLayout>

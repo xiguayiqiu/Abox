@@ -58,11 +58,13 @@ import com.yiqiu.gycore.abox.fonts.FontCatalog
 import com.yiqiu.gycore.abox.fonts.FontDownloader
 import com.yiqiu.gycore.abox.fonts.StoragePerm
 import com.yiqiu.gycore.abox.terminal.TermPrefs
+import com.yiqiu.gycore.abox.terminal.AboxUserDirs
 import com.yiqiu.gycore.abox.terminal.UserFonts
 import com.yiqiu.gycore.abox.ui.components.MCard
 import com.yiqiu.gycore.abox.ui.components.StatusChip
 import com.yiqiu.gycore.abox.ui.components.Tone
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /** 一款字体在界面上的临时状态；清单不可变，状态只活在这一页。 */
@@ -100,6 +102,8 @@ fun FontStoreScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             if (event == Lifecycle.Event.ON_RESUME) {
                 granted = StoragePerm.hasAccess(context)
                 fontCount = if (granted) UserFonts.list().size else 0
+                // 授权后把 Fonts 与 Background 一起补上，别只长出一个目录
+                if (granted) scope.launch(Dispatchers.IO) { AboxUserDirs.ensure() }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -123,7 +127,7 @@ fun FontStoreScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             row.error = context.getString(R.string.font_store_no_perm)
             return
         }
-        if (!UserFonts.ensureDir()) {
+        if (!AboxUserDirs.ensure()) {
             row.error = context.getString(R.string.font_mkdir_fail, UserFonts.path)
             return
         }

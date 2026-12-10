@@ -17,6 +17,11 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
+import android.widget.Toast
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.FrameLayout
@@ -49,6 +54,13 @@ class TerminalActivity : AppCompatActivity() {
     private var instanceName = ""
     private var sessionNo = 0
     private lateinit var sessionStrip: LinearLayout
+    private lateinit var drawer: androidx.drawerlayout.widget.DrawerLayout
+    private lateinit var drawerPanel: View
+    private lateinit var drawerInstance: TextView
+    private lateinit var drawerNew: TextView
+    private var drawerOpen = false
+    /** 是否手势导航：只在第一次拿到窗口 inset 时判定，隐藏导航栏后 inset 变 0 也不会误判。 */
+    private var gestureNavMode: Boolean? = null
     private var liveSessions: List<AboxSession> = emptyList()
     private var sessionsLoading = false
     /** 当前会话的本地管道是否还活着：exit 之后不能再用 sessionNo 把号码画回会话条。 */
@@ -237,6 +249,35 @@ class TerminalActivity : AppCompatActivity() {
             applyVideoLayout()
         }
         sessionStrip = findViewById(R.id.session_strip)
+        drawer = findViewById(R.id.session_drawer)
+        drawerPanel = findViewById(R.id.drawer_panel)
+        drawerInstance = findViewById(R.id.drawer_instance)
+        drawerNew = findViewById(R.id.drawer_new)
+        drawerPanel.padForCutoutAndSystemBars()
+        applySystemBackShieldEnvironment()
+        drawer.addDrawerListener(object : androidx.drawerlayout.widget.DrawerLayout.SimpleDrawerListener() {
+            override fun onDrawerOpened(drawerView: View) {
+                drawerOpen = true
+                refreshSessions()
+            }
+
+            override fun onDrawerClosed(drawerView: View) {
+                drawerOpen = false
+            }
+        })
+        // Activity 因换肤 recreate 时 DrawerLayout 会把开合状态一起恢复，这里跟上
+        drawerOpen = drawer.isDrawerOpen(drawerPanel)
+        // 返回手势排除要在布局完成后算高度（见 applyBackGestureShield 的说明）
+        drawer.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            applySystemBackShieldEnvironment()
+            applyBackGestureShield()
+        }
+        drawerInstance.setOnClickListener { showInstances() }
+        drawerNew.setOnClickListener {
+            switchTo(nextFreeSession())
+            setSessionDrawer(false)
+        }
+        findViewById<View>(R.id.btn_sessions).setOnClickListener { toggleSessionDrawer() }
         // setTextSize 传 mRenderer==null 时默认用 MONOSPACE 字体；字体族随后由 applyAppearance 套用
         terminalView.setTerminalViewClient(bridge)
         applyAppearance()
@@ -293,6 +334,8 @@ class TerminalActivity : AppCompatActivity() {
             recreate()
             return
         }
+        // 从后台回来时窗口可能被系统恢复了导航栏：再压一次，保证边缘滑动仍归抽屉
+        applySystemBackShieldEnvironment()
         // 字号/字体/光标即时生效
         if (session?.emulator != null) applyAppearance()
         // 背景视频跟会话无关：设置页改过路径或透明度，回到这页就得跟上
@@ -300,6 +343,70 @@ class TerminalActivity : AppCompatActivity() {
         refreshSessions()
         // 设置页可能改了按键表，两边只共用偏好、没有回调
         rebuildKeyRows()
+    }
+
+    /** 音量下键开关会话侧边栏；整段吞掉，避免同时触发系统音量。 */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                toggleSessionDrawer()
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun toggleSessionDrawer() = setSessionDrawer(!drawerOpen)
+
+    /** 侧边栏展开/收起交给 DrawerLayout；展开时刷新一次列表。 */
+    private fun setSessionDrawer(open: Boolean) {
+        if (open == drawerOpen) return
+        drawerOpen = open
+        if (open) {
+            rebuildSessionBar()
+            refreshSessions()
+            drawer.openDrawer(drawerPanel)
+        } else {
+            drawer.closeDrawer(drawerPanel)
+        }
+    }
+
+    /**
+     * 让整条左边缘都能用来拉抽屉，而不是被系统返回手势抢走。
+     *
+     * Android 对每侧手势排除区默认只认最下方 200dp；平台留的例外是：导航栏以
+     * IMMERSIVE_STICKY 方式常驻隐藏时不受这个上限。所以只在「手势导航」模式下把
+     * 导航栏藏起来（上滑仍可唤出转场条），三键导航没有边缘冲突，保持原样。
+     */
+    private fun applySystemBackShieldEnvironment() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        val gestureNav = gestureNavMode ?: run {
+            val insets = ViewCompat.getRootWindowInsets(window.decorView) ?: return
+            val gestures = insets.getInsets(WindowInsetsCompat.Type.systemGestures())
+            val detected = gestures.left > 0 || gestures.right > 0
+            gestureNavMode = detected
+            detected
+        }
+        if (!gestureNav) return
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.navigationBars())
+    }
+
+    /**
+     * 从左边缘排除系统返回手势，让「边缘内滑」优先开抽屉。
+     *
+     * 配合 [applySystemBackShieldEnvironment]：手势导航下导航栏常驻隐藏，整条左边缘
+     * 的排除才能生效（否则系统只认最下方 200dp）。三键导航不走这条路，返回键照常。
+     */
+    private fun applyBackGestureShield() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        val h = drawer.height
+        if (h <= 0) return
+        val edge = (24 * resources.displayMetrics.density).toInt()
+        drawer.systemGestureExclusionRects =
+            listOf(android.graphics.Rect(0, 0, edge, h))
     }
 
     private enum class Sticky { CTRL, ALT, SHIFT }
@@ -507,29 +614,28 @@ class TerminalActivity : AppCompatActivity() {
     }
 
     /**
-     * 会话条：[实例名 ▾] 紧挨着活着的会话号（点号＝切过去，点 ×＝直接结束），末尾一个「＋」。
-     * 实例名放最左边：切容器和切会话是同一类动作，不该藏在两级菜单里。
+     * 会话侧边栏（原来顶部横向会话条）。实例名在最上面，点它切容器；
+     * 下面是活着的会话：整行点＝切过去，×＝直接结束；底部固定一个「＋」新建。
      */
     private fun rebuildSessionBar() {
         sessionStrip.removeAllViews()
-        val head = newChip("$instanceName ▾", getString(R.string.pick_instance))
-        head.setOnClickListener { showInstances() }
-        sessionStrip.addView(head)
+        drawerInstance.text = "$instanceName ▾"
+        drawerNew.text = getString(R.string.sessions_new)
         for (id in (liveSessions.map { it.id }.filter { it !in pendingKill } +
             listOfNotNull(sessionNo.takeIf { currentAlive })).distinct().sorted()) {
-            val chip = layoutInflater.inflate(R.layout.item_session_chip, sessionStrip, false) as LinearLayout
-            chip.findViewById<TextView>(R.id.chip_no).text = id.toString()
-            chip.contentDescription = getString(R.string.session_chip, id)
-            chip.isSelected = id == sessionNo
-            chip.setOnClickListener { switchTo(id) }
-            val kill = chip.findViewById<TextView>(R.id.chip_kill)
+            val row = layoutInflater.inflate(R.layout.item_session_row, sessionStrip, false) as LinearLayout
+            row.findViewById<TextView>(R.id.row_no).text = getString(R.string.session_chip, id)
+            row.contentDescription = getString(R.string.session_chip, id)
+            row.isSelected = id == sessionNo
+            row.setOnClickListener {
+                switchTo(id)
+                setSessionDrawer(false)
+            }
+            val kill = row.findViewById<TextView>(R.id.row_kill)
             kill.contentDescription = getString(R.string.session_kill_desc, id)
             kill.setOnClickListener { killSession(id) }
-            sessionStrip.addView(chip)
+            sessionStrip.addView(row)
         }
-        val add = newChip("+", getString(R.string.sessions_new))
-        add.setOnClickListener { switchTo(nextFreeSession()) }
-        sessionStrip.addView(add)
     }
 
     /** 连别的容器：只列运行中的，已停止的连不上就别占位置。 */
@@ -539,13 +645,15 @@ class TerminalActivity : AppCompatActivity() {
             main.post {
                 val items = names?.toTypedArray()
                 when {
-                    items == null -> statusText.text = getString(R.string.sessions_unavailable)
-                    items.size <= 1 -> statusText.text = getString(R.string.sessions_only_one)
+                    // 侧边栏开着会盖住底部状态行，这两条提示改用 Toast，否则点了像没反应
+                    items == null -> toast(getString(R.string.sessions_unavailable))
+                    items.size <= 1 -> toast(getString(R.string.sessions_only_one))
                     else -> AlertDialog.Builder(this)
                         .setTitle(R.string.pick_instance)
                         .setSingleChoiceItems(items, items.indexOf(instanceName)) { d, which ->
                             d.dismiss()
                             connectTo(items[which])
+                            setSessionDrawer(false)
                         }
                         .setNegativeButton(R.string.cancel, null)
                         .show()
@@ -569,11 +677,9 @@ class TerminalActivity : AppCompatActivity() {
         refreshSessions()
     }
 
-    private fun newChip(label: String, desc: String): TextView =
-        TextView(this, null, 0, R.style.SessionChip).apply {
-            text = label
-            contentDescription = desc
-        }
+    private fun toast(msg: String) {
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    }
 
     private fun killSession(id: Int) {
         // 已经退出（本地管道已结束）的当前会话没有可杀的远端进程：× 只负责把它
@@ -598,7 +704,9 @@ class TerminalActivity : AppCompatActivity() {
                 if (r == null || r.second != 0) {
                     pendingKill.remove(id)
                     val why = r?.first?.trim()?.lines()?.lastOrNull { it.isNotBlank() }
-                    statusText.text = why ?: getString(R.string.kill_failed)
+                    val msg = why ?: getString(R.string.kill_failed)
+                    statusText.text = msg
+                    toast(msg)
                     refreshSessions()
                     return@post
                 }
@@ -678,6 +786,11 @@ class TerminalActivity : AppCompatActivity() {
      */
     private fun wireBack() {
         onBackPressedDispatcher.addCallback(this) {
+            // 侧边栏开着时，返回键先收侧边栏，别直接弹「要不要退出」
+            if (drawerOpen) {
+                setSessionDrawer(false)
+                return@addCallback
+            }
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
             if (imm.isAcceptingText()) {
                 imm.hideSoftInputFromWindow(terminalView.windowToken, 0)

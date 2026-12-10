@@ -135,3 +135,29 @@ func TestExtractPlainTarAndDir(t *testing.T) {
 		t.Fatalf("裸 tar 解包内容不对: %q", b)
 	}
 }
+
+func TestExtractReportsProgress(t *testing.T) {
+	src := makeTarGz(t, t.TempDir())
+	dst := t.TempDir()
+	var calls int
+	var lastDone, lastTotal int64
+	err := Extract(src, dst, BuildOptions{
+		Log: &bytes.Buffer{},
+		Progress: func(done, total int64) {
+			calls++
+			if done < lastDone {
+				t.Fatalf("进度不应回退: %d -> %d", lastDone, done)
+			}
+			lastDone, lastTotal = done, total
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls == 0 || lastTotal <= 0 {
+		t.Fatalf("没有收到进度回调: calls=%d total=%d", calls, lastTotal)
+	}
+	if lastDone != lastTotal {
+		t.Fatalf("收尾应是满进度: %d/%d", lastDone, lastTotal)
+	}
+}

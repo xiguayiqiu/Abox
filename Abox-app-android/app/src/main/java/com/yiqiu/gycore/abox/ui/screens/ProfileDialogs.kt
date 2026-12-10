@@ -80,9 +80,10 @@ private suspend fun saveProfile(
     // 编辑时的旧别名：改名是搬家，ProfileStore 要靠它把旧键删掉
     replacing: String? = null,
     onLine: (String) -> Unit,
+    onPercent: (Int) -> Unit = {},
 ): Outcome<StartRequest> {
     val c = vm.container
-    val unpacked = c.cli.unpackRootfs(source, name, onProgress = onLine)
+    val unpacked = c.cli.unpackRootfs(source, name, onProgress = onLine, onPercent = onPercent)
     if (!unpacked.ok) return Outcome.fail(unpacked.error ?: "")
     // 顺手把 arun 装进新容器：二进制 + /etc/arun.d + /etc/abox.init.d/00-arun。
     // 这一步失败**不拦创建**——arun 只是让容器自带服务管理，装不上照样能用 abox 的
@@ -177,6 +178,7 @@ private fun PortsField(ports: List<Int>, onChange: (List<Int>) -> Unit) {
 @Composable
 private fun UnpackProgress(
     busy: Boolean,
+    percent: Int?,
     lines: List<String>,
     logScroll: androidx.compose.foundation.ScrollState,
     modifier: Modifier = Modifier,
@@ -188,14 +190,23 @@ private fun UnpackProgress(
         style = MaterialTheme.typography.bodySmall,
     )
     if (busy) {
-        // abox 的 rootfs 只报「认出归档」和「解完」两类行，从不给百分比：
-        // 这里就是不确定的条形进度，别摆一个算得出来的假数字。
-        LinearProgressIndicator(Modifier.fillMaxWidth())
-        Text(
-            stringResource(R.string.containers_unpack_hint),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        val p = percent
+        if (p == null) {
+            // 目录复制没有总字节数，只能给不确定进度；归档解压会给百分比。
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text(
+                stringResource(R.string.containers_unpack_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            LinearProgressIndicator(progress = { p / 100f }, modifier = Modifier.fillMaxWidth())
+            Text(
+                stringResource(R.string.containers_unpack_percent, p),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
     Column(modifier.fillMaxWidth().heightIn(max = 132.dp).verticalScroll(logScroll)) {
         if (lines.isEmpty()) Mono(stringResource(R.string.containers_unpack_waiting))
@@ -230,6 +241,7 @@ fun CreateProfileDialog(
     var init by remember { mutableStateOf(Paths.ARUN_INIT_CMD) }
     var shares by remember { mutableStateOf<List<String>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
+    var unpackPercent by remember { mutableStateOf<Int?>(null) }
     var browseOpen by remember { mutableStateOf(false) }
     val unpackLines = remember { mutableStateListOf<String>() }
     val bodyScroll = rememberScrollState()
@@ -296,7 +308,7 @@ fun CreateProfileDialog(
                     Checkbox(checked = net, onCheckedChange = { net = it })
                     Text(stringResource(R.string.containers_f_net_title))
                 }
-                UnpackProgress(busy, unpackLines, logScroll)
+                UnpackProgress(busy, unpackPercent, unpackLines, logScroll)
             }
         },
         confirmButton = {
@@ -304,6 +316,7 @@ fun CreateProfileDialog(
                 enabled = !busy && name.isNotBlank() && source.isNotBlank(),
                 onClick = {
                     busy = true
+                    unpackPercent = null
                     unpackLines.clear()
                     scope.launch {
                         val res = saveProfile(
@@ -315,6 +328,9 @@ fun CreateProfileDialog(
                                     if (unpackLines.size >= UNPACK_LOG_KEEP) unpackLines.removeAt(0)
                                     unpackLines.add(line)
                                 }
+                            },
+                            onPercent = { pct ->
+                                scope.launch { unpackPercent = pct }
                             },
                         )
                         busy = false
@@ -359,6 +375,7 @@ fun EditProfileDialog(
     var init by remember { mutableStateOf(original.init.ifBlank { Paths.ARUN_INIT_CMD }) }
     var shares by remember { mutableStateOf(original.shares) }
     var busy by remember { mutableStateOf(false) }
+    var unpackPercent by remember { mutableStateOf<Int?>(null) }
     var browseOpen by remember { mutableStateOf(false) }
     val unpackLines = remember { mutableStateListOf<String>() }
     val bodyScroll = rememberScrollState()
@@ -425,7 +442,7 @@ fun EditProfileDialog(
                     Checkbox(checked = net, onCheckedChange = { net = it })
                     Text(stringResource(R.string.containers_f_net_title))
                 }
-                UnpackProgress(busy, unpackLines, logScroll)
+                UnpackProgress(busy, unpackPercent, unpackLines, logScroll)
             }
         },
         confirmButton = {
@@ -433,6 +450,7 @@ fun EditProfileDialog(
                 enabled = !busy && name.isNotBlank() && source.isNotBlank(),
                 onClick = {
                     busy = true
+                    unpackPercent = null
                     unpackLines.clear()
                     scope.launch {
                         val res = saveProfile(
@@ -445,6 +463,9 @@ fun EditProfileDialog(
                                     if (unpackLines.size >= UNPACK_LOG_KEEP) unpackLines.removeAt(0)
                                     unpackLines.add(line)
                                 }
+                            },
+                            onPercent = { pct ->
+                                scope.launch { unpackPercent = pct }
                             },
                         )
                         busy = false

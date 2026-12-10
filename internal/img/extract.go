@@ -48,7 +48,12 @@ func Extract(src, dst string, opt BuildOptions) error {
 		return err
 	}
 	logf("识别为 %s 归档\n", kind)
-	r, err := openReader(f, kind)
+	total := st.Size()
+	var srcReader io.Reader = f
+	if opt.Progress != nil {
+		srcReader = &progressReader{r: f, cb: func(n int64) { opt.Progress(n, total) }}
+	}
+	r, err := openReader(srcReader, kind)
 	if err != nil {
 		return err
 	}
@@ -59,8 +64,30 @@ func Extract(src, dst string, opt BuildOptions) error {
 	if err != nil {
 		return err
 	}
+	// 有些压缩流的尾部填充不会被 tar 读完，进度可能停在 99%；收尾补一次满值。
+	if opt.Progress != nil {
+		opt.Progress(total, total)
+	}
 	logf("解包完成：条目 %d 个，跳过特殊文件 %d 个\n", n, s.skipped)
 	return s.warn(logf)
+}
+
+// progressReader 统计压缩流已读字节，供界面画进度条（解压是流式的，只能看输入侧）。
+type progressReader struct {
+	r  io.Reader
+	n  int64
+	cb func(int64)
+}
+
+func (p *progressReader) Read(b []byte) (int, error) {
+	n, err := p.r.Read(b)
+	if n > 0 {
+		p.n += int64(n)
+		if p.cb != nil {
+			p.cb(p.n)
+		}
+	}
+	return n, err
 }
 
 // warn 提醒非 root 解包会丢掉文件属主。

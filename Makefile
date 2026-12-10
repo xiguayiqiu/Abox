@@ -7,7 +7,7 @@
 # 本项目不再提供 Magisk/APatch/KernelSU 模块：二进制由 App 原子写到
 # /data/local/abox/bin/abox，root shell 的 PATH 靠软链接进管理器的持久 bin 目录。
 #
-# 版本号有两个来源：abox 二进制取 cmd/abox/main.go 的 VERSION 常量（v0.3），
+# 版本号有两个来源：abox 二进制取 cmd/abox/main.go 的 VERSION 常量（v0.3.1），
 # App 取 Abox-app-android/app/build.gradle 的 versionName（带 +pN 修订号）。
 #
 # 两个必须记住的坑：
@@ -39,7 +39,7 @@ ARUNMAN_EN  := $(OUT)/arun.8.gz
 ARUNDOK_ZH  := $(OUT)/arun.zh.txt
 # 随 arun 一起装进容器的东西（手册页等）改了就把这个 +1：
 # 它是 arun.version 的一部分，容器里那份标记不匹配就会重新安装，不必先升 arun 版本
-ARUN_PAYLOAD := p8
+ARUN_PAYLOAD := p9
 ARUNVERSION := $(shell sed -n 's/^const VERSION = "\(.*\)"/\1/p' $(ARUNDIR)/main.go)
 
 # Abox App：主程序是 Kotlin 原生（Compose + Material 3），产物名就是发布资产名 Aboxapp-<App 版本>.apk。

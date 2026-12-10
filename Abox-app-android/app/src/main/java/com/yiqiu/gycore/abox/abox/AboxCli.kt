@@ -300,9 +300,15 @@ class AboxCli(
     /**
      * 把 rootfs 压缩包解到 `Rootfs/<别名>`；源不是压缩包时原样返回，调用方无需分支。
      * 别名必须校验：解包目标由别名拼出来，放过 `../` 就是路径穿越。
-     * onProgress 非空时逐行喂出 abox 的输出（进度行在 stderr），null 时保持原来的一次性等结果。
+     * onProgress 逐行喂出 abox 的输出；onPercent 收 `ABOX_PROGRESS=<0..100>` 进度行
+     * （这类行不再进日志）。两者都为 null 时保持原来的一次性等结果。
      */
-    suspend fun unpackRootfs(src: String, name: String, onProgress: ((String) -> Unit)? = null): Outcome<String> {
+    suspend fun unpackRootfs(
+        src: String,
+        name: String,
+        onProgress: ((String) -> Unit)? = null,
+        onPercent: ((Int) -> Unit)? = null,
+    ): Outcome<String> {
         if (src.isEmpty()) return Outcome.fail(tr[R.string.abox_pick_source])
         if (!isArchivePath(src)) return Outcome.ok(src)
         if (!validAliasName(name)) return Outcome.fail(tr[R.string.abox_alias_rule])
@@ -319,10 +325,29 @@ class AboxCli(
         val args = (listOf(Paths.quote(b)) + listOf("rootfs", src, dst, "--force").map { Paths.quote(it) })
             .joinToString(" ")
         // 解包能跑到几十分钟，界面要的是边跑边看；错误判定仍只看 exitCode 和 stderr，与进度无关。
-        val r = if (onProgress == null) shell.run(args, 40 * 60) else shell.runStreamingLines(args, 40 * 60, onProgress)
+        val r = if (onProgress == null && onPercent == null) {
+            shell.run(args, 40 * 60)
+        } else {
+            shell.runStreamingLines(args, 40 * 60) { line ->
+                val pct = progressPercent(line)
+                if (pct != null) onPercent?.invoke(pct) else onProgress?.invoke(line)
+            }
+        }
         if (r.failure != null) return Outcome.fail(tr[R.string.abox_abox_exec_failed, describe(r.failure)])
-        if (r.exitCode != 0) return Outcome.fail(r.stderr.lineSequence().firstOrNull()?.trim() ?: "", r.exitCode)
+        if (r.exitCode != 0) {
+            // 进度行也在 stderr：跳过它们，别让 "ABOX_PROGRESS=93" 顶掉真正的报错
+            val errLine = r.stderr.lineSequence().map { it.trim() }
+                .firstOrNull { it.isNotEmpty() && !it.startsWith(PROGRESS_PREFIX) }.orEmpty()
+            return Outcome.fail(errLine, r.exitCode)
+        }
         return Outcome.ok(dst, tr[R.string.abox_unpacked, dst])
+    }
+
+    /** 解析 abox rootfs 的进度行；不是进度行返回 null。 */
+    private fun progressPercent(line: String): Int? {
+        val t = line.trim()
+        if (!t.startsWith(PROGRESS_PREFIX)) return null
+        return t.removePrefix(PROGRESS_PREFIX).trim().toIntOrNull()?.coerceIn(0, 100)
     }
 
     private suspend fun runText(timeoutSec: Int, args: List<String>): Outcome<Unit> {
@@ -386,6 +411,9 @@ class AboxCli(
     private fun describe(t: Throwable): String = com.yiqiu.gycore.abox.root.describe(t)
 
     companion object {
+        /** 与 Go 侧 `abox rootfs` 打印的进度前缀一致，改了要两边一起改。 */
+        const val PROGRESS_PREFIX = "ABOX_PROGRESS="
+
         /** 与 Go 侧 `inst.MaxInitEntries` 同一个上限：提交前拦住比让 abox 报错好查。 */
         const val MAX_INIT_CMDS = 32
 

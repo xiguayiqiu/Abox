@@ -27,6 +27,24 @@ fun View.padTopForStatusBars() {
 }
 
 /**
+ * 侧边抽屉：四边都让开系统栏与摄像头挖孔。抽屉从左侧拉出，横屏时挖孔正好落在左边，
+ * 只补顶部会让镜头压住第一行会话和容器名。
+ */
+fun View.padForCutoutAndSystemBars() {
+    ViewCompat.setOnApplyWindowInsetsListener(this) { v, insets ->
+        val bars = insets.getInsets(
+            WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+        )
+        if (v.paddingLeft != bars.left || v.paddingTop != bars.top ||
+            v.paddingRight != bars.right || v.paddingBottom != bars.bottom
+        ) {
+            v.updatePadding(left = bars.left, top = bars.top, right = bars.right, bottom = bars.bottom)
+        }
+        insets
+    }
+}
+
+/**
  * 页面底部：手势导航条与输入法取更高的那个补进 paddingBottom。
  * 走 adjustResize 的设备会把窗口自己压缩、ime 报 0，两者不会重复计入。
  */

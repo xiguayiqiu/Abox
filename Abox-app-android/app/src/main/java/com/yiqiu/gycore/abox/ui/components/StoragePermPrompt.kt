@@ -12,13 +12,17 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.yiqiu.gycore.abox.R
 import com.yiqiu.gycore.abox.fonts.StoragePerm
+import com.yiqiu.gycore.abox.terminal.AboxUserDirs
 import com.yiqiu.gycore.abox.terminal.TermPrefs
 import com.yiqiu.gycore.abox.terminal.UserFonts
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 /**
  * 首次打开要存储权限：判定、文案、只问一次的记账都收在这一处，欢迎流程与主界面共用。
@@ -34,8 +38,14 @@ import com.yiqiu.gycore.abox.terminal.UserFonts
 fun StoragePermPrompt(prefs: TermPrefs, enabled: Boolean) {
     val context = LocalContext.current
     var open by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val launcher =
-        rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
+        rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            // 从「所有文件访问」页返回时权限可能刚拿到：顺手把两个用户目录建出来
+            if (StoragePerm.hasAccess(context)) {
+                scope.launch(Dispatchers.IO) { AboxUserDirs.ensure() }
+            }
+        }
 
     LaunchedEffect(enabled) {
         if (enabled && !prefs.storageAsked && !StoragePerm.hasAccess(context)) {

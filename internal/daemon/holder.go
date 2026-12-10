@@ -116,6 +116,11 @@ type holder struct {
 	shares []inst.Share
 	resolv string
 	init   initSpec
+	// 容器启动时按标准登录流程抓到的环境：/etc/environment + 登录 shell 的 profile/rc。
+	// 非交互会话（exec、自启脚本）直接用它，等价于「在容器里登录一次再跑命令」。
+	bootEnv  []string
+	pamEnv   []string
+	envShell string
 
 	ln       net.Listener
 	mu       sync.Mutex
@@ -145,6 +150,9 @@ func (h *holder) serve() error {
 	if err := h.prepareFS(); err != nil {
 		return fmt.Errorf("准备容器文件系统失败: %w", err)
 	}
+	// 标准 Linux 的登录环境在 init/PAM 之后才成立；这里没有 init，就在容器就绪后
+	// 用登录 shell 抓一次，供 exec 与自启使用。抓不到只记日志，不影响启动。
+	h.loadBootEnv()
 	if err := os.Remove(h.sock); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("清理旧会话 socket %s: %w", h.sock, err)
 	}
@@ -348,7 +356,8 @@ func (h *holder) opExec(c *wire.Conn, req wire.Request) {
 		h.mu.Unlock()
 	}
 	s, err := h.newSession(sessionSpec{ID: id, Argv: req.Argv, Cwd: req.Cwd, Env: req.Env,
-		Tty: req.Tty, Cols: req.Cols, Rows: req.Rows, Term: req.Term})
+		EnvFallback: req.EnvFallback,
+		Tty:         req.Tty, Cols: req.Cols, Rows: req.Rows, Term: req.Term, LoginEnv: true})
 	if err != nil {
 		_ = c.WriteEvent(wire.Event{Kind: wire.KindError, Message: err.Error()})
 		return
@@ -383,7 +392,8 @@ func (h *holder) opShell(c *wire.Conn, req wire.Request) {
 		return
 	}
 	created, err := h.newSession(sessionSpec{ID: id, Argv: h.shellArgv(req.Shell), Cwd: req.Cwd,
-		Env: req.Env, Tty: true, Cols: req.Cols, Rows: req.Rows, Term: req.Term, Persist: true})
+		Env: req.Env, EnvFallback: req.EnvFallback,
+		Tty: true, Cols: req.Cols, Rows: req.Rows, Term: req.Term, Persist: true})
 	if err != nil {
 		_ = c.WriteEvent(wire.Event{Kind: wire.KindError, Message: err.Error()})
 		return
@@ -743,10 +753,11 @@ func (h *holder) startInit() {
 		n := i + 1
 		log := filepath.Join(logDir, fmt.Sprintf("%d-%s.log", n, sanitizeLogPart(it.Label)))
 		s, err := h.newSession(sessionSpec{
-			ID:      fmt.Sprintf("init-%d", n),
-			Argv:    it.Argv,
-			Persist: true,
-			LogFile: log,
+			ID:       fmt.Sprintf("init-%d", n),
+			Argv:     it.Argv,
+			Persist:  true,
+			LogFile:  log,
+			LoginEnv: true,
 		})
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "abox holder(%s): 自启 %d) %s 起不来: %v\n", h.name, n, it.Show, err)

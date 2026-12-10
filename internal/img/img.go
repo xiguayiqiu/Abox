@@ -73,6 +73,9 @@ type BuildOptions struct {
 	Quiet bool
 	Log   io.Writer
 	Logf  func(format string, a ...any)
+	// Progress 在解压归档时按读取进度回调：done/total 是压缩包字节。
+	// 目录复制没有总字节数，不会调用它（调用方按“不确定进度”处理）。
+	Progress func(done, total int64)
 }
 
 // LogfOrDefault 补齐日志函数。

@@ -34,6 +34,13 @@ type sessionSpec struct {
 	Rows    int
 	Term    string
 	Persist bool
+	// LoginEnv 为 true 时把容器启动时抓到的登录环境（/etc/environment 与
+	// profile/rc 导出的变量）并进基础环境。交互式 shell 自己会读 profile，
+	// 这里保持 false 免得同一套 profile 跑两遍。
+	LoginEnv bool
+	// EnvFallback 是客户端语言之类的兜底值：容器自己的配置（pamEnv、bootEnvs）
+	// 优先，客户端只在容器没配置时生效；Env 才是 -e 给的显式值，压过一切。
+	EnvFallback []string
 	// LogFile 非空时把 stdout/stderr 另抄一份到这个宿主路径：自启会话没有客户端连着，
 	// 光靠内存里的回放缓冲，停一次实例就什么都没留下了。
 	LogFile string
@@ -115,6 +122,21 @@ func (h *holder) entryArgs(spec sessionSpec) []string {
 }
 
 func (h *holder) baseEnv(spec sessionSpec) []string {
+	env := h.seedEnv(spec)
+	// 优先级：身份/终端底线 < 客户端兜底（语言） < /etc/environment < 登录快照 < 显式 env。
+	// 容器自己配的 locale 必须能压过 App 终端进程里的 LANG=C.UTF-8，否则用户设的 zh_CN 永远不生效。
+	env = overlayEnv(env, spec.EnvFallback)
+	env = overlayEnv(env, h.pamEnv)
+	if spec.LoginEnv && len(h.bootEnv) > 0 {
+		env = overlayEnv(env, h.bootEnv)
+	}
+	// 会话显式给的变量最后盖：`abox exec -e FOO=bar` 就是最终值，LANG 也不例外
+	return overlayEnv(env, spec.Env)
+}
+
+// seedEnv 是任何会话都有的底线环境：账号、默认 PATH、终端与宿主语言。
+// /etc/environment 不在这里，由 baseEnv 按优先级覆盖。
+func (h *holder) seedEnv(spec sessionSpec) []string {
 	term := spec.Term
 	if term == "" {
 		term = "xterm-256color"
@@ -123,12 +145,16 @@ func (h *holder) baseEnv(spec sessionSpec) []string {
 	if a := h.acct; a != nil {
 		home, account = a.Home, a.Name
 	}
+	shell := h.envShell
+	if shell == "" {
+		shell = "/bin/sh"
+	}
 	env := []string{
 		"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
 		"HOME=" + home,
 		"USER=" + account,
 		"LOGNAME=" + account,
-		"SHELL=/bin/sh",
+		"SHELL=" + shell,
 	}
 	if spec.Tty {
 		env = append(env, "TERM="+term)
@@ -136,8 +162,35 @@ func (h *holder) baseEnv(spec sessionSpec) []string {
 	// 语言变量整组带过去（ARUN_LANG / LC_ALL / LC_MESSAGES / LANGUAGE / LANG）：
 	// 只传 LANG 的话，容器里 `export LC_ALL=en_US.UTF-8` 这类写法就等于没设
 	env = append(env, environ.From(os.Environ())...)
-	env = append(env, spec.Env...)
 	return env
+}
+
+// overlayEnv 合并两份 KEY=VALUE 环境，extra 覆盖 base；每个键只保留一个值。
+func overlayEnv(base, extra []string) []string {
+	if len(extra) == 0 {
+		return base
+	}
+	out := make([]string, 0, len(base)+len(extra))
+	idx := make(map[string]int, len(base)+len(extra))
+	put := func(kv string) {
+		k, _, ok := strings.Cut(kv, "=")
+		if !ok || k == "" {
+			return
+		}
+		if i, seen := idx[k]; seen {
+			out[i] = kv
+			return
+		}
+		idx[k] = len(out)
+		out = append(out, kv)
+	}
+	for _, kv := range base {
+		put(kv)
+	}
+	for _, kv := range extra {
+		put(kv)
+	}
+	return out
 }
 
 func (s *session) start(spec sessionSpec) error {

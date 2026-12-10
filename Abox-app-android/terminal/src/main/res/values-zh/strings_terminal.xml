@@ -16,7 +16,8 @@
     <string name="confirm_exit">断开并退出该会话？</string>
     <string name="exit">退出</string>
     <string name="cancel">取消</string>
-    <!-- 会话管理：会话条与「结束会话」 -->
+    <!-- 会话管理：侧边栏、会话行与「结束会话」 -->
+    <string name="sessions_title">会话</string>
     <string name="session_chip">会话 %1$d</string>
     <string name="sessions_new">新建会话</string>
     <string name="kill_done">会话 %1$d 已结束</string>

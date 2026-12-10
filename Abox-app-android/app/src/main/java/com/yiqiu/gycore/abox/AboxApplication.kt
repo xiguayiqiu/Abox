@@ -14,9 +14,12 @@ import com.yiqiu.gycore.abox.profile.ProfileStore
 import com.yiqiu.gycore.abox.root.AboxBin
 import com.yiqiu.gycore.abox.root.RootShell
 import com.yiqiu.gycore.abox.update.AppUpdater
+import com.yiqiu.gycore.abox.fonts.StoragePerm
+import com.yiqiu.gycore.abox.terminal.AboxUserDirs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /** 手工装配，全部单例：这个 App 没有数据库、没有网络层框架，DI 框架是多余的依赖。 */
 class Container(app: Application) {
@@ -52,5 +55,9 @@ class AboxApplication : Application() {
         // 从 Wails 版覆盖安装上来时，settings.json 里可能存过显式语言；系统那边还是空的话补设一次。
         // 语言以 settings.json 为准往 AppCompat 落一次（apply 内部幂等，已经是那个值就不动）
         Language.syncFromSettings(container.settings.load().language)
+        // 已经有存储权限的（升级上来的设备）开 App 时补齐 Fonts/Background，不等用户去翻设置页
+        if (StoragePerm.hasAccess(this)) {
+            container.scope.launch(Dispatchers.IO) { AboxUserDirs.ensure() }
+        }
     }
 }

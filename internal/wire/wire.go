@@ -53,6 +53,9 @@ type Request struct {
 	Rows    int      `json:"rows,omitempty"`
 	Shell   string   `json:"shell,omitempty"`
 	Env     []string `json:"env,omitempty"`
+	// EnvFallback 是客户端语言一类的兜底环境：容器自己的 /etc/environment、
+	// profile/rc 优先，客户端只在容器没配置时生效；-e 显式值仍走 Env 并压过一切。
+	EnvFallback []string `json:"env_fallback,omitempty"`
 	// Force 只对 kill 有意义：SIGTERM 叫不动的会话用 SIGKILL。
 	Force bool `json:"force,omitempty"`
 }

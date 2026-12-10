@@ -15,11 +15,11 @@ android {
         applicationId "com.yiqiu.gycore.abox"
         minSdk 24
         targetSdk 35
-        // 版本分两层：具体版本号来自 cmd/abox/main.go 的 VERSION（v0.3，二进制永远不带 +pN），
-        // App 只在「只改 App、不动二进制」时把 +pN 加一（当前 0.3+p2，versionCode 301）。
+        // 版本分两层：具体版本号来自 cmd/abox/main.go 的 VERSION（v0.3.1，二进制永远不带 +pN），
+        // App 只在「只改 App、不动二进制」时把 +pN 加一（当前 0.3.1+p1，versionCode 303）。
         // abox 版本检查只比具体版本号；App 自更新时才比 +pN。
-        versionCode 301
-        versionName "0.3+p2"
+        versionCode 303
+        versionName "0.3.1+p1"
     }
 
     def keystoreFile = System.getenv("ANDROID_KEYSTORE_FILE")

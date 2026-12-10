@@ -16,7 +16,8 @@
     <string name="confirm_exit">Disconnect and leave this session?</string>
     <string name="exit">Leave</string>
     <string name="cancel">Cancel</string>
-    <!-- 会话管理：会话条与「结束会话」 -->
+    <!-- 会话管理：侧边栏、会话行与「结束会话」 -->
+    <string name="sessions_title">Sessions</string>
     <string name="session_chip">Session %1$d</string>
     <string name="sessions_new">New session</string>
     <string name="kill_done">Session %1$d ended</string>

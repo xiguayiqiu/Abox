@@ -16,6 +16,10 @@ import com.yiqiu.gycore.abox.terminal.TermPrefs
 import com.yiqiu.gycore.abox.ui.AboxApp
 import com.yiqiu.gycore.abox.ui.AboxViewModel
 import com.yiqiu.gycore.abox.ui.components.StoragePermPrompt
+import com.yiqiu.gycore.abox.fonts.StoragePerm
+import com.yiqiu.gycore.abox.terminal.AboxUserDirs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import com.yiqiu.gycore.abox.ui.theme.AboxTheme
 
 /**
@@ -59,6 +63,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        // 有权限就补齐 Fonts/Background：≤10 的运行时授权没有 launcher 回调，
+        // 回到主界面时补建最可靠；已有目录时 mkdirs 只是一次空操作
+        val app = application as AboxApplication
+        if (StoragePerm.hasAccess(this)) {
+            app.container.scope.launch(Dispatchers.IO) { AboxUserDirs.ensure() }
+        }
         launchWelcomeFlow()
     }
 

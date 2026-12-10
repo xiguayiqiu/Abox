@@ -33,6 +33,26 @@ func newRootfsCmd() *cobra.Command {
 				return err
 			}
 			opt := img.BuildOptions{Quiet: globals.quiet, Log: os.Stderr}
+			if !globals.quiet {
+				// 进度行用稳定前缀给 App 解析；人读起来也只是一行百分比。
+				lastPct := -1
+				opt.Progress = func(done, total int64) {
+					if total <= 0 {
+						return
+					}
+					pct := int(done * 100 / total)
+					if pct < 0 {
+						pct = 0
+					} else if pct > 100 {
+						pct = 100
+					}
+					if pct == lastPct {
+						return
+					}
+					lastPct = pct
+					fmt.Fprintf(os.Stderr, "ABOX_PROGRESS=%d\n", pct)
+				}
+			}
 			if err := img.Extract(src, dst, opt); err != nil {
 				return err
 			}

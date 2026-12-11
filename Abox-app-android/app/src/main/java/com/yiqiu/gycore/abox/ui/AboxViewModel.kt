@@ -10,10 +10,16 @@ import com.yiqiu.gycore.abox.TerminalShortcutActivity
 import androidx.lifecycle.AndroidViewModel
 import com.yiqiu.gycore.abox.AboxApplication
 import com.yiqiu.gycore.abox.Container
+import com.yiqiu.gycore.abox.abox.VmEnv
+import com.yiqiu.gycore.abox.abox.VmRow
+import com.yiqiu.gycore.abox.abox.VmStartRequest
+import com.yiqiu.gycore.abox.abox.VmStatus
 import com.yiqiu.gycore.abox.core.AboxCompat
 import com.yiqiu.gycore.abox.core.LogLine
 import com.yiqiu.gycore.abox.R
+import com.yiqiu.gycore.abox.core.Outcome
 import com.yiqiu.gycore.abox.core.Settings
+import com.yiqiu.gycore.abox.terminal.TerminalActivity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -126,6 +132,103 @@ class AboxViewModel(app: Application) : AndroidViewModel(app) {
             .putExtra(TerminalShortcutActivity.EXTRA_SESSION, session)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         ctx.startActivity(intent)
+    }
+
+    // ==================== 虚拟机（abox vm） ====================
+    // 状态放在这里而不是页面里：装完运行时、启停完虚拟机之后要一起刷，
+    // 页面各自探各自的就会出现「运行时卡片说装好了、列表说没有」这种自相矛盾。
+
+    private val _vmEnv = MutableStateFlow<VmEnv?>(null)
+    /** `abox vm env -j` 的结论；null 表示还没探过。 */
+    val vmEnv: StateFlow<VmEnv?> = _vmEnv.asStateFlow()
+
+    private val _vmEnvError = MutableStateFlow("")
+    /**
+     * `abox vm env` 本身失败时的原因（设备上的 abox 太旧、不认识 vm 子命令，
+     * 或根本找不到二进制）。界面据此给出「重装 abox 二进制」而不是一直显示「检查中」。
+     */
+    val vmEnvError: StateFlow<String> = _vmEnvError.asStateFlow()
+
+    private val _vmEnvLoading = MutableStateFlow(false)
+    val vmEnvLoading: StateFlow<Boolean> = _vmEnvLoading.asStateFlow()
+
+    private val _vms = MutableStateFlow<List<VmRow>>(emptyList())
+    val vms: StateFlow<List<VmRow>> = _vms.asStateFlow()
+
+    private val _vmListError = MutableStateFlow("")
+    /** 列表刷不出来时的原因（设备上的 abox 还不认识 vm 子命令之类），空串表示没有。 */
+    val vmListError: StateFlow<String> = _vmListError.asStateFlow()
+
+    private val _vmLoading = MutableStateFlow(false)
+    val vmLoading: StateFlow<Boolean> = _vmLoading.asStateFlow()
+
+    private val _vmBusy = MutableStateFlow("")
+    /** 正在操作的那台虚拟机（空串 = 没有）；界面上用它禁用按钮。 */
+    val vmBusy: StateFlow<String> = _vmBusy.asStateFlow()
+
+    /** APK 里有没有内置 QEMU 运行时（没跑 `make qemu` 的构建是 false）。 */
+    val qemuEmbedded: Boolean get() = container.installer.hasEmbeddedQemu()
+
+    suspend fun refreshVmEnv() {
+        _vmEnvLoading.value = true
+        val res = container.cli.vmEnv()
+        _vmEnv.value = res.data
+        _vmEnvError.value = if (res.data == null) (res.error ?: "") else ""
+        _vmEnvLoading.value = false
+    }
+
+    suspend fun refreshVms(all: Boolean) {
+        _vmLoading.value = true
+        val res = container.cli.vms(all)
+        _vms.value = res.data ?: emptyList()
+        _vmListError.value = res.error ?: ""
+        _vmLoading.value = false
+    }
+
+    suspend fun startVm(req: VmStartRequest): Outcome<Unit> {
+        _vmBusy.value = req.name
+        val res = container.cli.vmStart(req)
+        _vmBusy.value = ""
+        return res
+    }
+
+    suspend fun stopVm(
+        name: String,
+        force: Boolean = false,
+        forget: Boolean = false,
+        deleteImage: Boolean = false,
+    ): Outcome<Unit> {
+        _vmBusy.value = name
+        val res = container.cli.vmStop(name, force, forget, deleteImage)
+        _vmBusy.value = ""
+        return res
+    }
+
+    suspend fun vmStatus(name: String): Outcome<VmStatus> = container.cli.vmStatus(name)
+
+    /** 把内置的 QEMU 运行时解到 /data/local/abox/qemu；装完连 env 一起刷。 */
+    suspend fun installQemu(): Outcome<String> {
+        _vmEnvLoading.value = true
+        val res = container.installer.installQemu()
+        _vmEnvLoading.value = false
+        if (res.ok) refreshVmEnv() else setMessage(res.error ?: "")
+        return res
+    }
+
+    /**
+     * 打开虚拟机的串口控制台：`abox vm console -n <别名>`。
+     *
+     * 走的是内置终端**同一条**路径（TerminalActivity 起 `su -c …` 的裸管道会话），
+     * 只是命令换成 vm console——终端模块按 EXTRA_VM_CONSOLE 切命令，
+     * 不另起一套界面。
+     */
+    fun openVmConsole(name: String) {
+        val ctx = getApplication<Application>()
+        ctx.startActivity(
+            Intent(ctx, TerminalActivity::class.java)
+                .putExtra(TerminalActivity.EXTRA_VM_CONSOLE, name)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
     }
 
     /**

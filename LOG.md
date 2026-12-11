@@ -8,6 +8,108 @@ App 的 `+pN`（如 `0.3+p1`）只是 App 自己的修订号，不参与 abox �
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 ---
+# 2026-12-11 v0.3.5
+
+### 变更
+- **虚拟机安装改为标准 Linux ISO 安装**：`abox vm create/start --iso <安装盘>` 把安装 ISO
+  挂成光驱并从光盘优先引导。x86_64 走 IDE 光驱，aarch64 的 `virt` 机型走 USB 光驱
+  （edk2 带 USB 驱动）；装进磁盘后 `abox vm edit --clear-iso` 收回光盘，改从磁盘引导。
+- **已有系统的磁盘不用 ISO**：不传 `--iso` 就直接从磁盘引导；App 的安装 ISO 字段可留空。
+- **挂 ISO 自动开 VNC**：安装器的 boot menu 在视频控制台上，没有画面装不了系统；
+  启动时检测到 ISO 会自动启用 VNC（App 的「桌面」直接打开）。平时 VNC 仍然默认关闭。
+- **修 aarch64 ISO 的 VNC “Display output is not active.”**：Alpine 等 aarch64 ISO 的 GRUB
+  不给 `console=tty0`，内核输出全在串口，VNC 只剩 QEMU 的占位提示。现在 aarch64 + ISO
+  启动时从 ISO 里解析 GRUB 配置，提取内核/initramfs 直接引导，补上 `console=tty0`
+  （串口仍在，App 的「控制台」照常可用）；解析失败才回退固件引导。
+- **新建虚拟机只填容量**：`abox vm create -n <别名> --size 8G` 自动在
+  `/data/local/Abox/Images/<别名>.qcow2` 建盘并直接使用；同名盘已存在时沿用、不覆盖
+  （里面可能已装好系统），不需要单独创建磁盘或手填镜像路径。`-i` 仍可显式指定别的镜像。
+- **App 新建虚拟机表单**：只填别名与磁盘容量（安装 ISO 可选），磁盘路径由 abox 按别名生成；
+  挂 ISO 时 VNC 开关自动打开，编辑表单可改/清除 ISO。
+- **VNC 输入支持触摸鼠标与物理鼠标**：触摸下点按=左键、长按=右键、拖动=左键拖拽、
+  双指上下=滚轮、双指轻点=右键；工具条可切换「触摸板」模式（滑动移动光标、本地光标指示）。
+  USB/蓝牙鼠标接上 Android 后，悬停移动、左右中键、滚轮都直接转成 RFB 指针事件；
+  USB/蓝牙键盘的字符、方向键、功能键与 Shift/Ctrl/Alt/Meta 等修饰键都按按下/抬起成对
+  发给客户机（不再出现按键卡住），实体键鼠可以直接装机、操作桌面。
+- **VNC 断线自动重连**：内置客户端在连接被意外断开时按 0.3/0.6/1.2/2.4/3 秒退避重连，
+  最多 5 次；旧连接的迟到回调不会再覆盖新连接状态；Raw 帧解码改为整字读取，
+  大画面更新时读线程不容易积压。断线原因写入 logcat（tag `abox-vnc`）。
+- **设备模拟可选**：新建/编辑虚拟机窗口与 CLI 都可选芯片组（q35/pc/virt）、
+  网卡（virtio/e1000/e1000e/rtl8139/none）、声卡（none/hda/ac97/virtio）、
+  USB 平板（usb-tablet 绝对坐标，默认开）与 Android 目录共享（virtio-9p，
+  挂载标签 hostshare）。共享目录需要新版运行时（构建时 `--enable-virtfs --enable-attr`，
+  运行时带 `share/abox/capabilities` 标记；旧运行时会明确拒绝并提示重装）。
+
+### 移除
+- **App 磁盘工具的「新建」入口**（连同 rootfs 注入与创建阶段进度条）：系统改由 ISO 安装，
+  磁盘工具只保留扩容与格式化。
+
+---
+# 2026-12-11 v0.3.4
+
+### 新增
+- **`abox vm`：用 QEMU 跑一台无 GUI 的标准 Linux 虚拟机**。与容器（共享 Android 内核）不同，
+  虚拟机里是独立的内核与发行版；交互面只有串口控制台（`abox vm console`，Ctrl-] 脱离），
+  不提供图形界面。命令：`abox vm env / start / stop / ps / status / console / seed`。
+- **独立网络 + 端口映射**：客户机跑在 QEMU 用户态网络（SLIRP，10.0.2.0/24）里，
+  宿主与局域网只能通过 `-p 宿主端口:客户机端口[:tcp|udp]` 访问虚拟机内部服务；
+  映射默认只绑 `127.0.0.1`，`--lan` 才绑 `0.0.0.0`。
+- **cloud-init 种子盘**：`--root-password`（可选 `--ssh-key`）会自动生成卷标 `cidata` 的
+  ISO 种子盘并挂成第二块盘，官方云镜像第一次开机即可用 root 登录；也可以
+  `abox vm seed -o seed.iso ...` 单独生成。种子盘是 ISO9660 + Rock Ridge，
+  文件名保持精确的 `user-data` / `meta-data`（普通 ISO 会变大写，cloud-init 不认）。
+- **双客户机架构**：x86_64 与 aarch64 都支持，`--arch auto` 按镜像文件名判定；
+  宿主架构与客户机一致且 `/dev/kvm` 可用时自动用 KVM，否则 TCG 全模拟。
+  x86_64 走随包的 SeaBIOS，aarch64 走随包的 edk2 UEFI 固件（官方 aarch64 云镜像都是 UEFI 引导）。
+- **App「虚拟机」页**：底部导航新增第四个页签，可安装 QEMU 运行时、选镜像、
+  填端口映射/内存/CPU/架构、启停虚拟机；`make app` 会把 `make qemu` 的产物打进 APK。
+- **磁盘工具（`abox vm disk`）**：在设备上直接创建 qcow2/raw 镜像，支持 ext4 格式化、
+  rootfs 注入（目录或 tar 包，mke2fs -d）、扩容（qcow2 会先转 raw 扩文件系统再转回）与信息查看。
+  运行时里随包带 mke2fs/e2fsck/resize2fs/dumpe2fs（NDK 交叉编译，动态链接 bionic），全程用户态，不需要 loop。
+- **随时编辑虚拟机**：`abox vm edit` 可改内存/CPU/架构/镜像/端口映射/局域网开关；
+  运行中的改动下次启动生效。App 的虚拟机卡片新增「编辑」，端口对局域网开放时直接显示 `IP:端口`。
+- **创建磁盘显示阶段进度**：`abox vm disk create --progress` 输出 `ABOX_STAGE=create/format/inject/convert/done`，
+  App 的磁盘工具按「创建磁盘 → 格式化 → 注入系统」高亮当前步骤并显示进度条，长任务不再像卡死。
+- **修复偶发的「QEMU 进程已退出」**：启动后进程在 fork 与 exec 之间有一小段 `/proc/<pid>/cmdline` 为空，
+  旧的就绪等待会把这段当成进程退出；改为先探存活、再等归属标记出现。
+- **虚拟机删除对齐容器**：删除时三选一——彻底删除（登记+镜像）/ 只删登记 / 取消；
+  镜像只在 abox 管理目录内允许删除，且被其它虚拟机登记使用时禁用并写明占用者。
+- **QEMU 运行时安装入口移到「状态」页**：运行时状态/安装/重装与 abox 二进制安装放在一起，
+  「虚拟机」页只保留虚拟机本身。
+- **虚拟机列表默认显示全部**：新建的方案是「已停止」，之前默认标签是「运行中」，会出现
+  「点了刷新说没有、建完又全冒出来」的错觉；现在默认「全部」，`运行中` 只是过滤。
+- **只建方案不启动**：`abox vm create` 只写登记（stopped），App 的「新建虚拟机」不再
+  顺手启动——建完出现在「已停止」，点「启动」才跑。
+- **VNC 默认关闭**：`--vnc` 显式开启；开启「局域网可访问」时 VNC 一并绑 0.0.0.0。
+- **VNC 桌面 + 自带客户端**：`abox vm start --vnc` 给虚拟机挂 GPU 并在 127.0.0.1:5900 起 VNC
+  （x86_64 用标准 VGA，aarch64 用 virtio-gpu；运行时补齐 vgabios 与 keymaps）；App 卡片新增「桌面」，
+  用新的独立 `:vnc` 模块里的 RFB 3.8 客户端直接打开，支持鼠标与键盘。VNC 只绑回环，
+  PC 侧可 `adb forward tcp:5900 tcp:5900` 接入。`vm edit --vnc=false` 可随时关闭。
+- **停止不再丢登记**：`abox vm stop` 默认保留别名与配置（种子盘、端口映射都在），
+  在 `abox vm ps -a` / App 的「已停止」里一键再启动；要清理登记用 `--forget`（镜像文件不删），
+  App 卡片对应一个带确认的「删除」。
+- **版本号**：abox 二进制升到 `v0.3.4`（唯一来源 `cmd/abox/main.go` 的 `const VERSION`），
+  APK 内置的那份与 `abox.version` 标记跟着一起升。旧二进制上没有 `abox vm`，
+  升级 App 后按安装卡片提示重装二进制。**App 自身版本未动**（仍是 `0.3.1+p2`，
+  versionCode 304）；要发版时再决定是否升 `+pN` 基线。
+
+### 构建
+- **`make qemu`**：用 NDK 把 QEMU 11.1.4 交叉编译成 Android arm64 运行时
+  （只含 x86_64/aarch64 两个 system 目标），产物 `dist/qemu-android-arm64.tar.gz`。
+  依赖（glib/libffi/pcre2/pixman/libfdt/libslirp 等）全部从源码静态编入；QEMU 自身
+  动态链接 bionic 的 libc/libm——实测 Android 17 上静态 bionic 二进制会被
+  `TLS segment is underaligned` 拒绝，即使补齐对齐也会在启动时崩溃，所以只能走动态。
+  另有两处无 GUI 相关参数：`-vga none`（q35 默认显卡要加载 vgabios ROM）、
+  网卡 `romfile=` 关掉 PXE option ROM，这样运行时只需 SeaBIOS 与 edk2 两个固件。
+  Android 适配补丁与 aarch64 setjmp 垫片来自 Termux 的 qemu 配方。`make qemu-clean` 清中间产物。
+- **`make vm-e2e`**：本机用「假 QEMU」跑通 start/ps/status/console/stop 与种子盘校验（21 项）。
+
+### 已知限制
+- x86_64 客户机在手机上只能 TCG 全模拟，速度约原生 1/10；多数 Android 内核没有 `/dev/kvm`。
+- 种子盘依赖镜像里的 cloud-init；不带 cloud-init 的镜像要自己准备账号，或用直接引导。
+- 串口只有一个客户端，第二个 `abox vm console` 要等前一个断开。
+
+---
 # 2026-12-10 v0.3.3
 ### 修复
 - **App 启动的容器里 glibc 程序被 SIGSYS 杀掉（退出码 159）**：App 用 `su -c` 拉起 abox 时，Android 应用级的 seccomp 过滤器链会一路带进容器；su 之后它处于「链还在、`Seccomp: 0`」的休眠状态，glibc 本来不受影响。v0.3.2 在会话入口再装一层过滤器，`prctl(PR_SET_SECCOMP)` 会把这条继承链一起激活，Kali 的 bash/dash、coreutils 这类 glibc 程序一启动就踩到应用白名单外的 syscall 收到 SIGSYS；Alpine/busybox（musl）和 adb/root 直启的实例不受影响。现在入口检测到已有继承过滤器（`Seccomp_filters > 0`）就**跳过本层黑名单并写入日志**，容器恢复可运行；adb、root 终端、开机服务这类干净起点仍在入口安装黑名单。

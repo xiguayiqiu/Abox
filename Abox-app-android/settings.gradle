@@ -20,3 +20,5 @@ include ':app'
 include ':terminal-emulator'
 include ':terminal-view'
 include ':terminal'
+// VNC 桌面：自带的 RFB 客户端，和终端一样是独立模块
+include ':vnc'

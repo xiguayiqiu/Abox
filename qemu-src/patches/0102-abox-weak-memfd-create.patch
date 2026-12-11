@@ -1,0 +1,13 @@
+--- a/util/memfd.c
++++ b/util/memfd.c
+@@ -36,7 +36,9 @@
+ #include <sys/syscall.h>
+ #include <asm/unistd.h>
+ 
+-int memfd_create(const char *name, unsigned int flags)
++/* abox: Android 静态链接时 bionic 的 libc.a 里已有 memfd_create（API 30 起），
++ * 这里只是给旧头文件/旧内核的兜底，标 weak 让 libc 的真实实现优先，避免重复符号。 */
++__attribute__((weak)) int memfd_create(const char *name, unsigned int flags)
+ {
+ #ifdef __NR_memfd_create
+     return syscall(__NR_memfd_create, name, flags);

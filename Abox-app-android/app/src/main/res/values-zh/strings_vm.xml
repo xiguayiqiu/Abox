@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 虚拟机页（abox vm）文案（中文）：运行时、列表、新建表单、端口映射 -->
+<resources>
+    <string name="nav_vms">虚拟机</string>
+    <string name="vm_refresh">重新读取</string>
+    <string name="vm_create">新建虚拟机</string>
+    <string name="vm_cancel">取消</string>
+    <string name="vm_start">启动</string>
+    <string name="vm_stop">停止</string>
+    <string name="vm_console">控制台</string>
+    <string name="vm_details">详情</string>
+    <string name="vm_close">关闭</string>
+
+    <!-- 运行时卡片 -->
+    <string name="vm_runtime_title">QEMU 运行时</string>
+    <string name="vm_runtime_version">版本：%1$s</string>
+    <string name="vm_runtime_arches">客户机目标：%1$s</string>
+    <string name="vm_runtime_kvm">硬件加速：KVM</string>
+    <string name="vm_runtime_tcg">硬件加速：TCG</string>
+    <string name="vm_runtime_virtfs_on">目录共享：支持（virtio-9p）</string>
+    <string name="vm_runtime_virtfs_off">目录共享：不支持（重装运行时）</string>
+    <string name="vm_runtime_missing">设备上还没有 QEMU 运行时：%1$s</string>
+    <string name="vm_runtime_install">安装 QEMU 运行时</string>
+    <string name="vm_runtime_reinstall">重装运行时</string>
+    <string name="vm_runtime_not_embedded">这个 APK 没有内置 QEMU 运行时（构建前先跑 make qemu）。</string>
+    <string name="vm_runtime_loading">正在检查运行时…</string>
+    <string name="vm_runtime_reinstall_abox">重装 abox 二进制</string>
+
+    <!-- 列表 -->
+    <string name="vm_empty_title">还没有虚拟机</string>
+    <string name="vm_state_running">运行中</string>
+    <string name="vm_state_stopped">已停止</string>
+    <string name="vm_state_stale">残留</string>
+    <string name="vm_res_label">%1$d MB · %2$d 个 vCPU</string>
+    <string name="vm_accel_kvm">KVM</string>
+    <string name="vm_accel_tcg">TCG</string>
+    <string name="vm_ports_label">端口：%1$s</string>
+    <string name="vm_iso_label">安装盘：%1$s</string>
+
+    <!-- 新建表单 -->
+    <string name="vm_field_name">别名</string>
+    <string name="vm_field_image">磁盘镜像</string>
+    <string name="vm_field_disk_size">磁盘容量</string>
+    <string name="vm_field_iso">安装 ISO（可选）</string>
+    <string name="vm_pick_image">选择文件</string>
+    <string name="vm_field_root_password">root 密码</string>
+    <string name="vm_field_mem">内存（MB）</string>
+    <string name="vm_field_cpu">虚拟 CPU</string>
+    <string name="vm_field_arch">客户机架构</string>
+    <string name="vm_arch_auto">自动</string>
+    <string name="vm_field_machine">芯片组</string>
+    <string name="vm_field_nic">网卡</string>
+    <string name="vm_field_sound">声卡</string>
+    <string name="vm_field_share">共享目录</string>
+    <string name="vm_field_tablet">USB 平板</string>
+    <string name="vm_none">无</string>
+    <string name="vm_pick_dir">选择目录</string>
+    <string name="vm_share_label">共享 %1$s（挂载标签 %2$s）</string>
+    <string name="vm_field_ports">端口映射</string>
+    <string name="vm_lan_switch">局域网可访问</string>
+    <string name="vm_starting">正在启动…</string>
+
+    <!-- 详情 -->
+    <string name="vm_details_title">虚拟机 %1$s</string>
+    <string name="vm_guest_status">客户机：%1$s</string>
+    <string name="vm_last_error">上次失败：%1$s</string>
+
+    <!-- 参数校验（与 Go 侧 vm.ParsePorts / inst.ValidateName 同一套规则） -->
+    <string name="vm_name_image_required">别名和磁盘镜像都要填</string>
+    <string name="vm_size_required">请填写磁盘容量（例子：8G）</string>
+    <string name="vm_share_not_absolute">共享目录必须是绝对路径：%1$s</string>
+    <string name="vm_nic_none_ports">网卡为「无」时不能设置端口映射</string>
+    <string name="vm_name_invalid">别名 %1$s 不合法：只允许字母、数字、. _ -，且以字母或数字开头，最长 32 字符</string>
+    <string name="vm_image_not_absolute">磁盘镜像必须是绝对路径：%1$s</string>
+    <string name="vm_image_not_file">磁盘镜像不是一个文件：%1$s</string>
+    <string name="vm_iso_not_absolute">安装 ISO 必须是绝对路径：%1$s</string>
+    <string name="vm_iso_not_file">安装 ISO 不是一个文件：%1$s</string>
+    <string name="vm_arch_invalid">不支持客户机架构 %1$s（只能是 auto / x86_64 / aarch64）</string>
+    <string name="vm_resource_invalid">内存与虚拟 CPU 数量至少为 1</string>
+    <string name="vm_port_range">端口映射的端口必须在 1-65535 之间</string>
+    <string name="vm_port_duplicate">同一个宿主端口被映射了两次：一个宿主端口只能转给一个客户机端口</string>
+    <string name="vm_port_proto">端口映射的协议只能是 tcp 或 udp</string>
+
+    <!-- 运行时安装（Installer.installQemu） -->
+    <string name="vm_install_start">正在把 QEMU 运行时安装到 %1$s…</string>
+    <string name="vm_install_not_embedded">这个 APK 没有内置 qemu.tar.gz</string>
+    <string name="vm_install_not_embedded_hint">构建 APK 前先跑 make qemu，或者手动把运行时拷到 /data/local/abox/qemu。</string>
+    <string name="vm_install_stage_failed">把运行时压缩包导出到应用缓存失败</string>
+    <string name="vm_install_staged">已导出运行时压缩包：%1$d 字节</string>
+    <string name="vm_install_stream_fallback">直接解包失败（%1$s），改用 su 流式写入后再解</string>
+    <string name="vm_install_write_failed">把运行时压缩包写到 /data 失败：%1$s</string>
+    <string name="vm_install_failed">安装 QEMU 运行时失败：%1$s</string>
+    <string name="vm_install_ok">QEMU 运行时已装到 %1$s</string>
+    <string name="vm_install_ok_version">QEMU 运行时已装到 %1$s（%2$s）</string>
+    <string name="vm_edit">编辑</string>
+    <string name="vm_edit_title">编辑 %1$s</string>
+    <string name="vm_save">保存</string>
+    <string name="vm_disk">磁盘工具</string>
+    <string name="vm_disk_title">磁盘工具</string>
+    <string name="vm_disk_tab_resize">扩容</string>
+    <string name="vm_disk_tab_format">格式化</string>
+    <string name="vm_disk_size">容量</string>
+    <string name="vm_disk_size_hint">8G</string>
+    <string name="vm_disk_label">卷标</string>
+    <string name="vm_disk_file">镜像</string>
+    <string name="vm_disk_grow_fs">同时扩容文件系统</string>
+    <string name="vm_disk_resize_btn">扩容</string>
+    <string name="vm_disk_format_btn">格式化</string>
+    <string name="vm_disk_out_size_required">输出镜像和容量都要填</string>
+    <string name="vm_disk_file_required">请选择镜像</string>
+    <string name="vm_delete">删除</string>
+    <string name="vm_delete_title">删除 %1$s</string>
+    <string name="vm_delete_body">停止虚拟机并删除登记与种子盘，镜像文件会保留。</string>
+    <string name="vm_delete_confirm">删除</string>
+    <string name="vm_desktop">桌面</string>
+    <string name="vm_vnc_switch">VNC 桌面</string>
+    <string name="vm_create_btn">创建</string>
+    <string name="vm_creating">创建中…</string>
+    <string name="vm_tab_all">全部</string>
+    <string name="vm_tab_running">运行中</string>
+    <string name="vm_delete_full">彻底删除（连镜像）</string>
+    <string name="vm_delete_record">只删登记（保留镜像）</string>
+    <string name="vm_delete_in_use">镜像还被虚拟机 %1$s 使用</string>
+    <string name="vm_delete_outside">镜像不在 abox 管理目录，只能删除登记</string>
+</resources>

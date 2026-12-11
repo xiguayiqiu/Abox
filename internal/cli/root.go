@@ -110,6 +110,7 @@ ColorOS/OxygenOS 设备在 eBPF 层丢掉容器 netns 的流量，做出来也�
 		&cobra.Group{ID: "image", Title: "rootfs 制作（可在 PC 做完再 push 到设备）"},
 		&cobra.Group{ID: "instance", Title: "实例生命周期（需要 root）"},
 		&cobra.Group{ID: "use", Title: "进入已启动的实例"},
+		&cobra.Group{ID: "vm", Title: "QEMU 虚拟机（无 GUI 的标准 Linux）"},
 		&cobra.Group{ID: "misc", Title: "其它"},
 	)
 
@@ -125,6 +126,7 @@ ColorOS/OxygenOS 设备在 eBPF 层丢掉容器 netns 的流量，做出来也�
 		withGroup(newShellCmd(), "use"),
 		withGroup(newSessionsCmd(), "use"),
 		withGroup(newResizeCmd(), "use"),
+		withGroup(newVMCmd(), "vm"),
 		withGroup(newDoctorCmd(), "misc"),
 		withGroup(newCheckCmd(), "misc"),
 		withGroup(newVersionCmd(), "misc"),

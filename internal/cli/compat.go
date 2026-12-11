@@ -41,6 +41,7 @@ var subcommands = map[string]bool{
 	"start": true, "stop": true,
 	"ps": true, "status": true, "exec": true, "enter": true, "shell": true,
 	"sessions": true, "sess": true, "resize": true,
+	"vm": true,
 	"help": true, "version": true, "completion": true, "doctor": true,
 	"check": true,
 }

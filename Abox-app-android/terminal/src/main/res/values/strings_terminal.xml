@@ -26,4 +26,6 @@
     <string name="session_kill_desc">End session %1$d</string>
     <string name="sessions_unavailable">Cannot read the instance list (no root, or no abox yet)</string>
     <string name="sessions_only_one">Only this container is running</string>
+    <!-- 虚拟机串口控制台（abox vm console -n <别名>） -->
+    <string name="vm_console_title">%1$s · serial console</string>
 </resources>

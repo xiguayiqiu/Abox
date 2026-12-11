@@ -26,4 +26,6 @@
     <string name="session_kill_desc">结束会话 %1$d</string>
     <string name="sessions_unavailable">读不到实例列表（没有 root，或还没装 abox）</string>
     <string name="sessions_only_one">只有这一个容器在运行</string>
+    <!-- 虚拟机串口控制台（abox vm console -n <别名>） -->
+    <string name="vm_console_title">%1$s · 串口控制台</string>
 </resources>

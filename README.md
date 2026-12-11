@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/%E5%8D%8F%E8%AE%AE-GPL--3.0-blue" alt="开源协议 GPL-3.0"></a>
-  <img src="https://img.shields.io/badge/%E7%89%88%E6%9C%AC-v0.3.2-2ea44f" alt="版本 v0.3.2">
+  <img src="https://img.shields.io/badge/%E7%89%88%E6%9C%AC-v0.3.5-2ea44f" alt="版本 v0.3.5">
   <a href="https://go.dev"><img src="https://img.shields.io/badge/%E8%AF%AD%E8%A8%80-Go%201.27-00ADD8?logo=go&logoColor=white" alt="Go 1.27"></a>
   <img src="https://img.shields.io/badge/%E5%BD%A2%E6%80%81-%E5%8D%95%E4%B8%AA%E9%9D%99%E6%80%81%E4%BA%8C%E8%BF%9B%E5%88%B6%20%C2%B7%20%E6%97%A0%20cgo-6b7280" alt="单个静态二进制，CGO_ENABLED=0">
   <img src="https://img.shields.io/badge/%E8%BF%90%E8%A1%8C%E4%BA%8E-Android%20(%E5%B7%B2%20Root)%20%C2%B7%20Linux-8bc34a" alt="运行于已 Root 的 Android 与 Linux 桌面">
@@ -277,6 +277,102 @@ $ abox start -r alpine-rootfs -n t9 -net mode=nwic
 abox: 独立网络空间（--net mode=nwic）已移除：veth + NAT + DNS 中继整条链路都不再支持。
 ```
 
+## QEMU 虚拟机（abox vm）
+
+容器共享 Android 内核；有些东西必须一整套自己的内核才能跑（不同内核版本、systemd、
+需要独立网络栈的服务）。`abox vm` 用 QEMU 跑一台**无 GUI** 的标准 Linux 虚拟机：
+串口就是它的控制台，端口映射是访问虚拟机内部服务的入口。
+
+前提是设备上有 QEMU 运行时。`make qemu` 会用 NDK 把 QEMU 交叉编译成 Android arm64
+运行时（只带 x86_64 与 aarch64 两个客户机目标）：第三方依赖全部静态编入，QEMU 自身
+动态链接 bionic 的 libc/libm（Android 上静态 bionic 会因为 TLS 段对齐与自搬迁问题直接崩掉，
+这条路实测不可用）。产物是 `dist/qemu-android-arm64.tar.gz`；打进 APK 后，App「状态」页的
+「QEMU 运行时」卡片可以把它装到 `/data/local/abox/qemu`。
+
+标准装法是「空白磁盘 + Linux 安装 ISO」：第一次启动从光盘引导，在安装器里把系统装进磁盘；
+装好后收回 ISO，之后就从磁盘引导。已有系统的磁盘不必再选 ISO。
+
+```bash
+# 1) 把安装 ISO 推到设备；建虚拟机只填容量，磁盘自动落成 Images/<别名>.qcow2
+adb push debian-12.iso /data/local/Abox/Images/
+abox vm create -n debian --size 8G \
+  --iso /data/local/Abox/Images/debian-12.iso -p 2222:22 --vnc
+
+# 2) 启动并在 App 的「桌面」里完成安装（挂 ISO 会自动开 VNC）
+abox vm start -n debian -i /data/local/Abox/Images/debian.qcow2 -p 2222:22
+
+# 3) 装好后收回光盘，改从磁盘引导
+abox vm stop -n debian
+abox vm edit -n debian --clear-iso
+abox vm start -n debian -i /data/local/Abox/Images/debian.qcow2 -p 2222:22
+
+# 4) 用起来
+abox vm console -n debian        # 串口控制台（Ctrl-] 脱离）
+ssh -p 2222 root@<手机IP>        # 端口映射：宿主 2222 → 虚拟机 22
+abox vm ps | abox vm status -n debian
+```
+
+也可以用现成的云镜像（Alpine 官方云镜像带 cloud-init）：`--root-password` 会生成种子盘
+在第一次开机设置 root 密码，不需要 ISO，也不需要新建磁盘：
+
+```bash
+curl -LO https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/cloud/alpine-3.21.10-x86_64-bios-cloudinit-r0.qcow2
+adb push alpine-3.21.10-x86_64-bios-cloudinit-r0.qcow2 /data/local/Abox/Images/
+abox vm start -n alpine -i /data/local/Abox/Images/alpine-3.21.10-x86_64-bios-cloudinit-r0.qcow2 \
+  -p 2222:22 --root-password 'your-pass'
+```
+
+网络是独立的：虚拟机有自己的网络栈（QEMU 用户态网络 10.0.2.0/24），宿主与局域网
+只能通过 `-p 宿主端口:客户机端口` 访问虚拟机里的服务。
+
+VNC 是**可选**的（平时默认不开）：需要图形界面时加 `--vnc`；挂安装 ISO 时会自动打开
+（boot menu 与安装器都在视频控制台上）。QEMU 会挂显示设备、USB 键盘与绝对坐标指针，并在
+`127.0.0.1:5900` 起 VNC，App 的虚拟机卡片上直接点「桌面」用自带客户端打开
+（独立的 `:vnc` 模块，RFB 3.8，带屏幕按键条；也可用「键盘」调出输入法）。
+输入支持触摸与实体键鼠：触控模式点按左键、长按右键、双指滚动/右键，工具条可切到
+「触摸板」模式用滑动移动光标；USB/蓝牙鼠标接上手机后悬停、左右中键与滚轮都能直接用，
+USB/蓝牙键盘的字符、方向/功能键与修饰键也按正常的按下/抬起发给虚拟机。
+开启「局域网可访问」（`--lan`）时 VNC 会绑到 `0.0.0.0`，同网段设备可直接连
+`手机IP:5900`——VNC 没有密码，只建议在可信网络里开。
+x86_64 客户机用标准 VGA，aarch64 用 ramfb，确保 ARM UEFI 固件阶段也有 framebuffer 输出；
+启用 VNC 时会自动挂载 USB 键盘与平板指针，避免 ARM 客机缺少默认键鼠设备。映射默认只绑 127.0.0.1
+（只有手机本机能连），加 `--lan` 才绑 0.0.0.0——对局域网开放时记得自己收紧虚拟机里的服务。
+
+官方云镜像靠 cloud-init 初始化。`--root-password` 会自动生成一个卷标为 `cidata` 的
+种子盘（ISO）并挂成第二块盘；也可以 `abox vm seed -o seed.iso ...` 单独生成。
+cloud-init 只在第一次开机执行。镜像文件名里带 `aarch64/arm64` 或 `x86_64/amd64` 时会
+自动选架构，也可以用 `--arch` 明确指定。
+
+引导方式按架构自动选：x86_64 用随包带的 SeaBIOS；aarch64 的官方云镜像都是 UEFI，
+运行时里带了 edk2 固件并会自动挂上。安装 ISO 在 x86_64 上挂成 IDE 光驱，aarch64 的
+`virt` 机型没有 IDE，挂成 USB 光驱（edk2 带 USB 驱动）；两种都由固件优先从光盘引导。
+`--iso` 随时可以用 `abox vm edit --clear-iso` 收回。也可以用 `--kernel/--initrd/--append` 直接引导。
+
+不少 aarch64 安装 ISO（比如 Alpine）的 GRUB 只把控制台留在串口，进入 GRUB 后 VNC 可能显示
+QEMU 的 “Display output is not active.”。abox 在 aarch64 + ISO 启动时会自动从 ISO 的 GRUB
+配置里取出内核与 initramfs，直接引导并补上 `console=tty0`（串口同时保留），
+所以 VNC 里能看到安装器；提取失败时才回退到固件引导。
+
+设备模拟可以按需换（App 的新建/编辑窗口里同样能选）：
+
+- **芯片组** `--machine`：`q35`（x86_64 默认）/ `pc`（i440fx）/ `virt`（aarch64 默认）/ `auto`。
+- **网卡** `--nic`：`virtio`（默认）/ `e1000` / `e1000e` / `rtl8139` / `none`。
+- **声卡** `--sound`：`none`（默认）/ `hda` / `ac97` / `virtio`。宿主端用 QEMU 的
+  `none` 音频后端：客户机里能看到并驱动声卡，但没有声音输出（Android 上没有 ALSA/PulseAudio）。
+- **Android 目录共享** `--share <目录>`：走 virtio-9p，挂载标签固定 `hostshare`。
+  客户机里执行 `mount -t 9p -o trans=virtio,version=9p2000.L hostshare /mnt` 即可读写。
+  需要新版 QEMU 运行时（带 9p；旧运行时 `abox vm env` 会拒绝 `--share`，到「状态」页重装）。
+- **USB 平板** `--tablet`（新虚拟机默认开）：给客户机绝对坐标指针；启用 VNC 时会自动挂载，
+  确保远程鼠标可控。关闭 VNC 时可用 `--tablet=false` 关闭。
+
+运行时的磁盘工具（纯用户态，不需要 loop）：
+
+```bash
+abox vm disk resize /data/local/Abox/Images/debian.qcow2 --size 16G   # 扩容（连文件系统一起）
+abox vm disk info /data/local/Abox/Images/debian.qcow2                # 容量/文件系统信息
+abox vm disk format data.raw --label data                            # 格式化已有 raw 镜像
+```
+
 ## 出问题怎么办
 
 | 现象 | 原因 | 怎么办 |
@@ -310,6 +406,12 @@ abox: 独立网络空间（--net mode=nwic）已移除：veth + NAT + DNS 中继
   rootfs 目录（`abox rootfs` 解压）。原因：部分原厂 ROM 让 userspace 新建的 loop 全部 I/O 失败，
   磁盘方式在这些机器上无解，而目录模式不依赖 loop、通用性最好（少掉的内置工具也让
   Android 二进制从 13MB 降到 6.4MB）。
+- **虚拟机没有本地 GUI**：宿主上没有图形窗口，交互面是串口控制台（`abox vm console`）与
+  按需打开的 VNC（`--vnc`，App 自带客户端；挂安装 ISO 时自动开启）。
+  手机内核没有 KVM 时是全模拟（TCG），x86_64 客户机会明显慢；aarch64 客户机在支持
+  `/dev/kvm` 的内核上能接近原生，但多数 Android 内核没有 KVM（`abox vm env` 会给出结论）。
+- **种子盘依赖镜像里的 cloud-init**：不带 cloud-init 的镜像要么自己准备好账号，
+  要么用 `--kernel/--initrd/--append` 直接引导跑自己的 init。种子只在第一次开机生效。
 - **状态目录要落在真实存储**：放 `tmpfs` 上的状态会随重启丢失；放 `/data/local/tmp` 时
   Android 11+ 会在开机后清理掉（默认值已经改成 `/data/adb/abox`）；放 `/sdcard`（fuse）时
   chroot 需要的权限与设备节点不支持，abox 会直接拒绝并提示改用 `-s` 共享进去。
@@ -327,6 +429,21 @@ abox -n <别名> enter | shell [会话号] | exec=<命令> [-j]
 abox sessions -n <别名> [-j] [--kill <会话号>] [--force]   # 列会话 / 结束会话
 abox -n <别名> resize [--session <会话号>] --rows <行> --cols <列>   # 把窗口尺寸同步给会话
 abox stop -n <别名> [--force] [--keep] | abox stop all
+abox vm env [-j]                     # QEMU 运行时状态（装没装、支持哪些架构、能不能 KVM）
+abox vm create -n <别名> --size 8G [--iso <安装盘>] [-i <已有镜像>] [-p 宿主:客户机[:tcp|udp]]... [--lan] [--vnc]
+    [--machine auto|q35|pc|virt] [--nic auto|virtio|e1000|e1000e|rtl8139|none]
+    [--sound none|hda|ac97|virtio] [--share <目录>] [--tablet[=false]]   # 只建方案
+abox vm start -n <别名> -i <镜像> [--iso <安装盘>] [-p 宿主:客户机[:tcp|udp]]... [--lan] [--vnc]
+    [--mem MB] [--cpu N] [--arch auto|x86_64|aarch64] [--root-password P] [--ssh-key 公钥]
+    [--machine ...] [--nic ...] [--sound ...] [--share <目录>] [--tablet[=false]]
+abox vm ps [-a] [-j] | abox vm status -n <别名> [-j] | abox vm stop -n <别名> [--force] [--forget] [--delete-image]
+abox vm console -n <别名>             # 串口控制台（Ctrl-] 脱离）
+abox vm seed -o <iso> --hostname <名> --root-password <密码> [--ssh-key 公钥]   # cloud-init 种子盘
+abox vm edit -n <别名> [--mem MB] [--cpu N] [--arch ...] [--image ...] [--iso ...] [--clear-iso] [-p 宿主:客户机]... [--clear-ports] [--lan[=false]] [--vnc[=false]]
+    [--machine ...] [--nic ...] [--sound ...] [--share <目录>|--clear-share] [--tablet[=false]]
+abox vm disk resize <镜像> --size <容量> [--grow-fs=false]
+abox vm disk format <raw 镜像> [--label 名]
+abox vm disk info <镜像> [-j]
 abox version | abox --help | abox completion zsh
 ```
 

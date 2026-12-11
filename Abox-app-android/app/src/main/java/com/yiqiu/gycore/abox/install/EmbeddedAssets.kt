@@ -1,6 +1,7 @@
 package com.yiqiu.gycore.abox.install
 
 import android.content.Context
+import com.yiqiu.gycore.abox.core.Paths
 import java.io.ByteArrayOutputStream
 import java.io.File
 
@@ -93,11 +94,22 @@ class EmbeddedAssets(private val context: Context) {
 
     fun hasArunMan(): Boolean = runCatching { context.assets.open(ARUN_MAN_ASSET).close() }.isSuccess
 
+    /** 资产有没有真的打进包里（没跑 `make qemu` 的构建是 false）。 */
+    fun hasAsset(asset: String): Boolean = runCatching { context.assets.open(asset).close() }.isSuccess
+
+    /** 内置的 QEMU 运行时压缩包在不在包里。 */
+    fun hasQemu(): Boolean = hasAsset(Paths.QEMU_ASSET)
+
+    /** 直接开一个资产流，给 runStreaming 那种「不整包读进内存」的落地方式用。 */
+    fun openAsset(asset: String): java.io.InputStream? = runCatching { context.assets.open(asset) }.getOrNull()
+
     companion object {
         const val ABOX_ASSET = "abox"
         const val ARUN_ASSET = "arun"
         const val ARUN_MAN_ASSET = "arun.8.gz"
         const val ARUN_DOC_ZH_ASSET = "arun.zh.txt"
+        /** QEMU 运行时压缩包导出到 cacheDir 时的文件名（资产名走 Paths.QEMU_ASSET）。 */
+        const val QEMU_STAGE_NAME = "qemu-staged.tar.gz"
         private const val ABOX_ASSET_VERSION = "abox.version"
         private const val ARUN_ASSET_VERSION = "arun.version"
         private const val STAGE_NAME = "abox-staged"

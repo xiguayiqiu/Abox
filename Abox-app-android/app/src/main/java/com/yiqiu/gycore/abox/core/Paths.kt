@@ -15,6 +15,31 @@ object Paths {
     /** abox 自己的状态目录（实例、磁盘、日志），和二进制落点无关。 */
     const val HOME = "/data/adb/abox"
 
+    /** 新建磁盘的默认落点（App 的磁盘工具用它做输出路径前缀）。 */
+    const val IMAGES_ROOT = "/data/local/Abox/Images"
+
+    /**
+     * QEMU 运行时的**唯一落点**：`/data/local/abox/qemu`，由 App 从 APK 内置资产
+     * （`assets/qemu-runtime.bin`，`make qemu` 的产物）解出来。
+     *
+     * 与 abox 二进制同在 /data 上（重启不丢），且与 Go 侧 `vm.runtimeRoots()` 的固定落点
+     * 一字不差——`abox vm env` 找的就是这里，改了路径界面与命令行就各说各话。
+     * 落点下面要有 `bin/qemu-system-<arch>` 与 `share/qemu`，缺一个 abox 就认不出运行时。
+     */
+    const val QEMU_ROOT = "/data/local/abox/qemu"
+    /**
+     * 内置 QEMU 运行时资产名：`make qemu` 把它拷进 app/src/main/assets/。
+     *
+     * 后缀刻意不用 .gz/.tgz：aapt2 会把这类资产**自动解压并改名**（APK 里变成
+     * `qemu.tar`），与这里约定好的名字对不上。内容仍是 gzip，`tar -xzf` 照常能解。
+     */
+    const val QEMU_ASSET = "qemu-runtime.bin"
+    /** 落地过程中的临时目录：与落点同在 /data 上，才能用 mv 原子换目录。 */
+    const val QEMU_ROOT_NEW = "$QEMU_ROOT.new"
+    const val QEMU_ROOT_OLD = "$QEMU_ROOT.old"
+    /** root 域读不到应用私有目录时的兜底：把压缩包先流式写到这个临时文件再解。 */
+    const val QEMU_TARBALL_TMP = "/data/local/abox/qemu.tar.gz.tmp"
+
     /**
      * 开机补 PATH 链接的脚本位置。`/data/adb/service.d` 里的脚本由 Magisk / APatch / KernelSU
      * 开机以 root 执行，是原来模块 `service.sh` 的替身；它不是模块，管理器的模块安装规则管不到它。

@@ -29,12 +29,33 @@ make push               # 按设备 ABI 选产物，推到唯一落点 /data/loc
 make push-check         # 只检查设备 ABI 与本地产物是否匹配，不推送
 make dist               # arm64 + arm32 全部 Android 产物
 make install-device     # 推 arm64 产物到唯一落点并补 PATH 软链接，顺带清掉旧模块目录
-make clean              # 清掉 bin/ 与 dist/
+make clean              # 彻底清理 Go 产物 + App 构建目录/嵌入 assets + QEMU 中间产物，只留可编译源码
+make qemu               # 用 NDK 交叉编译 QEMU 运行时（含 e2fsprogs 磁盘工具）→ dist/qemu-android-arm64.tar.gz
+make qemu-clean         # 清 QEMU 全部中间产物（源码包/解压树/构建目录/前缀/venv/日志），只留脚本与补丁
+sudo make vm-e2e        # 本机用「假 QEMU」验证 abox vm 全链路（21 项）
 ```
 
 > `make push` 的默认目标目录 `/data/local/abox/bin` 就是二进制的唯一落点，不存在就直接建——
 > 它不是管理器的模块目录，建出来不会在管理器列表里多出一个假「模块」。
 > 要推到别处直接调脚本：`scripts/push.sh --dir DIR`。
+
+QEMU 的交叉编译是独立的脚本 `qemu-src/build.sh`（`make qemu` 只是入口）：
+它需要 NDK 26（默认找 `~/Android/Sdk/ndk/26.3.11579264`，可用 `ANDROID_NDK_HOME` 覆盖）、
+python3，以及首次构建时的网络（下载 QEMU 11.1.4 与 glib/pixman/libslirp 等源码包，全部校验 sha256）。
+`./build.sh fstools` 单独构建 e2fsprogs（mke2fs/e2fsck/resize2fs/dumpe2fs），
+跟着运行时一起打包到 `bin/`；`abox vm disk` 用它们做格式化、扩容与信息查看。
+`qemu-src/` 里只有要入库的可编译源码：`build.sh`、`patches/`、`patches-fs/`、`setjmp-aarch64/`；
+下载的源码包 `_dl/`、解压树 `_src/`、构建目录 `_build/`、安装前缀 `_prefix/`、工具链软链
+`_toolchain/`、meson/ninja 的 `_venv/` 与 `*.log` 全是中间产物，`make qemu-clean` 会一并删掉，
+下次 `make qemu` 自动重新下载并重建（`_venv` 装 meson/ninja，不污染系统 Python）。
+依赖全部静态编入，
+QEMU 自身动态链接 bionic 的 libc/libm（静态 bionic 在 Android 17 上因 TLS 段对齐/自搬迁
+问题启动即崩）；设备上只拷 `bin/` 与 `share/qemu/` 两个目录，不需要带任何 .so。Android 适配补丁与 aarch64 的 setjmp 垫片
+取自 Termux 的 qemu 配方，放在 `qemu-src/patches/`。
+
+QEMU 以 `--without-default-features` 构建，只显式打开需要的功能；目录共享（virtio-9p）
+需要 `--enable-virtfs --enable-attr`，打包时会在 `share/abox/capabilities` 写 `virtfs=1`，
+`abox` 启动带 `--share` 的虚拟机前会检查这个标记，旧运行时直接拒绝并提示重装。
 
 产物一律进 `bin/` 与 `dist/`，两者都在 `.gitignore` 里；`git add -An` 应该只列出源码文件。
 
@@ -103,6 +124,9 @@ adb shell su -c sh /data/local/tmp/device-check.sh      # 日志落 $ABOX_HOME/c
   （那是本次开机挂的，归管理器自己管）。
 
 ## 实现结构
+
+App 的 VNC 客户端是独立的 Gradle 模块 `vnc/`（RFB 3.8、Raw/DesktopSize 编码、键鼠注入），
+与 `terminal/` 同级的“能力模块”，App 只负责跳转与传 host/port。
 
 单二进制靠隐藏子命令分角色（`__daemon` / `__holder` / `__entry` / `__nsprobe`），
 父子进程用 unix socket + 长度前缀帧通信（1 字节类型 + 4 字节大端长度）。

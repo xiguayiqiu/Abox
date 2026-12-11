@@ -224,6 +224,18 @@ exit 1
     }
 
     /**
+     * 接虚拟机串口控制台的命令：`abox vm console -n <别名>`。
+     *
+     * 与 [shellCommandFor] 同一条通道（su -c + 裸管道）：abox 那边只在 stdin 是终端时
+     * 才切原始模式，管道下照样把字节转给串口，Ctrl-] 脱离也照旧生效。
+     * 探测不到 abox 时返回 null，让界面直接说明原因。
+     */
+    fun vmConsoleCommandFor(name: String): String? {
+        val bin = resolveAbox() ?: return null
+        return withAboxPath("${shellQuote(bin)} vm console -n ${shellQuote(name)}")
+    }
+
+    /**
      * 把窗口尺寸同步给正在跑的会话：`abox resize` → holder 对 PTY 发 TIOCSWINSZ →
      * 内核给前台进程组发 SIGWINCH，程序自己重画。
      *

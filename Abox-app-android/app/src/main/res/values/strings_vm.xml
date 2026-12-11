@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Strings for the virtual machine page (abox vm): runtime, list, create form, port mappings -->
+<resources>
+    <string name="nav_vms">VMs</string>
+    <string name="vm_refresh">Reload</string>
+    <string name="vm_create">New virtual machine</string>
+    <string name="vm_cancel">Cancel</string>
+    <string name="vm_start">Start</string>
+    <string name="vm_stop">Stop</string>
+    <string name="vm_console">Console</string>
+    <string name="vm_details">Details</string>
+    <string name="vm_close">Close</string>
+
+    <!-- Runtime card -->
+    <string name="vm_runtime_title">QEMU runtime</string>
+    <string name="vm_runtime_version">Version: %1$s</string>
+    <string name="vm_runtime_arches">Guest targets: %1$s</string>
+    <string name="vm_runtime_kvm">Hardware acceleration: KVM</string>
+    <string name="vm_runtime_tcg">Hardware acceleration: TCG</string>
+    <string name="vm_runtime_virtfs_on">Folder sharing: supported (virtio-9p)</string>
+    <string name="vm_runtime_virtfs_off">Folder sharing: unsupported (reinstall runtime)</string>
+    <string name="vm_runtime_missing">No QEMU runtime on this device: %1$s</string>
+    <string name="vm_runtime_install">Install QEMU runtime</string>
+    <string name="vm_runtime_reinstall">Reinstall runtime</string>
+    <string name="vm_runtime_not_embedded">This APK does not embed the QEMU runtime (run "make qemu" before building the APK).</string>
+    <string name="vm_runtime_loading">Checking runtime…</string>
+    <string name="vm_runtime_reinstall_abox">Reinstall abox binary</string>
+
+    <!-- List -->
+    <string name="vm_empty_title">No virtual machines yet</string>
+    <string name="vm_state_running">running</string>
+    <string name="vm_state_stopped">stopped</string>
+    <string name="vm_state_stale">stale</string>
+    <string name="vm_res_label">%1$d MB · %2$d vCPU</string>
+    <string name="vm_accel_kvm">KVM</string>
+    <string name="vm_accel_tcg">TCG</string>
+    <string name="vm_ports_label">Ports: %1$s</string>
+    <string name="vm_iso_label">Install ISO: %1$s</string>
+
+    <!-- Create form -->
+    <string name="vm_field_name">Name</string>
+    <string name="vm_field_image">Disk image</string>
+    <string name="vm_field_disk_size">Disk size</string>
+    <string name="vm_field_iso">Install ISO (optional)</string>
+    <string name="vm_pick_image">Pick file</string>
+    <string name="vm_field_root_password">Root password</string>
+    <string name="vm_field_mem">Memory (MB)</string>
+    <string name="vm_field_cpu">vCPUs</string>
+    <string name="vm_field_arch">Guest architecture</string>
+    <string name="vm_arch_auto">Auto</string>
+    <string name="vm_field_machine">Chipset</string>
+    <string name="vm_field_nic">NIC</string>
+    <string name="vm_field_sound">Sound card</string>
+    <string name="vm_field_share">Shared folder</string>
+    <string name="vm_field_tablet">USB tablet</string>
+    <string name="vm_none">None</string>
+    <string name="vm_pick_dir">Pick folder</string>
+    <string name="vm_share_label">Shared %1$s (mount tag %2$s)</string>
+    <string name="vm_field_ports">Port mappings</string>
+    <string name="vm_lan_switch">Reachable from LAN</string>
+    <string name="vm_starting">Starting…</string>
+
+    <!-- Details -->
+    <string name="vm_details_title">Virtual machine %1$s</string>
+    <string name="vm_guest_status">Guest: %1$s</string>
+    <string name="vm_last_error">Last error: %1$s</string>
+
+    <!-- Validation (AboxCli mirrors vm.ParsePorts / inst.ValidateName on the Go side) -->
+    <string name="vm_name_image_required">Name and disk image are required</string>
+    <string name="vm_size_required">Enter the disk size (e.g. 8G)</string>
+    <string name="vm_share_not_absolute">Shared folder must be an absolute path: %1$s</string>
+    <string name="vm_nic_none_ports">Port mappings need a NIC; the NIC is set to none</string>
+    <string name="vm_name_invalid">Name %1$s is invalid: letters, digits, dot, underscore and dash; must start with a letter or digit; max 32 characters</string>
+    <string name="vm_image_not_absolute">Disk image must be an absolute path: %1$s</string>
+    <string name="vm_image_not_file">Disk image is not a file: %1$s</string>
+    <string name="vm_iso_not_absolute">Install ISO must be an absolute path: %1$s</string>
+    <string name="vm_iso_not_file">Install ISO is not a file: %1$s</string>
+    <string name="vm_arch_invalid">Guest architecture %1$s is not supported (auto, x86_64 or aarch64)</string>
+    <string name="vm_resource_invalid">Memory and vCPU count must be at least 1</string>
+    <string name="vm_port_range">Port mappings must use ports between 1 and 65535</string>
+    <string name="vm_port_duplicate">The same host port is mapped twice: one host port can forward to only one guest port</string>
+    <string name="vm_port_proto">Port mapping protocol must be tcp or udp</string>
+
+    <!-- Runtime installer (Installer.installQemu) -->
+    <string name="vm_install_start">Installing QEMU runtime to %1$s…</string>
+    <string name="vm_install_not_embedded">This APK does not embed qemu.tar.gz</string>
+    <string name="vm_install_not_embedded_hint">Run "make qemu" before building the APK, or copy the runtime to /data/local/abox/qemu manually.</string>
+    <string name="vm_install_stage_failed">Could not stage the runtime archive into the app cache</string>
+    <string name="vm_install_staged">Staged runtime archive: %1$d bytes</string>
+    <string name="vm_install_stream_fallback">Direct extract failed (%1$s); streaming the archive through su instead</string>
+    <string name="vm_install_write_failed">Could not write the runtime archive to /data: %1$s</string>
+    <string name="vm_install_failed">Could not install the QEMU runtime: %1$s</string>
+    <string name="vm_install_ok">QEMU runtime installed at %1$s</string>
+    <string name="vm_install_ok_version">QEMU runtime installed at %1$s (%2$s)</string>
+    <string name="vm_edit">Edit</string>
+    <string name="vm_edit_title">Edit %1$s</string>
+    <string name="vm_save">Save</string>
+    <string name="vm_disk">Disks</string>
+    <string name="vm_disk_title">Disk tools</string>
+    <string name="vm_disk_tab_resize">Resize</string>
+    <string name="vm_disk_tab_format">Format</string>
+    <string name="vm_disk_size">Size</string>
+    <string name="vm_disk_size_hint">8G</string>
+    <string name="vm_disk_label">Volume label</string>
+    <string name="vm_disk_file">Image</string>
+    <string name="vm_disk_grow_fs">Grow filesystem too</string>
+    <string name="vm_disk_resize_btn">Resize</string>
+    <string name="vm_disk_format_btn">Format</string>
+    <string name="vm_disk_out_size_required">Output image and size are required</string>
+    <string name="vm_disk_file_required">Pick an image</string>
+    <string name="vm_delete">Delete</string>
+    <string name="vm_delete_title">Delete %1$s</string>
+    <string name="vm_delete_body">Stops the VM and removes its registration and seed disk. The image file is kept.</string>
+    <string name="vm_delete_confirm">Delete</string>
+    <string name="vm_desktop">Desktop</string>
+    <string name="vm_vnc_switch">VNC desktop</string>
+    <string name="vm_create_btn">Create</string>
+    <string name="vm_creating">Creating…</string>
+    <string name="vm_tab_all">All</string>
+    <string name="vm_tab_running">Running</string>
+    <string name="vm_delete_full">Delete registration + image</string>
+    <string name="vm_delete_record">Delete registration only (keep image)</string>
+    <string name="vm_delete_in_use">The image is still used by VM %1$s</string>
+    <string name="vm_delete_outside">The image is outside abox-managed folders; only the registration can be deleted</string>
+</resources>

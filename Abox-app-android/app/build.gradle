@@ -18,8 +18,8 @@ android {
         // 版本分两层：具体版本号来自 cmd/abox/main.go 的 VERSION（v0.3.2，二进制永远不带 +pN），
         // App 只在「只改 App、不动二进制」时把 +pN 加一（当前 0.3.1+p2，versionCode 304）。
         // abox 版本检查只比具体版本号；App 自更新时才比 +pN。
-        versionCode 304
-        versionName "0.3.1+p2"
+        versionCode 305
+        versionName "0.3.1+p3"
     }
 
     def keystoreFile = System.getenv("ANDROID_KEYSTORE_FILE")
@@ -66,6 +66,7 @@ android {
 dependencies {
     // 内置终端：终端能力直接长在这个 APK 里（独立终端 App 已删除，不再双份维护）
     implementation project(':terminal')
+    implementation project(':vnc')
 
     implementation platform('androidx.compose:compose-bom:2024.12.01')
     implementation 'androidx.compose.ui:ui'

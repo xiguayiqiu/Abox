@@ -34,6 +34,7 @@ import com.yiqiu.gycore.abox.ui.components.ChipRow
 import com.yiqiu.gycore.abox.ui.components.MCard
 import com.yiqiu.gycore.abox.ui.components.Mono
 import com.yiqiu.gycore.abox.ui.components.OtherTerminalsCard
+import com.yiqiu.gycore.abox.ui.components.QemuRuntimeCard
 import com.yiqiu.gycore.abox.ui.components.StatusChip
 import com.yiqiu.gycore.abox.ui.components.Tone
 import kotlinx.coroutines.launch
@@ -46,7 +47,10 @@ fun StatusScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
     val loading by vm.envLoading.collectAsState()
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(Unit) { vm.refreshEnv() }
+    LaunchedEffect(Unit) {
+        vm.refreshEnv()
+        vm.refreshVmEnv()
+    }
 
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -119,6 +123,8 @@ fun StatusScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
         }
 
         InstallCard(vm)
+
+        QemuRuntimeCard(vm)
 
         OtherTerminalsCard(vm)
 

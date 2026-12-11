@@ -54,4 +54,7 @@
 
     <string name="help_item16_q">Abox 的隔离能挡住什么？安全边界在哪？</string>
     <string name="help_item16_a">容器是类 chroot：只换文件系统视图，和 Android 共用同一个内核——没有虚拟机，也没有内核隔离。所以容器里能做的事天然会作用到整机。比如容器里带着 glibc 的 libc.so.6，一行 python / ctypes 调 reboot() 就能让设备关机（Android 原生没有 libc.so.6，这类 payload 只在容器里成立）。\n\nabox 不是安全沙箱，它只封住几条已知会直接打到内核或整机的路径：\n· 从 adb / root 终端 / 开机服务这类干净起点启动的实例：seccomp 拦 reboot、kexec、加载/卸载内核模块与 swapon / swapoff，统一回 EPERM。\n· App 用 su 启动的实例：会话继承了 Android 应用级 seccomp 链，再叠一层过滤器会把它一并激活、让容器里的 glibc 程序收到 SIGSYS；这类实例改从 capability bounding set 丢掉 CAP_SYS_BOOT 与 CAP_SYS_MODULE，reboot / kexec / 模块加载同样回 EPERM，setuid-root 也拿不回来，但 swapon / swapoff（需要 CAP_SYS_ADMIN，和容器内 mount 共用）拦不住。\n· 另外还有：私有 mount namespace（容器内挂载不传播回 Android）、cgroup 内存/CPU 限额、RLIMIT_CORE=0。\n\n明确不承诺的：写 /proc/sysrq-trigger、直接写块设备/刷分区、杀或注入 Android 进程、写 sysfs 或关 SELinux、共享网络时改网络、没有 PID/IPC namespace、fork 炸弹、内核 0day。结论是容器里就是 root，别把不信任的程序跑在里面。\n\n下面两条命令用来看当前边界：Seccomp / CapBnd 的实际状态；那条 reboot payload 在新版应当回 Operation not permitted（在没防护的旧版里会真的关机，只用来验证）。</string>
+
+    <string name="help_item17_q">为什么会有虚拟机功能？</string>
+    <string name="help_item17_a">这是作者在尝试不依赖 LXC 的方式运行完整隔离操作系统。虚拟机功能仍在测试中；受 Android 设备性能限制，运行时可能会卡顿。\n\n如果只是想轻量地使用 Linux，强烈推荐 ABox 的类 chroot 容器方案。需要注意的是，当前容器没有独立的硬件、网络和进程隔离，并且与 Android 共用内核；共享网络模式下也会与 Android 共用网络栈。容器虽然封住了一些已知攻击面，但不是安全沙箱：不受信任的病毒或第三方程序仍可能利用可访问的内核接口及其漏洞影响 Android。容器里的标准 Linux C 库本身不会自动“打穿”内核，但会让更多 Linux 程序能够运行和调用这些接口。因此，请不要在容器中运行不受信任的软件。</string>
 </resources>

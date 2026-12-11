@@ -29,6 +29,117 @@ class Installer(
 
     private fun log(session: String, kind: String, line: String) = logs.emit(session, kind, line)
 
+    /** APK 里有没有内置 QEMU 运行时（没跑 `make qemu` 的构建是 false）。 */
+    fun hasEmbeddedQemu(): Boolean = assets.hasQemu()
+
+    /**
+     * 把内置的 QEMU 运行时解到落点 [Paths.QEMU_ROOT]（`/data/local/abox/qemu`）。
+     *
+     * 资产不在包里时**不抛异常**：返回 fail，由界面显示「未内置 QEMU 运行时」并给出
+     * `make qemu` 的提示——一个可选资产的缺失不该让整个页面或安装流程崩掉。
+     *
+     * 落地顺序与 abox 二进制同一套：先导出到应用自己的 cacheDir（不需要 root），
+     * root 侧解到一个同盘的新目录，再用 `mv` 换目录。**不用 cp 覆盖**：正在跑的 QEMU
+     * 进程还指着旧 inode，原地覆盖会把它们变成 `(deleted)`；`mv` 只是换一个名字，
+     * 旧进程继续跑完，新启动的虚拟机用新的。
+     */
+    suspend fun installQemu(session: String = "qemu"): Outcome<String> {
+        val dst = Paths.QEMU_ROOT
+        log(session, "info", tr[R.string.vm_install_start, dst])
+        if (!assets.hasQemu()) {
+            log(session, "fail", tr[R.string.vm_install_not_embedded])
+            return Outcome.fail(tr[R.string.vm_install_not_embedded_hint])
+        }
+        val staged = assets.stageAsset(Paths.QEMU_ASSET, EmbeddedAssets.QEMU_STAGE_NAME)
+        if (staged == null) {
+            log(session, "fail", tr[R.string.vm_install_stage_failed])
+            return Outcome.fail(tr[R.string.vm_install_not_embedded_hint])
+        }
+        log(session, "info", tr[R.string.vm_install_staged, staged.length()])
+
+        var r = shell.run(qemuInstallScript(staged.absolutePath), 600)
+        if (r.failure == null && r.exitCode == 0 && r.stdout.contains("OK ")) {
+            staged.delete()
+            return finishQemu(session, r, dst)
+        }
+        // root 域读不到应用私有目录是实测过的失败（su 拿到的 SELinux 上下文没有这个权限）。
+        // 退一步用 su 的 stdin 把压缩包流式写进 /data 上的临时文件，再解它。
+        val why = r.failure?.let { describe(it) } ?: r.firstErrLine().ifEmpty { r.firstOutLine() }
+        log(session, "info", tr[R.string.vm_install_stream_fallback, why])
+        val stream = assets.openAsset(Paths.QEMU_ASSET)
+            ?: run {
+                staged.delete()
+                return Outcome.fail(tr[R.string.vm_install_not_embedded_hint])
+            }
+        val write = "mkdir -p ${Paths.quote(Paths.BIN_DIR)} && cat > ${Paths.quote(Paths.QEMU_TARBALL_TMP)}"
+        val w = stream.use { shell.runStreaming(write, it, 600) { } }
+        staged.delete()
+        if (w.failure != null || w.exitCode != 0) {
+            val msg = tr[R.string.vm_install_write_failed, w.failure?.let { describe(it) } ?: w.firstErrLine()]
+            log(session, "fail", msg)
+            return Outcome.fail(msg)
+        }
+        r = shell.run(qemuInstallScript(Paths.QEMU_TARBALL_TMP), 600)
+        shell.run("rm -f ${Paths.quote(Paths.QEMU_TARBALL_TMP)}", 15)
+        if (r.failure != null || r.exitCode != 0 || !r.stdout.contains("OK ")) {
+            val msg = tr[R.string.vm_install_failed, r.failure?.let { describe(it) } ?: r.firstOutLine()]
+            log(session, "fail", msg)
+            return Outcome.fail(msg)
+        }
+        return finishQemu(session, r, dst)
+    }
+
+    private fun finishQemu(session: String, r: com.yiqiu.gycore.abox.root.Exec, dst: String): Outcome<String> {
+        val out = (r.stdout + r.stderr).trim()
+        log(session, "ok", out.lineSequence().firstOrNull { it.startsWith("OK ") }.orEmpty())
+        val ver = out.lineSequence().firstOrNull { it.startsWith("VER ") }?.removePrefix("VER ")?.trim().orEmpty()
+        val msg = if (ver.isEmpty()) tr[R.string.vm_install_ok, dst] else tr[R.string.vm_install_ok_version, dst, ver]
+        log(session, "ok", msg)
+        return Outcome.ok(dst, msg)
+    }
+
+    /**
+     * 落地脚本：解到 `$R.new`，校验布局，再 `mv` 换目录。
+     *
+     * 布局以 Go 侧 `vm.FindRuntime` 为准：落点下面要有 `bin/qemu-system-x86_64` 或
+     * `bin/qemu-system-aarch64`。压缩包多包一层目录时把它提上来——`make qemu` 的打包
+     * 形态不该决定 abox 认不认得出运行时。
+     */
+    private fun qemuInstallScript(src: String): String = """
+S=${Paths.quote(src)}
+R=${Paths.quote(Paths.QEMU_ROOT)}
+NEW=${Paths.quote(Paths.QEMU_ROOT_NEW)}
+OLD=${Paths.quote(Paths.QEMU_ROOT_OLD)}
+rm -rf "${'$'}NEW" "${'$'}OLD" "${'$'}NEW.tmp"
+mkdir -p "${'$'}NEW" || { echo "FAIL mkdir"; exit 1; }
+tar -xzf "${'$'}S" -C "${'$'}NEW" 2>/dev/null || gzip -dc "${'$'}S" 2>/dev/null | tar -x -C "${'$'}NEW" || { echo "FAIL extract"; exit 1; }
+if [ ! -d "${'$'}NEW/bin" ]; then
+  for d in "${'$'}NEW"/*; do
+    [ -d "${'$'}d/bin" ] || continue
+    mv "${'$'}d" "${'$'}NEW.tmp" && rm -rf "${'$'}NEW" && mv "${'$'}NEW.tmp" "${'$'}NEW"
+    break
+  done
+fi
+[ -d "${'$'}NEW/bin" ] || { echo "FAIL layout: no bin/ under the archive"; exit 1; }
+if [ ! -f "${'$'}NEW/bin/qemu-system-x86_64" ] && [ ! -f "${'$'}NEW/bin/qemu-system-aarch64" ]; then
+  echo "FAIL nobin: neither qemu-system-x86_64 nor qemu-system-aarch64 in bin/"; exit 1
+fi
+chmod 755 "${'$'}NEW/bin" 2>/dev/null
+chmod 755 "${'$'}NEW"/bin/* 2>/dev/null
+[ -e "${'$'}R" ] && mv "${'$'}R" "${'$'}OLD"
+if ! mv "${'$'}NEW" "${'$'}R"; then
+  [ -e "${'$'}OLD" ] && mv "${'$'}OLD" "${'$'}R"
+  echo "FAIL swap"; exit 1
+fi
+rm -rf "${'$'}OLD"
+B="${'$'}(ls "${'$'}R"/bin/qemu-system-* 2>/dev/null | head -1)"
+if [ -n "${'$'}B" ]; then
+  V="${'$'}( "${'$'}B" --version 2>&1 | head -1 )"
+  [ -n "${'$'}V" ] && echo "VER ${'$'}V"
+fi
+echo "OK ${'$'}R"
+""".trimIndent()
+
     /**
      * 把内置的 arun 装进一个 rootfs 目录，并放好自启入口。
      *

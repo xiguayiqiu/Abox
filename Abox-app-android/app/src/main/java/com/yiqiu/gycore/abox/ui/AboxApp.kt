@@ -50,10 +50,11 @@ import com.yiqiu.gycore.abox.core.SettingsProblem
 import com.yiqiu.gycore.abox.ui.components.Mono
 import com.yiqiu.gycore.abox.ui.screens.SettingsScreen
 import com.yiqiu.gycore.abox.ui.screens.ContainersScreen
+import com.yiqiu.gycore.abox.ui.screens.VmsScreen
 import com.yiqiu.gycore.abox.ui.screens.StatusScreen
 import kotlinx.coroutines.flow.filterNotNull
 
-private enum class Tab { STATUS, CONTAINERS, SETTINGS }
+private enum class Tab { STATUS, CONTAINERS, VMS, SETTINGS }
 
 /**
  * 应用外壳：品牌条 + 三个页面 + 底部导航，与 Vue 版 App.vue 同构。
@@ -189,6 +190,12 @@ fun AboxApp(vm: AboxViewModel, onWelcomePending: () -> Unit = {}) {
                     label = { Text(stringResource(R.string.nav_containers)) },
                 )
                 NavigationBarItem(
+                    selected = tab == Tab.VMS,
+                    onClick = { tab = Tab.VMS },
+                    icon = { Icon(painterResource(R.drawable.ic_vm), null) },
+                    label = { Text(stringResource(R.string.nav_vms)) },
+                )
+                NavigationBarItem(
                     selected = tab == Tab.SETTINGS,
                     onClick = { tab = Tab.SETTINGS },
                     icon = { Icon(painterResource(R.drawable.ic_settings), null) },
@@ -204,6 +211,7 @@ fun AboxApp(vm: AboxViewModel, onWelcomePending: () -> Unit = {}) {
             when (tab) {
                 Tab.STATUS -> StatusScreen(vm, content)
                 Tab.CONTAINERS -> ContainersScreen(vm, content)
+                Tab.VMS -> VmsScreen(vm, content)
                 Tab.SETTINGS -> SettingsScreen(vm, content)
             }
         }

@@ -43,6 +43,12 @@ class TerminalActivity : AppCompatActivity() {
         const val EXTRA_NAME = "instance"
         const val EXTRA_SESSION = "session"
 
+        /**
+         * 虚拟机串口控制台模式：给了这个 extra 就不接容器会话，
+         * 直接跑 `abox vm console -n <别名>`（会话条、尺寸同步一并关掉）。
+         */
+        const val EXTRA_VM_CONSOLE = "vm_console"
+
         /** 尺寸变化后等多久再同步：够覆盖一次软键盘动画。 */
         const val RESIZE_DEBOUNCE_MS = 250L
 
@@ -57,6 +63,8 @@ class TerminalActivity : AppCompatActivity() {
     private var session: PipeTerminalSession? = null
     private var instanceName = ""
     private var sessionNo = 0
+    /** 非空 = 串口控制台模式（`abox vm console -n <名字>`），此时没有会话可管。 */
+    private var consoleVm = ""
     private lateinit var sessionStrip: LinearLayout
     private lateinit var drawer: androidx.drawerlayout.widget.DrawerLayout
     private lateinit var drawerPanel: View
@@ -270,9 +278,10 @@ class TerminalActivity : AppCompatActivity() {
         setContentView(R.layout.activity_terminal)
 
         instanceName = intent.getStringExtra(EXTRA_NAME).orEmpty()
+        consoleVm = intent.getStringExtra(EXTRA_VM_CONSOLE).orEmpty()
         // 没给明确会话号（-1）就回到这个实例上次用的那台；快捷方式与深链会给出明确的号
         sessionNo = intent.getIntExtra(EXTRA_SESSION, -1).let {
-            if (it >= 0) it else prefs.lastSession(instanceName)
+            if (it >= 0) it else if (consoleVm.isNotEmpty()) 0 else prefs.lastSession(instanceName)
         }
 
         titleText = findViewById(R.id.term_title)
@@ -314,11 +323,19 @@ class TerminalActivity : AppCompatActivity() {
             setSessionDrawer(false)
         }
         findViewById<View>(R.id.btn_sessions).setOnClickListener { toggleSessionDrawer() }
+        // 串口控制台模式：只有一条管道，没有会话可切，入口直接藏掉
+        if (consoleVm.isNotEmpty()) {
+            findViewById<View>(R.id.btn_sessions).visibility = View.GONE
+        }
         // setTextSize 传 mRenderer==null 时默认用 MONOSPACE 字体；字体族随后由 applyAppearance 套用
         terminalView.setTerminalViewClient(bridge)
         applyAppearance()
 
-        titleText.text = getString(R.string.session_title, instanceName, sessionNo)
+        titleText.text = if (consoleVm.isNotEmpty()) {
+            getString(R.string.vm_console_title, consoleVm)
+        } else {
+            getString(R.string.session_title, instanceName, sessionNo)
+        }
         findViewById<View>(R.id.term_header).padTopForStatusBars()
         keyRows = findViewById(R.id.key_rows)
         keyRows.padBottomForBars()
@@ -650,7 +667,12 @@ class TerminalActivity : AppCompatActivity() {
         }
         statusText.text = getString(R.string.connecting)
         val size = terminalView.preferredWindowSize()
-        val cmd = AboxEnv.shellCommandFor(instanceName, sessionNo, cols = size[0], rows = size[1])
+        val cmd = if (consoleVm.isNotEmpty()) {
+            // 串口控制台没有窗口尺寸的概念（客户机看到的就是 80x24 的 ttyS0），所以不带 cols/rows
+            AboxEnv.vmConsoleCommandFor(consoleVm)
+        } else {
+            AboxEnv.shellCommandFor(instanceName, sessionNo, cols = size[0], rows = size[1])
+        }
         if (cmd == null) {
             statusText.text = getString(R.string.no_abox)
             return
@@ -683,6 +705,7 @@ class TerminalActivity : AppCompatActivity() {
      * 终端只是会话的投影——切走不该打断正在跑的东西。
      */
     private fun switchTo(no: Int) {
+        if (consoleVm.isNotEmpty()) return
         if (no == sessionNo && session?.isRunning == true) return
         sessionNo = no
         prefs.setLastSession(instanceName, no)
@@ -705,6 +728,8 @@ class TerminalActivity : AppCompatActivity() {
 
     /** 拉一次会话列表。su 调用是阻塞的，放线程里做，回来只重排会话条。 */
     private fun refreshSessions() {
+        // 串口控制台模式没有 abox 会话可列（`abox sessions -n` 问的是容器）
+        if (consoleVm.isNotEmpty()) return
         if (sessionsLoading) return
         sessionsLoading = true
         Thread {
@@ -749,6 +774,7 @@ class TerminalActivity : AppCompatActivity() {
 
     /** 连别的容器：只列运行中的，已停止的连不上就别占位置。 */
     private fun showInstances() {
+        if (consoleVm.isNotEmpty()) return
         Thread {
             val names = runCatching { AboxEnv.runningInstances() }.getOrNull()
             main.post {
@@ -791,6 +817,7 @@ class TerminalActivity : AppCompatActivity() {
     }
 
     private fun killSession(id: Int) {
+        if (consoleVm.isNotEmpty()) return
         // 已经退出（本地管道已结束）的当前会话没有可杀的远端进程：× 只负责把它
         // 从条上摘掉，绝不能「杀掉当前 → 自动开新号」——否则每点一次 × 就多一个会话。
         if (id == sessionNo && !currentAlive) {
@@ -863,6 +890,8 @@ class TerminalActivity : AppCompatActivity() {
     private fun syncWinsize(force: Boolean) {
         val s = session ?: return
         if (!s.isRunning) return
+        // 串口控制台是 80x24 的 ttyS0，`abox resize` 管的是容器里的会话 PTY，与它无关
+        if (consoleVm.isNotEmpty()) return
         if (!force) pendingResize?.let { main.removeCallbacks(it) }
         val r = Runnable {
             pendingResize = null

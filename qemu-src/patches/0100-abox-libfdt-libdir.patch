@@ -1,0 +1,18 @@
+libfdt 装在自定义 --libdir 下；--static 时 meson 的 find_library 静态搜索只查
+编译器默认目录，不会看 LDFLAGS 里的 -L，需要显式给 dirs 才不会误判「找不到库」。
+
+--- a/meson.build
++++ b/meson.build
+@@ -2046,7 +2046,10 @@
+ if fdt_opt == 'enabled' and get_option('wrap_mode') == 'nodownload'
+   fdt_opt = 'system'
+ endif
+ if fdt_opt in ['enabled', 'system'] or (fdt_opt == 'auto' and have_system)
+-  fdt = cc.find_library('fdt', required: fdt_opt == 'system')
++  # abox: 交叉编译时 libfdt 在 --libdir 下；静态构建的 find_library 只查编译器
++  # 默认目录，得显式告诉它去哪找。
++  fdt = cc.find_library('fdt', required: fdt_opt == 'system',
++                        dirs: [get_option('libdir')])
+   if fdt.found() and cc.links('''
+      #include <libfdt.h>
+      #include <libfdt_env.h>

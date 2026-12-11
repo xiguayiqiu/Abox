@@ -157,6 +157,206 @@ class AboxCli(
 
     suspend fun stopAll(): Outcome<Unit> = runText(120, listOf("stop", "all"))
 
+    // ==================== 虚拟机（abox vm） ====================
+    // App 只是薄壳：拼命令、解 JSON、渲染。虚拟机的生命周期一律在 abox 二进制里。
+
+    private val vmList = ListSerializer(VmRow.serializer())
+
+    /**
+     * 设备上的 QEMU 运行时。
+     *
+     * conclusive：没有运行时时 abox 也会给一份 found=false 的 JSON（退出码非 0），
+     * 那仍然是界面要的有效结论，按失败丢掉就只剩一句报错。
+     */
+    suspend fun vmEnv(): Outcome<VmEnv> =
+        runJson(VmEnv.serializer(), conclusive = true, timeoutSec = 30, args = listOf("vm", "env", "-j"))
+
+    /** 虚拟机列表；all=true 带上已停止但保留登记的条目（`-a`）。 */
+    suspend fun vms(all: Boolean = false): Outcome<List<VmRow>> {
+        val args = mutableListOf("vm", "ps", "-j")
+        if (all) args.add("-a")
+        return runJson(vmList, conclusive = true, timeoutSec = 30, args = args)
+    }
+
+    suspend fun vmStatus(name: String): Outcome<VmStatus> {
+        if (name.isEmpty()) return Outcome.fail(tr[R.string.abox_missing_alias])
+        return runJson(
+            VmStatus.serializer(),
+            conclusive = true,
+            timeoutSec = 30,
+            args = listOf("vm", "status", "-n", name, "-j"),
+        )
+    }
+
+    /**
+     * 启动一台虚拟机。
+     *
+     * 端口与别名在**提交前**按 Go 侧同一套规则拒掉：同一个宿主端口映射两次会让 QEMU
+     * 直接起不来，越界的端口号也一样——报错停在参数上比停在半页 qemu 日志里好查。
+     * 镜像必须是文件：先探一次再提交，abox 的 os.Stat 报错太靠后。
+     */
+    /** 只建立方案（不启动）。 */
+    suspend fun vmCreate(req: VmStartRequest): Outcome<Unit> = vmSubmit("create", req, 120)
+
+    /** 启动一台虚拟机。 */
+    suspend fun vmStart(req: VmStartRequest): Outcome<Unit> = vmSubmit("start", req, 180)
+
+    /**
+     * create 与 start 共用一套参数；只有 start 传 --wait。
+     * 端口与别名在**提交前**按 Go 侧同一套规则拒掉。
+     */
+    private suspend fun vmSubmit(verb: String, req: VmStartRequest, timeoutSec: Int): Outcome<Unit> {
+        val name = req.name.trim()
+        val image = req.image.trim()
+        val iso = req.iso.trim()
+        val size = req.diskSize.trim()
+        if (name.isEmpty()) return Outcome.fail(tr[R.string.abox_missing_alias])
+        // 新建只填容量：磁盘路径由 abox 按别名自动生成，不需要用户选盘。
+        if (verb != "create" && image.isEmpty()) return Outcome.fail(tr[R.string.vm_name_image_required])
+        if (verb == "create" && image.isEmpty() && size.isBlank()) return Outcome.fail(tr[R.string.vm_size_required])
+        if (!validVmName(name)) return Outcome.fail(tr[R.string.vm_name_invalid, name])
+        if (image.isNotEmpty() && !image.startsWith("/")) return Outcome.fail(tr[R.string.vm_image_not_absolute, image])
+        if (req.arch !in VM_ARCHES) return Outcome.fail(tr[R.string.vm_arch_invalid, req.arch])
+        if (req.memMB < 1 || req.cpus < 1) return Outcome.fail(tr[R.string.vm_resource_invalid])
+        when (checkVmPorts(req.ports)) {
+            VmPortProblem.RANGE -> return Outcome.fail(tr[R.string.vm_port_range])
+            VmPortProblem.DUPLICATE_HOST -> return Outcome.fail(tr[R.string.vm_port_duplicate])
+            VmPortProblem.PROTO -> return Outcome.fail(tr[R.string.vm_port_proto])
+            null -> Unit
+        }
+        if (req.nic == "none" && req.ports.isNotEmpty()) return Outcome.fail(tr[R.string.vm_nic_none_ports])
+        if (req.share.isNotBlank() && !req.share.trim().startsWith("/")) {
+            return Outcome.fail(tr[R.string.vm_share_not_absolute, req.share.trim()])
+        }
+        if (image.isNotEmpty()) {
+            val probe = shell.run("[ -f ${Paths.quote(image)} ] && echo FILE || echo MISSING", 15)
+            if (probe.failure != null) {
+                return Outcome.fail(tr[R.string.runner_abox_exec_failed, describe(probe.failure), shell.suHint(shell.settings.load())])
+            }
+            // 新建方案时允许 image 还不存在：带 --size 让 abox 建一块空白盘，装 ISO 用。
+            if (!probe.stdout.contains("FILE") && (verb != "create" || size.isBlank())) {
+                return Outcome.fail(tr[R.string.vm_image_not_file, image])
+            }
+        }
+        if (iso.isNotEmpty()) {
+            if (!iso.startsWith("/")) return Outcome.fail(tr[R.string.vm_iso_not_absolute, iso])
+            val ip = shell.run("[ -f ${Paths.quote(iso)} ] && echo FILE || echo MISSING", 15)
+            if (ip.failure != null) {
+                return Outcome.fail(tr[R.string.runner_abox_exec_failed, describe(ip.failure), shell.suHint(shell.settings.load())])
+            }
+            if (!ip.stdout.contains("FILE")) return Outcome.fail(tr[R.string.vm_iso_not_file, iso])
+        }
+
+        val args = mutableListOf("vm", verb, "-n", name)
+        if (image.isNotEmpty()) args.addAll(listOf("-i", image))
+        args.addAll(
+            listOf(
+                "--arch", req.arch,
+                "--mem", req.memMB.toString(),
+                "--cpu", req.cpus.toString(),
+            ),
+        )
+        if (iso.isNotEmpty()) args.addAll(listOf("--iso", iso))
+        if (verb == "create" && size.isNotEmpty()) args.addAll(listOf("--size", size))
+        if (req.machine.isNotBlank() && req.machine != "auto") args.addAll(listOf("--machine", req.machine))
+        if (req.nic.isNotBlank() && req.nic != "auto") args.addAll(listOf("--nic", req.nic))
+        if (req.sound.isNotBlank() && req.sound != "none") args.addAll(listOf("--sound", req.sound))
+        if (req.share.isNotBlank()) args.addAll(listOf("--share", req.share.trim()))
+        args.add("--tablet=${req.tablet}")
+        req.ports.forEach {
+            args.add("-p")
+            args.add(it.spec())
+        }
+        if (req.lan) args.add("--lan")
+        if (req.vnc) args.add("--vnc")
+        if (req.rootPassword.isNotBlank()) {
+            args.add("--root-password")
+            args.add(req.rootPassword)
+        }
+        if (verb == "start") {
+            args.add("--wait")
+            args.add("60s")
+        }
+        return runText(timeoutSec, args)
+    }
+
+    /** 修改虚拟机配置；运行中的改动由 abox 提示「下次启动生效」。 */
+    suspend fun vmEdit(req: VmEditRequest): Outcome<Unit> {
+        if (req.name.isEmpty()) return Outcome.fail(tr[R.string.abox_missing_alias])
+        val args = mutableListOf("vm", "edit", "-n", req.name)
+        req.memMB?.let { args.addAll(listOf("--mem", it.toString())) }
+        req.cpus?.let { args.addAll(listOf("--cpu", it.toString())) }
+        req.arch?.let { args.addAll(listOf("--arch", it)) }
+        req.image?.takeIf { it.isNotBlank() }?.let { args.addAll(listOf("--image", it)) }
+        if (req.clearIso) {
+            args.add("--clear-iso")
+        } else {
+            req.iso?.takeIf { it.isNotBlank() }?.let { args.addAll(listOf("--iso", it)) }
+        }
+        if (req.clearPorts) {
+            args.add("--clear-ports")
+        } else {
+            req.ports?.let { ports ->
+                when (checkVmPorts(ports)) {
+                    VmPortProblem.RANGE -> return Outcome.fail(tr[R.string.vm_port_range])
+                    VmPortProblem.DUPLICATE_HOST -> return Outcome.fail(tr[R.string.vm_port_duplicate])
+                    VmPortProblem.PROTO -> return Outcome.fail(tr[R.string.vm_port_proto])
+                    null -> Unit
+                }
+                ports.forEach { args.add("-p"); args.add(it.spec()) }
+            }
+        }
+        req.lan?.let { args.add("--lan=$it") }
+        req.vnc?.let { args.add("--vnc=$it") }
+        req.machine?.takeIf { it.isNotBlank() }?.let { args.addAll(listOf("--machine", it)) }
+        req.nic?.takeIf { it.isNotBlank() }?.let { args.addAll(listOf("--nic", it)) }
+        req.sound?.takeIf { it.isNotBlank() }?.let { args.addAll(listOf("--sound", it)) }
+        if (req.clearShare) {
+            args.add("--clear-share")
+        } else {
+            req.share?.takeIf { it.isNotBlank() }?.let {
+                if (!it.startsWith("/")) return Outcome.fail(tr[R.string.vm_share_not_absolute, it])
+                args.addAll(listOf("--share", it))
+            }
+        }
+        req.tablet?.let { args.add("--tablet=$it") }
+        return runText(60, args)
+    }
+
+    /** 扩容镜像；growFS=true 时 abox 会连 ext4 一起扩。 */
+    suspend fun vmDiskResize(file: String, size: String, growFS: Boolean): Outcome<Unit> {
+        if (file.isBlank() || size.isBlank()) return Outcome.fail(tr[R.string.vm_disk_out_size_required])
+        val args = mutableListOf("vm", "disk", "resize", file, "--size", size)
+        if (!growFS) args.add("--grow-fs=false")
+        return runText(30 * 60, args)
+    }
+
+    /** 格式化已有 raw 镜像。 */
+    suspend fun vmDiskFormat(file: String, label: String): Outcome<Unit> {
+        if (file.isBlank()) return Outcome.fail(tr[R.string.vm_disk_file_required])
+        val args = mutableListOf("vm", "disk", "format", file)
+        if (label.isNotBlank()) args.addAll(listOf("--label", label))
+        return runText(30 * 60, args)
+    }
+
+    /**
+     * 停止一台虚拟机。默认保留登记（已停止列表里一键再启动）；
+     * forget=true 时连登记、种子盘与日志一起删掉，镜像文件不动。
+     */
+    suspend fun vmStop(
+        name: String,
+        force: Boolean = false,
+        forget: Boolean = false,
+        deleteImage: Boolean = false,
+    ): Outcome<Unit> {
+        if (name.isEmpty()) return Outcome.fail(tr[R.string.abox_missing_alias])
+        val args = mutableListOf("vm", "stop", "-n", name)
+        if (force) args.add("--force")
+        if (forget) args.add("--forget")
+        if (deleteImage) args.add("--delete-image")
+        return runText(120, args)
+    }
+
     /**
      * 删掉方案记录的 rootfs 落点（解包出来的目录）。
      *
@@ -427,6 +627,41 @@ class AboxCli(
             // 长的存进去也只会在使用时被 abox 拒掉，报错点离操作越远越难查。
             if (s.isEmpty() || s.length > 32 || s.startsWith(".")) return false
             return s.all { (it.isLetterOrDigit() && it.code < 128) || it == '.' || it == '_' || it == '-' }
+        }
+
+        /** `abox vm start --arch` 的取值；auto 交给 abox 按镜像名与设备能力判定。 */
+        val VM_ARCHES = listOf("auto", "x86_64", "aarch64")
+
+        /**
+         * 虚拟机别名的规则，与 Go 侧 `inst.ValidateName` 的 nameRe 完全一致：
+         * `^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$`——首字符必须是字母或数字。
+         *
+         * 比 [validAliasName] 多一条「首字符」：状态目录是 `vms/<别名>/`，放过 `-x` 这类
+         * 开头会让目录名在 shell 里变成选项。
+         */
+        fun validVmName(s: String): Boolean {
+            if (s.isEmpty() || s.length > 32) return false
+            val first = s[0]
+            if (!(first.isLetterOrDigit() && first.code < 128)) return false
+            return s.all { (it.isLetterOrDigit() && it.code < 128) || it == '.' || it == '_' || it == '-' }
+        }
+
+        /** 端口映射被拒的原因；null 表示这组映射可以提交。 */
+        enum class VmPortProblem { RANGE, DUPLICATE_HOST, PROTO }
+
+        /**
+         * 与 Go 侧 `vm.ParsePorts` 同一套规则：端口 1-65535、协议只有 tcp/udp、
+         * **同一个宿主端口只能映射一次**（映射两次 QEMU 起不来）。
+         */
+        fun checkVmPorts(ports: List<VmPort>): VmPortProblem? {
+            val seen = mutableSetOf<Int>()
+            for (p in ports) {
+                if (p.host !in 1..65535 || p.guest !in 1..65535) return VmPortProblem.RANGE
+                val proto = p.proto.lowercase()
+                if (proto != "tcp" && proto != "udp") return VmPortProblem.PROTO
+                if (!seen.add(p.host)) return VmPortProblem.DUPLICATE_HOST
+            }
+            return null
         }
 
         /** 按 @@VER@@/@@CHK@@/@@PS@@ 切分批量输出。 */

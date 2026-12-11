@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vnc_connecting">Connecting…</string>
+    <string name="vnc_reconnecting">Disconnected, reconnecting…</string>
+    <string name="vnc_disconnected">Disconnected</string>
+    <string name="vnc_disconnected_reason">Disconnected: %1$s</string>
+    <string name="vnc_keyboard">Keyboard</string>
+    <string name="vnc_close">Close</string>
+    <string name="vnc_mouse_touchpad">Touchpad</string>
+    <string name="vnc_mouse_direct">Touch</string>
+</resources>

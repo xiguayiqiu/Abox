@@ -163,11 +163,11 @@ push: ## 按设备 ABI 选产物，rename 覆盖 + md5 校验（arm64/armv7/x86_
 push-check: ## 只检查设备 ABI 与本地产物是否匹配，不推送
 	@./scripts/push.sh --check
 
-clean: app-clean qemu-clean ## 彻底清理全部构建产物，只保留可编译源代码（Go/App/QEMU 三处）
+clean: app-clean qemu-clean ## 彻底清理编译产物（Go/App/QEMU），保留全部源码与工具链 → 可完全离线重编
 	rm -rf $(HOSTBIN) $(OUT)
-	@echo "已清理 $(HOSTBIN)/ 与 $(OUT)/、App 构建目录与嵌入 assets、QEMU 中间产物"
-	@echo "保留：Go 源码（cmd/ internal/ Arun/）、App 源码、$(QEMU_DIR)/ 的脚本与补丁"
-	@echo "重新构建：make（abox）→ make app（APK）→ make qemu（QEMU 运行时）"
+	@echo "已清理 $(HOSTBIN)/ $(OUT)/、App 构建目录与嵌入 assets、QEMU 编译产物（约 3GB）"
+	@echo "保留：Go/App 源码、$(QEMU_DIR)/{build.sh,patches,patches-fs,setjmp-aarch64,_dl,_src,_venv}（离线编译所需）"
+	@echo "重新构建：make（abox）→ make app（APK，缺 QEMU 运行时会自动先编）"
 
 version: ## 打印版本
 	@echo $(VERSION)
@@ -204,15 +204,21 @@ qemu: ## 交叉编译 QEMU 运行时（Android arm64，静态），产物 dist/q
 	@cd $(QEMU_DIR) && ./build.sh all
 	@ls -lh $(QEMU_TAR) | awk '{print "     大小: "$$5}'
 
-qemu-clean: ## 清理 QEMU 全部中间产物，只保留可编译源码（build.sh/patches/patches-fs/setjmp-aarch64）
-	@rm -rf $(QEMU_DIR)/_build $(QEMU_DIR)/_prefix $(QEMU_DIR)/_toolchain \
-		$(QEMU_DIR)/_src $(QEMU_DIR)/_dl $(QEMU_DIR)/_venv $(QEMU_DIR)/_*.log
+# dist 里没有运行时才构建（只在文件缺失时触发，不会每次 app 都重编）：
+# 源码包常驻 $(QEMU_DIR)/_dl，所以这一步可以完全离线跑
+$(QEMU_TAR):
+	@echo "dist/qemu-android-arm64.tar.gz 不存在，先交叉编译 QEMU 运行时（离线，源码在 $(QEMU_DIR)/_dl）..."
+	@$(MAKE) --no-print-directory qemu
+
+qemu-clean: ## 清 QEMU 编译产物（_build/_prefix/_toolchain/日志 ≈3GB），保留源码 _dl+_src 与 _venv → 离线可重编
+	@rm -rf $(QEMU_DIR)/_build $(QEMU_DIR)/_prefix $(QEMU_DIR)/_toolchain $(QEMU_DIR)/_*.log
 	@# 旧位置（v0.3.5 之前在 third_party/qemu）的残留，没有脚本引用了，顺手清掉
 	@rm -rf third_party/qemu
-	@echo "已清理 QEMU 中间产物（源码包/解压树/构建目录/安装前缀/venv/日志）；重新构建：make qemu"
+	@echo "已清编译产物；保留：$(QEMU_DIR)/_dl（源码包）$(QEMU_DIR)/_src（源码树）$(QEMU_DIR)/_venv（meson/ninja）→ 仍可离线重编"
+	@echo "重新构建：make qemu"
 
 
-app: android-arm64 arun-arm64 arun-man ## 构建 Abox 主程序（Kotlin 原生）release APK，内置 abox 与 arun 两个二进制，产物 dist/Aboxapp-<App 版本>.apk
+app: android-arm64 arun-arm64 arun-man $(QEMU_TAR) ## 构建 Abox 主程序（Kotlin 原生）release APK，内置 abox / arun / QEMU 运行时，产物 dist/Aboxapp-<App 版本>.apk
 	@command -v java >/dev/null || [ -n "$(JAVA_HOME)" ] || { echo "缺少 JDK（Gradle 需要 17/21）"; exit 1; }
 	@echo "嵌入 abox $(VERSION) 与 arun $(ARUNVERSION) 到 $(APPNATIVE)/app/src/main/assets..."
 	@mkdir -p $(APPNATIVE)/app/src/main/assets
@@ -223,10 +229,11 @@ app: android-arm64 arun-arm64 arun-man ## 构建 Abox 主程序（Kotlin 原生�
 	@cp $(ARUNDOK_ZH) $(APPNATIVE)/app/src/main/assets/arun.zh.txt
 	@echo $(ARUNVERSION)+$(ARUN_PAYLOAD) > $(APPNATIVE)/app/src/main/assets/arun.version
 	@# 欢迎页「查看完整条款」读的是这份随 APK 打包的副本，跟着仓库 LICENSE 走
-	@# QEMU 运行时要 NDK 从源码交叉编译、体积也大：跑过 make qemu 才嵌进 APK；
-	@# 没跑就不嵌，App 的「虚拟机」页会如实显示「未内置 QEMU 运行时」，而不是构建失败
+	@# QEMU 运行时是前置目标 $(QEMU_TAR)：dist 里没有就先离线交叉编译（源码常驻 $(QEMU_DIR)/_dl），
+	@# 所以 make app 出来的一定是完整 APK（abox + arun + QEMU 运行时），不会漏嵌
 	@# 资产名不能带 .gz：aapt2 会自动解压并改名，App 就找不到它了（内容仍是 gzip）
-	@if [ -f $(QEMU_TAR) ]; then cp $(QEMU_TAR) $(APPNATIVE)/app/src/main/assets/qemu-runtime.bin; echo "嵌入 QEMU 运行时 $(QEMU_TAR)"; else rm -f $(APPNATIVE)/app/src/main/assets/qemu-runtime.bin; echo "未嵌入 QEMU 运行时（要内置先跑 make qemu）"; fi
+	@cp $(QEMU_TAR) $(APPNATIVE)/app/src/main/assets/qemu-runtime.bin
+	@echo "嵌入 QEMU 运行时 $(QEMU_TAR)（$$(du -h $(QEMU_TAR) | cut -f1)）"
 	@rm -f $(APPNATIVE)/app/src/main/assets/qemu.tar.gz $(APPNATIVE)/app/src/main/assets/qemu.tar
 	@cp LICENSE $(APPNATIVE)/app/src/main/assets/LICENSE.txt
 	@# 发行版 logo 的真相在 $(APPNATIVE)/scripts/distroLogos.ts 与 distroBrand.ts 两张表里；

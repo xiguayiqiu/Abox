@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
 # 从源码交叉编译 QEMU（Android arm64 / bionic / 静态链接）。
 #
-#   ./build.sh fetch     下载并校验源码包
+#   ./build.sh fetch     下载并校验源码包（_dl 里已有且哈希对就跳过，不联网）
+#   ./build.sh extract   解压源码包到 _src（只用 _dl 里已有的包，离线可用）
 #   ./build.sh deps      构建依赖（zlib/libiconv/libffi/pcre2/glib/pixman/libfdt/libslirp）
 #   ./build.sh fstools   构建容器内的磁盘工具（e2fsprogs：mke2fs/e2fsck/resize2fs）
 #   ./build.sh qemu      打补丁 + configure + ninja，产物装到 _prefix/qemu
 #   ./build.sh package   打成 dist/qemu-android-arm64.tar.gz（bin + share/qemu 固件）
 #   ./build.sh all       以上全跑
+#
+# 完全离线：_dl/（10 个源码包，sha256 校验）、_src/（解压后的源码树）、
+# _venv/（meson/ninja）常驻 qemu-src/，make clean 不删它们；
+# 只有 _build/ _prefix/ _toolchain/ 才是编译产物。
 #
 # 依赖全部静态链接进两个二进制（qemu-system-x86_64 / qemu-system-aarch64），
 # 设备上只需要拷 bin 与 share/qemu，不需要 LD_LIBRARY_PATH。
@@ -47,6 +52,14 @@ SOURCES=(
   "e2fsprogs-1.47.3.tar.gz|https://cdn.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v1.47.3/e2fsprogs-1.47.3.tar.gz|7d4612f4e4f7ca6c2f669679028bcb02763e3b6280c9c19b2cf168eaf65e88af"
 )
 
+# meson wrap 依赖：glib 在 bionic 上没有系统 libintl，meson 会回退到 proxy-libintl，
+# 而 meson 对 wrap 的默认行为是联网下载 —— 那样就断不了网。
+# 把它并入源码包清单（同样进 _dl、同样校验 sha256），构建前由 sync_wraps() 拷进
+# glib 的 subprojects/packagecache，meson 见到缓存就不再发起网络请求。
+WRAPS=(
+  "proxy-libintl-0.5.tar.gz|https://github.com/frida/proxy-libintl/archive/refs/tags/0.5.tar.gz|f7a1cbd7579baaf575c66f9d99fb6295e9b0684a28b095967cfda17857595303"
+)
+
 log() { printf '\033[36m==>\033[0m %s\n' "$*"; }
 die() { printf '\033[31mabox-qemu: %s\033[0m\n' "$*" >&2; exit 1; }
 
@@ -56,20 +69,38 @@ need_ndk() {
 }
 
 # venv 里放 meson/ninja：不污染系统 Python，也不需要 sudo。
+# 顺序是「已有 venv → 系统自带 → 才联网装」：离线环境只要 _venv 还在就不用网络。
 need_meson() {
-  if [ ! -x "$VENV/bin/meson" ]; then
+  if [ -x "$VENV/bin/meson" ] && [ -x "$VENV/bin/ninja" ]; then
+    MESON="$VENV/bin/meson"
+    NINJA="$VENV/bin/ninja"
+  elif command -v meson >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1; then
+    MESON="$(command -v meson)"
+    NINJA="$(command -v ninja)"
+  else
     log "准备 meson/ninja（$VENV）"
-    python3 -m venv "$VENV"
-    "$VENV/bin/pip" install -q meson ninja
+    python3 -m venv "$VENV" || die "建 venv 失败（python3 -m venv $VENV）"
+    "$VENV/bin/pip" install -q meson ninja \
+      || die "装 meson/ninja 失败：离线时请保留 $VENV，或先联网跑一次 ./build.sh deps"
+    # QEMU 的 configure 会自建 pyvenv，把父环境（就是这个 _venv）的包当「系统包」复用；
+    # tooling 组要 setuptools/wheel/pip/qemu.qmp/pycotap，其中几个不在 QEMU 自带的
+    # python/wheels 里。趁这里本来就要联网，一次装齐 —— 否则 _venv 一旦被删，
+    # 下次离线构建会卡死在 QEMU configure。
+    "$VENV/bin/pip" install -q setuptools wheel || true
+    local whl
+    for whl in "$SRC"/qemu-*/python/wheels; do
+      [ -d "$whl" ] && "$VENV/bin/pip" install -q --no-index --find-links "$whl" pycotap qemu-qmp || true
+    done
+    MESON="$VENV/bin/meson"
+    NINJA="$VENV/bin/ninja"
   fi
-  MESON="$VENV/bin/meson"
-  NINJA="$VENV/bin/ninja"
   export MESON NINJA
 }
 
 fetch() {
   mkdir -p "$DL"
-  for entry in "${SOURCES[@]}"; do
+  # SOURCES 与 WRAPS 格式相同（名字|URL|sha256），一起下载校验
+  for entry in "${SOURCES[@]}" "${WRAPS[@]}"; do
     IFS='|' read -r name url sum <<<"$entry"
     if [ -f "$DL/$name" ] && echo "$sum  $DL/$name" | sha256sum -c - >/dev/null 2>&1; then
       log "已有 $name"
@@ -80,6 +111,21 @@ fetch() {
       || die "下载失败：$url"
     echo "$sum  $DL/$name" | sha256sum -c - >/dev/null || die "$name 校验失败（上游换了包？）"
   done
+}
+
+# 把 wrap 源码包放进 glib 的 meson 包缓存：meson 优先用缓存，缺了才联网。
+# 这是「完全离线编译」的关键一步，每次构建前调用（幂等，只在不一致时拷贝）。
+sync_wraps() {
+  local pc="$SRC/glib-2.90.2/subprojects/packagecache" entry name
+  mkdir -p "$pc"
+  # 上次失败留下的 0 字节临时文件，留着只会让 meson 误判
+  rm -f "$pc"/tmp*
+  for entry in "${WRAPS[@]}"; do
+    IFS='|' read -r name _ _ <<<"$entry"
+    [ -f "$DL/$name" ] || die "缺少 $name（先跑 ./build.sh fetch）"
+    cmp -s "$DL/$name" "$pc/$name" || cp "$DL/$name" "$pc/$name"
+  done
+  log "meson wrap 缓存就绪（$pc）"
 }
 
 extract() {
@@ -219,6 +265,7 @@ build_pcre2() {
 # glib 要构建两次：宿主那份提供 glib-genmarshal 等代码生成工具，目标那份才是链接用的。
 build_glib_host() {
   log "glib（宿主工具）"
+  sync_wraps
   local hp="$BUILD/glib-host"
   rm -rf "$hp"
   (
@@ -236,6 +283,7 @@ build_glib_host() {
 
 build_glib_target() {
   log "glib（目标 arm64）"
+  sync_wraps
   local bp="$BUILD/glib-target"
   rm -rf "$bp"
   (
@@ -376,6 +424,10 @@ qemu() {
   { grep -rl '@TERMUX_PREFIX@' . 2>/dev/null || true; } | xargs -r sed -i 's|@TERMUX_PREFIX@|/data/local|g'
 
   log "configure（${TRIPLE}，静态）"
+  # --disable-download 是离线的关键：它给 meson 加 --wrap-mode=nodownload，
+  # 并且不给 mkvenv 传 --online（否则 QEMU 会自建 pyvenv 去 PyPI 装
+  # setuptools/wheel/pip/qemu.qmp —— 那几个不在自带的 python/wheels 里）。
+  # 这些包已预装进 ../_venv，mkvenv 视其为父环境的「系统包」直接复用，不发起安装。
   # LDFLAGS 只能在这里导出（不能全局）：-l:libandroid-setjmp.a 要等 deps 全部构建完才有，
   # 提前导出会让前面那些 autotools 的 configure 检查因为找不到它而误判。
   # 动态链接 bionic（Android 上静态 bionic 会因 TLS 对齐/自搬迁问题崩掉，
@@ -393,6 +445,7 @@ qemu() {
     "$src/configure" \
       --prefix="$PREFIX/qemu" \
       --libdir="$PREFIX/lib" \
+      --disable-download \
       --cross-prefix="$TCDIR/${HOSTPFX}-" \
       --cc="$CC" --cxx="$CXX" --objcc="$CC" --host-cc=gcc \
       --without-default-features \
@@ -486,10 +539,11 @@ PYEOF
 
 case "${1:-all}" in
   fetch) fetch ;;
+  extract) extract ;;
   deps) extract; deps ;;
   fstools) extract; setup_toolchain; build_fstools ;;
   qemu) qemu ;;
   package) package ;;
   all) fetch; extract; deps; setup_toolchain; build_fstools; qemu; package ;;
-  *) sed -n '2,12p' "$0"; exit 1 ;;
+  *) sed -n '2,16p' "$0"; exit 1 ;;
 esac

@@ -44,8 +44,9 @@ Thumbs.db
 /Arun/arun
 /Arun/bin/
 
-# QEMU 交叉编译的中间产物（源码包、源码树、构建目录、产物前缀、工具链软链、venv）
-# 只有 build.sh / patches/ / patches-fs/ / setjmp-aarch64/ 是要入库的可编译源码
+# QEMU 源码与工具链不入库，但 make clean 会保留（离线编译就靠它们）：
+#   _dl/ 源码包、_src/ 解压后的源码树、_venv/ meson+ninja
+# 真正可丢的编译产物只有 _build/ _prefix/ _toolchain/ _*.log（qemu-clean 删的就是这些）
 /qemu-src/_dl/
 /qemu-src/_src/
 /qemu-src/_build/
@@ -58,3 +59,10 @@ Thumbs.db
 
 # 内置 QEMU 运行时（make qemu 的产物，体积大，走构建依赖而非入库）
 /Abox-app-android/app/src/main/assets/qemu-runtime.bin
+# make app 拷进 assets 的二进制（make clean 删、make app 重新生成，不入库）
+/Abox-app-android/app/src/main/assets/abox
+/Abox-app-android/app/src/main/assets/abox.version
+/Abox-app-android/app/src/main/assets/arun
+/Abox-app-android/app/src/main/assets/arun.8.gz
+/Abox-app-android/app/src/main/assets/arun.version
+/Abox-app-android/app/src/main/assets/arun.zh.txt

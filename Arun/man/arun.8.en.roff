@@ -1,5 +1,5 @@
 .\" arun(8) —— English manual page, installed as /usr/share/man/man8/arun.8.gz
-.TH ARUN 8 "2026-12-09" "arun 0.1.0" "System management"
+.TH ARUN 8 "2026-12-16" "arun 0.2.0" "System management"
 .SH NAME
 arun \- a tiny service manager for Linux containers (ABox)
 .SH SYNOPSIS
@@ -31,8 +31,43 @@ arun \- a tiny service manager for Linux containers (ABox)
 .SH DESCRIPTION
 The
 .B arun
-daemon supervises services defined as directories under
-.IR /etc/arun.d .
+daemon supervises services. It supports three modes that share the same
+commands and switch seamlessly:
+.TP
+.B systemd
+(default) reads native systemd unit files
+.RI ( .service ", " .socket ", " .timer )
+from
+.I /etc/systemd/system
+and
+.I /usr/lib/systemd/system
+and behaves like
+.BR systemctl .
+.TP
+.B openrc
+reads native OpenRC init scripts from
+.I /etc/init.d
+and behaves like
+.BR rc-service .
+.TP
+.B runit
+reads the directory-based definitions under
+.IR /etc/arun.d ,
+plus native runit service directories
+.I /etc/sv
+(Void Linux) and
+.I /etc/service
+(Debian runit).
+.PP
+Mode is chosen automatically at startup, in the order
+.B systemd -> openrc -> runit:
+if systemd unit files exist (and the distribution actually ships systemd),
+systemd wins; otherwise OpenRC scripts; otherwise runit definitions; nothing
+found falls back to systemd. The modes do not interfere: their definition
+directories and control sockets are separate. Force a mode with
+.B --mode
+or the ARUN_MODE environment variable.
+.PP
 It is designed to run inside an ABox container, where the process manager
 .B abox
 starts it once and then only reaps it.
@@ -144,6 +179,153 @@ script is never touched.
 .TP
 .B version
 Print the version.
+.SH "SYSTEMD MODE"
+In systemd mode (the default) arun reuses systemd's native unit files
+directly, with no adapter layer. Units are searched in
+.I /etc/systemd/system
+first, then
+.I /usr/lib/systemd/system
+and
+.IR /lib/systemd/system ,
+an
+.I /etc
+unit overriding a same-named one elsewhere. Three unit kinds are fully
+supported:
+.TP
+.B service
+process units:
+.I Type
+.RI ( simple ", " oneshot ", " forking ", " exec ", " idle ),
+.IR ExecStart ", " ExecStartPre ", " ExecStartPost ", " ExecStop,
+.IR Restart " / " RestartSec ", " TimeoutStopSec,
+.IR User " / " Group ", " Environment " / " EnvironmentFile,
+.IR WorkingDirectory ", " PIDFile,
+.IR KillMode " (control-group / process / mixed) ",
+.I RemainAfterExit.
+.TP
+.B socket
+on-demand units:
+.IR ListenStream ", " ListenDatagram ", " ListenSequentialPacket
+(one address per line). The first connection brings up the paired
+.I .service
+and the listening descriptors are handed over per the sd_listen_fds
+convention (descriptors starting at 3, with
+.I LISTEN_FDS
+and
+.I LISTEN_FDNAMES
+set).
+.TP
+.B timer
+scheduled units:
+.IR OnCalendar " (daily, hourly, weekly, monthly, yearly, minutely, "
+"Mon..Fri 09:00:00", "*-*-* 02:00:00", ...),
+.IR OnBootSec ", " OnActiveSec ", " OnStartupSec ", " OnUnitActiveSec ", " Persistent.
+The paired
+.I .service
+is started when the schedule fires.
+.PP
+Behaviour matches
+.BR systemctl:
+.I start
+is idempotent, a running or waiting unit stays put;
+.I stop
+runs
+.I ExecStop
+first, then signals per
+.I KillMode
+(SIGTERM, escalating to SIGKILL after
+.IR TimeoutStopSec );
+.I restart
+waits for the old process to die before starting a new one;
+crashes are relaunched according to
+.I Restart
+and
+.IR RestartSec .
+States are
+.IR active ", " inactive ", " failed ", " waiting
+(a socket holds its listener, a timer holds its schedule; status shows the
+next trigger time).
+.I enable
+and
+.I disable
+create and remove symlinks under
+.I /etc/systemd/system/<target>.wants
+exactly like systemd; units without an
+.I [Install]
+section count as enabled, because nobody enables anything in a container.
+.PP
+Limitations shared with runit mode: LISTEN_PID is not set (the pid is only
+known after the fork), so programs that insist on checking it should use
+runit mode's proxy form; and
+.I Accept=yes
+(inetd style) is not supported.
+.PP
+Container runtime detection: when arun finds itself inside a docker or
+podman style runtime (markers such as
+.IR /.dockerenv ", " /run/.containerenv ,
+runtime names in
+.I /proc/1/cgroup
+, or a
+.I container=
+environment variable), it prints
+.B "ABox does not support containerized runtimes"
+and exits without doing anything.
+.SH "OPENRC MODE"
+In openrc mode arun reuses the native init scripts in
+.I /etc/init.d
+directly and behaves like
+.BR rc-service .
+.BI start " / " stop " / " restart
+are handed to the script's own functions; OpenRC scripts handle these
+arguments themselves through
+.IR /sbin/openrc-run .
+.B enable
+and
+.B disable
+create and remove the symlink under
+.I /etc/runlevels/default
+(openrc's native convention), or remove it from every runlevel.
+.PP
+Unlike the systemd and runit modes, arun does not fork the process itself:
+OpenRC's start-stop-daemon or supervise-daemon owns the service (respawn is
+controlled by the script's
+.I respawn_delay
+and
+.IR respawn_max ).
+arun therefore only dispatches commands and reports state, which it always
+queries live from the script's
+.I status
+rather than remembering an expected state, so a service that stays alive after
+arun exits is still reported correctly. The pid comes from the
+.I pidfile=
+the script declares; uptime is derived from the process start time in
+.IR /proc .
+.I arun init
+does not start everything: OpenRC boots services by runlevel, and starting them
+again would race with the system. Logs under
+.I /var/log/arun
+record the dispatched actions (start/stop/restart and exit codes).
+.PP
+.BI "arun add " name " --cmd " string
+in openrc mode writes a native init script, mapping the systemd-style options:
+.I command= / command_args=
+from
+.BR --cmd ,
+.I command_user=
+from
+.BR --user ,
+.I /etc/conf.d/name
+for
+.BR --env ,
+.IR depend() " { after ... } "
+for
+.BR --depends ,
+and
+.I respawn_delay / respawn_max
+for
+.BR --restart .
+The script always declares
+.IR pidfile=/run/name.pid .
 .SH DEFINITIONS
 Each service is a directory
 .IR /etc/arun.d/name/ ,
@@ -192,6 +374,24 @@ One address per line; makes the service start on demand.
 .TP
 .I forward
 In proxy mode, the address the service really binds.
+.PP
+Native runit service directories are also accepted in runit mode, from
+.I /etc/sv
+(Void Linux) and
+.I /etc/service
+(Debian runit): a directory with an executable
+.I run
+counts as a service, and
+.I down
+(disable), a per-line
+.I conf
+(environment, same as
+.IR environment )
+and
+.I timeout
+map onto the same fields. A definition in
+.I /etc/arun.d
+wins over a same-named one elsewhere.
 .SH "ON-DEMAND START"
 When
 .I listen
@@ -259,6 +459,11 @@ empty still gives you service management.
 Operate on another filesystem tree (default
 .IR / ).
 .TP
+.BI --mode " systemd\fI|\fIopenrc\fI|\fIrunit"
+Force a mode. By default the mode is detected in the order
+.IR systemd -> openrc -> runit .
+The ARUN_MODE environment variable is honoured the same way.
+.TP
 .B -j
 Machine-readable JSON.
 Field names and state values are English and never localized.
@@ -287,13 +492,31 @@ Set to
 .I 1
 for every supervised process, so init scripts can tell they are under
 .BR arun .
+.TP
+.B ARUN_MODE
+Same as
+.IR --mode :
+.IR systemd ", " openrc
+or
+.IR runit .
 .SH FILES
 .TP
 .I /etc/arun.d/name/
-service definition
+service definition (runit mode)
 .TP
-.IR /run/arun/ctl.sock ", " /run/arun/init.pid
-supervisor control socket and pid file
+.IR /etc/sv/name/ , " /etc/service/name/"
+native runit service directories (runit mode)
+.TP
+.IR /etc/init.d/name/ , " /etc/runlevels/"
+OpenRC init scripts and runlevel symlinks (openrc mode)
+.TP
+.IR /etc/systemd/system/ , " /usr/lib/systemd/system/"
+unit files and
+.I <target>.wants
+symlinks (systemd mode)
+.TP
+.IR /run/arun/ctl.sock ", " /run/arun/systemd.sock ", " /run/arun/openrc.sock ", " /run/arun/init.pid
+supervisor control sockets (runit / systemd / openrc mode) and pid file
 .TP
 .I /var/log/arun/name.log
 service log, rotated by size (default 512KB, 3 kept)

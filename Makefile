@@ -39,7 +39,7 @@ ARUNMAN_EN  := $(OUT)/arun.8.gz
 ARUNDOK_ZH  := $(OUT)/arun.zh.txt
 # 随 arun 一起装进容器的东西（手册页等）改了就把这个 +1：
 # 它是 arun.version 的一部分，容器里那份标记不匹配就会重新安装，不必先升 arun 版本
-ARUN_PAYLOAD := p9
+ARUN_PAYLOAD := p11
 ARUNVERSION := $(shell sed -n 's/^const VERSION = "\(.*\)"/\1/p' $(ARUNDIR)/main.go)
 
 # Abox App：主程序是 Kotlin 原生（Compose + Material 3），产物名就是发布资产名 Aboxapp-<App 版本>.apk。

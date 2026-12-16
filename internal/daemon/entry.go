@@ -90,7 +90,7 @@ func resolveInPath(name string, env []string) string {
 	}
 	path := envValue(env, "PATH")
 	if path == "" {
-		path = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+		path = defaultContainerPath
 	}
 	for _, dir := range filepath.SplitList(path) {
 		if dir == "" {
@@ -120,7 +120,7 @@ func childEnv() []string {
 		env = append(env, "HOME=/root")
 	}
 	if os.Getenv("PATH") == "" {
-		env = append(env, "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+		env = append(env, "PATH="+defaultContainerPath)
 	}
 	return env
 }

@@ -252,17 +252,15 @@ class TerminalActivity : AppCompatActivity() {
         override fun readFnKey() = false
 
         override fun onCodePoint(codePoint: Int, ctrlDownFromEvent: Boolean, session: TerminalSession): Boolean {
-            if (!hasSticky() || ctrlDownFromEvent) return false
-            // 粘键生效：对输入法来的下一个字符套用修饰后吞掉这次输入
-            val sb = StringBuilder()
-            if (altDown) sb.append('\u001b')
-            var cp = codePoint
-            if (shiftDown && cp in 'a'.code..'z'.code) cp -= 32
-            if (ctrlDown) cp = cp and 0x1f
-            sb.appendCodePoint(cp)
-            writeString(sb.toString())
+            if (!hasSticky()) return false
+            // 粘键是「一次性的」：输入法来一个字符就把点亮状态清掉。
+            // 注意 ctrlDownFromEvent 是 TerminalView 合并 readControlKey() 之后的结果，
+            // 粘键点亮时它恒为 true，不能拿它判断「事件自带的 Ctrl」——
+            // 否则 Ctrl 粘键永远不复位（信号照发，键面却一直亮着）。
+            // 转换交给 TerminalView 自己：它有完整的 Ctrl/Alt/Shift 映射（Ctrl-2=NUL、Ctrl-8=DEL 等），
+            // 这里只负责清粘键，return false 让 TerminalView 继续发修饰后的字符。
             clearSticky()
-            return true
+            return false
         }
 
         override fun onEmulatorSet() {
@@ -686,6 +684,8 @@ class TerminalActivity : AppCompatActivity() {
             { main.post { /* 退出提示走 onSessionFinished，这里只留扩展位 */ } },
             { _, _ -> syncWinsize(force = false) },
         )
+        // 自定义字体颜色在会话初始化（写色板）之前喂进去，起的就是带色终端
+        s.setCustomForeground(prefs.foregroundColor)
         session = s
         currentAlive = true
         lastSentSize = size[0] to size[1]

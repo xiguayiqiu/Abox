@@ -52,6 +52,7 @@ const (
 	kSupervising
 	kGotSignal
 	kNoService
+	kUnitSuggest
 	kAlreadySupervising
 	kNeedServiceName
 	kNeedAddName
@@ -86,6 +87,24 @@ const (
 	kInstallMigrate
 	kInstallPerm
 	kInstallFail
+
+	// systemd 模式
+	kBadMode
+	kSdSupervising
+	kForkingNote
+	kTimerScheduled
+	kTimerFired
+	kSdSocketWaiting
+	kUnitWrote
+	kUnitRemoved
+	kNeedUnitSuffix
+	kEnabled
+	kDisabled
+
+	// openrc 模式
+	kOpenrcSupervising
+	kScriptWrote
+	kScriptRemoved
 )
 
 // catalog 是每个 key 的两种语言文案。值里的 %s/%d 由调用方喂参数。
@@ -117,6 +136,7 @@ var catalog = map[int][2]string{
 	kSupervising:      {"监督 %d 个服务", "supervising %d service(s)"},
 	kGotSignal:        {"收到 %s，停止全部", "received %s, stopping all"},
 	kNoService:        {"没有服务 %q", "no service %q"},
+	kUnitSuggest:      {"没有单元 %q；相近：%s", "no unit %q; did you mean: %s"},
 	kAlreadySupervising: {
 		"已有 arun init 在跑（%s）", "arun init is already running (%s)",
 	},
@@ -135,6 +155,7 @@ var catalog = map[int][2]string{
 	kSupStopFailed:        {"%s 停止失败: %v", "%s failed to stop: %v"},
 	kReloadSent:           {"%s 已下发", "%s sent"},
 	kSkipPrefix:           {"%s", "%s"},
+	kBackoffUp:            {"%s 后重试", "retry in %s"},
 
 	// socket 激活
 	kWaiting:       {"等待激活", "waiting"},
@@ -154,6 +175,36 @@ var catalog = map[int][2]string{
 	kInstallMigrate: {"自启脚本 %s 已从旧的 supervise 写法迁移", "migrated init script %s from the old supervise form"},
 	kInstallPerm:    {"没有写权限（安装需要 root）", "permission denied (install needs root)"},
 	kInstallFail:    {"安装失败: %v", "install failed: %v"},
+
+	// systemd 模式
+	kBadMode: {
+		"mode 只认 systemd / runit，收到 %q",
+		"mode must be systemd or runit, got %q",
+	},
+	kSdSupervising: {"systemd 模式监督 %d 个单元", "systemd mode supervising %d unit(s)"},
+	kForkingNote: {
+		"%s：Type=forking，按 PIDFile / 进程组监督",
+		"%s: Type=forking, supervising by PIDFile / process group",
+	},
+	kTimerScheduled: {"定时器 %s：下次触发 %s", "timer %s: next trigger %s"},
+	kTimerFired:     {"定时器 %s 触发 %s", "timer %s fired %s"},
+	kSdSocketWaiting: {
+		"%s：等待激活（监听 %s）",
+		"%s: waiting for activation (listening on %s)",
+	},
+	kUnitWrote:   {"已写入单元 %s", "wrote unit %s"},
+	kUnitRemoved: {"已删除单元 %s", "removed unit %s"},
+	kNeedUnitSuffix: {
+		"systemd 模式的单元名要以 .service / .socket / .timer 结尾（收到 %q）",
+		"systemd mode unit names must end in .service / .socket / .timer (got %q)",
+	},
+	kEnabled:  {"已启用 %s", "enabled %s"},
+	kDisabled: {"已禁用 %s", "disabled %s"},
+
+	// openrc 模式
+	kOpenrcSupervising: {"openrc 模式就绪，%d 个服务", "openrc mode ready, %d service(s)"},
+	kScriptWrote:       {"已写入初始化脚本 %s", "wrote init script %s"},
+	kScriptRemoved:     {"已删除初始化脚本 %s", "removed init script %s"},
 }
 
 // setupLang 按环境变量认语言，并返回选中的代码。未知语言回落到源语言（中文）。
@@ -198,9 +249,9 @@ func msg(key int, args ...any) string {
 
 // 帮助只列命令与开关，一句解释都不写：为什么这么分工、定义怎么写、日志在哪，
 // 全在 Arun/README.md 与 Abox 的帮助页里，命令行里重复一遍只会让人更不想读完。
-const usageZh = `arun —— 容器内的服务管理器
+const usageZh = `arun —— 容器内的服务管理器（systemd / openrc / runit 三模式）
 
-  arun init                        常驻监督
+  arun init                        常驻监督（自动选模式：systemd → openrc → runit）
   arun ls [-j]                     服务与状态
   arun start|stop|restart <名字>
   arun status <名字> [-j]
@@ -217,17 +268,21 @@ const usageZh = `arun —— 容器内的服务管理器
   arun version
 
   --root 目录   容器根目录（默认 /）
+  --mode 模式   systemd | openrc | runit（默认自动判断，systemd 优先）
   -j            JSON 输出（字段与状态值恒为英文）
   --lang zh|en  界面语言（默认按 ARUN_LANG / LC_ALL / LANG）
 
-  定义目录 /etc/arun.d/<名字>/：run stop down restart timeout depends environment user listen forward
+  systemd 模式读 /etc/systemd/system 与 /usr/lib/systemd/system 的原生单元文件
+  （.service / .socket / .timer），行为对齐 systemctl。
+  openrc 模式读 /etc/init.d/<名字> 的原生初始化脚本，行为对齐 rc-service。
+  runit 模式读 /etc/arun.d/<名字>/，外加原生 runit 的 /etc/sv 与 /etc/service。
 
   说明见 Arun/README.md 与 Abox 帮助页的「如何管理容器里的程序」。
 `
 
-const usageEn = `arun —— service manager for containers
+const usageEn = `arun —— service manager for containers (systemd / openrc / runit modes)
 
-  arun init                        supervise forever
+  arun init                        supervise forever (auto mode: systemd -> openrc -> runit)
   arun ls [-j]                     list services and states
   arun start|stop|restart <name>
   arun status <name> [-j]
@@ -244,10 +299,14 @@ const usageEn = `arun —— service manager for containers
   arun version
 
   --root DIR       container root (default /)
+  --mode MODE      systemd | openrc | runit (default: auto, systemd preferred)
   -j               JSON output (field and state values are always English)
   --lang zh|en     UI language (otherwise ARUN_LANG / LC_ALL / LANG)
 
-  Definitions: /etc/arun.d/<name>/: run stop down restart timeout depends environment user listen forward
+  systemd mode reads native unit files from /etc/systemd/system and
+  /usr/lib/systemd/system (.service / .socket / .timer), behaving like systemctl.
+  openrc mode reads native init scripts from /etc/init.d/<name>, like rc-service.
+  runit mode reads /etc/arun.d/<name>/ plus native runit /etc/sv and /etc/service.
 
   See Arun/README.md and the Abox help page for the details.
 `
@@ -259,6 +318,10 @@ var stateNames = map[string][2]string{
 	string(stStopped):  {"已停止", "stopped"},
 	string(stDisabled): {"已停用", "disabled"},
 	string(stFailed):   {"起不来", "failed to start"},
+	// systemd 模式的状态（failed/waiting 与 runit 共用同一字符串，见上）
+	string(sdActive):     {"运行中", "active"},
+	string(sdInactive):   {"已停止", "inactive"},
+	string(sdActivating): {"启动中", "activating"},
 }
 
 // stateText 渲染一个状态；认不出来的原样返回（宁可露出内部值也不编一个）

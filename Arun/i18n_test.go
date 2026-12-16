@@ -55,6 +55,10 @@ func TestRenderCode(t *testing.T) {
 	if got := renderCode(codeNoService, []string{"nginx"}); !strings.Contains(got, "nginx") {
 		t.Errorf("认得的码该带上参数: %q", got)
 	}
+	// 相近建议：码参数 0 是输入名、参数 1 是候选列表，都要进译文
+	if got := renderCode(codeUnitSuggest, []string{"sshd", "sshd-keygen.service, sshd@.service"}); !strings.Contains(got, "sshd") {
+		t.Errorf("相近建议该带输入名: %q", got)
+	}
 	// 认不出的码原样露出，绝不编一句错的译文糊弄排障
 	if got := renderCode("brand_new_code", nil); got != "brand_new_code" {
 		t.Errorf("未知码该露出自身: %q", got)
@@ -97,7 +101,9 @@ func TestJSONStaysEnglish(t *testing.T) {
 func TestCatalogKeysAreLive(t *testing.T) {
 	src := ""
 	for _, name := range []string{"cli.go", "ctl.go", "definition.go", "render.go",
-		"supervise.go", "errors.go", "activation.go", "user.go"} {
+		"supervise.go", "errors.go", "activation.go", "user.go",
+		"systemd.go", "systemd_cli.go", "unit.go", "mode.go", "calendar.go",
+		"container_detect.go", "openrc.go", "openrc_cli.go"} {
 		b, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)

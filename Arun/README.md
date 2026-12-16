@@ -44,13 +44,80 @@ arun status <名字> [-j]
 arun logs <名字> [-n 200] [-f]     日志读文件，监督进程没跑也照样能看
 arun add <名字> --cmd '...'        写一份定义并启动
 arun rm <名字>                     停掉并删除定义
-arun enable|disable <名字>         停用但不删（建/删 down 文件）
+arun enable|disable <名字>         停用但不删（建/删 down 文件 / .wants symlink）
 arun reload                        改完定义让监督进程重扫
-arun install [--force]             把自己装进当前容器（二进制、/etc/arun.d、/var/log/arun、
+arun install [--force]             把自己装进当前容器（二进制、/etc/arun.d、
+                                   /etc/systemd/system、/var/log/arun、
                                    /etc/abox.init.d/00-arun 自启脚本）；不开 App、只用
                                    abox 命令行时用这条补齐布局
 arun version
 ```
+
+全局开关：`--root 目录`（默认 `/`，可指向别的 rootfs 离线操作）、`--mode systemd|openrc|runit`
+（默认自动判断：systemd → openrc → runit）、`-j`、`--lang zh|en`。也认环境变量 `ARUN_MODE`。
+
+`arun help` 只列命令与开关，一句解释都不写：为什么这么分工、定义怎么写、按需拉起有什么限制，
+全在这份 README 与 Abox 帮助页的「如何管理容器里的程序」里。命令行里重复一遍只会让人更不想读完。
+
+## systemd 模式（默认）
+
+0.2.0 起 arun 默认跑 **systemd 模式**：直接复用 systemd 原生的单元文件
+（`.service` / `.socket` / `.timer`），不写适配层、不把 unit 翻译成脚本。
+单元目录与 systemd 一致：`/etc/systemd/system` 优先，其次 `/usr/lib/systemd/system`
+与 `/lib/systemd/system`，同名单元以 `/etc` 为准。
+
+| systemd 单元 | arun 怎么用 |
+| --- | --- |
+| `.service` | ExecStart / Type（simple·oneshot·forking·exec·idle）/ Restart·RestartSec / TimeoutStopSec / User·Group / Environment·EnvironmentFile / KillMode / PIDFile / RemainAfterExit |
+| `.socket` | 按需拉起：ListenStream 等，第一个连接拉起配套 `.service`，监听 fd 按 sd_listen_fds 约定交接（fd 从 3 起，附 LISTEN_FDS / LISTEN_FDNAMES） |
+| `.timer` | 定时拉起：OnCalendar（daily/hourly/weekly/monthly/yearly/minutely、"Mon..Fri 09:00:00"、"*-*-* 02:00:00" 等）、OnBootSec、OnActiveSec、OnStartupSec、OnUnitActiveSec、Persistent |
+
+行为对齐 `systemctl`：`start` 幂等；`stop` 先 ExecStop 再按 KillMode 发信号，
+TERM 后等 TimeoutStopSec 升 SIGKILL；`restart` 等旧进程真正落地再起新的；
+崩溃按 Restart/RestartSec 再拉；状态报 `active` / `inactive` / `failed` / `waiting`。
+`enable` / `disable` 建删 `/etc/systemd/system/<target>.wants` 的 symlink；没有
+`[Install]` 段的单元按「已启用」处理（容器里没人去 enable，写了就是想跑）。
+
+限制与 runit 模式一致：不设 `LISTEN_PID`（fork 之后才知道 pid），严格检查它的程序请用
+runit 模式的代理方式；`Accept=yes`（inetd 风格）暂不支持。
+
+**容器运行时检测**：被 docker / podman 装进容器运行时（`/.dockerenv`、
+`/run/.containerenv`、`/proc/1/cgroup` 里的运行时名、`container=` 环境变量）时，
+arun 输出「当前Abox不支持容器化程序」并终止——ABox 是 chroot 风格，arun 的生存依赖
+ABox 侧的会话回收，在 docker 里跑只会留下一堆没人收的进程。
+
+## openrc 模式（Alpine Linux / Gentoo）
+
+自动识别到 OpenRC 环境（`/etc/init.d` 里有可执行脚本、没有 systemd 本体）时，
+arun 直接复用 `/etc/init.d/<名字>` 的原生初始化脚本，行为对齐 `rc-service`：
+`start` / `stop` / `restart` 交给脚本自己的函数，`enable` / `disable` 建删
+`/etc/runlevels/<级>/<名字>` 的 symlink（OpenRC 原样）。
+
+与 systemd / runit 模式不同，OpenRC 没有「arun 自己 fork 进程」的监督——进程由
+start-stop-daemon / supervise-daemon 拉起并自我监督（自动再拉由脚本的
+`respawn_delay` / `respawn_max` 控制）。arun 只做命令分发与**实时状态查询**：
+状态永远按脚本的 `status` 问、不存期望态（arun 停了、服务还活着也报得对），
+pid 从脚本声明的 `pidfile=` 读。`arun init` 不抢跑（OpenRC 按 runlevel 开机），
+`arun shutdown` 只退出管理接口、不停服务。
+
+`arun add` 在 openrc 模式把 systemd 风格的参数映射成原生脚本：
+
+| systemd 概念 | openrc 映射 |
+| --- | --- |
+| ExecStart | `command=` + `command_args=` |
+| User= | `command_user=` |
+| Environment= | `/etc/conf.d/<名字>` |
+| After= | `depend() { after ... }` |
+| Restart= | `respawn_delay` / `respawn_max` |
+
+## runit 模式（含原生 runit）
+
+runit 模式在原有 `/etc/arun.d/<名字>/` 目录式定义之外，同时认**原生 runit**
+的服务目录：Void Linux 的 `/etc/sv` 与 Debian runit 的 `/etc/service`。
+目录带可执行 `run` 文件就算一个服务，`down` / `conf`（一行一个 KEY=VALUE，
+映射成环境变量）/ `timeout` 一并认；同名定义以 `/etc/arun.d` 为准。
+于是同一份二进制在 Void / Debian-runit 容器里能直接管理发行版自己的服务。
+`arun add` 在 runit 模式仍然写 `/etc/arun.d`。
 
 ## 文档：英文 man 页 + 中文纯文本
 
@@ -73,7 +140,8 @@ Linux 的 `groff -man` 下被当未知宏**静默跳过**，整段内容消失�
 `man_test.go` 同时钉三件事：命令与路径两份文档都要有、不许出现 mdoc 宏、
 中文那份不许变回 roff。
 
-全局开关：`--root 目录`（默认 `/`，可指向别的 rootfs 离线操作）、`-j`、`--lang zh|en`。
+全局开关：`--root 目录`（默认 `/`，可指向别的 rootfs 离线操作）、`--mode systemd|openrc|runit`
+（默认自动判断：systemd → openrc → runit）、`-j`、`--lang zh|en`。也认环境变量 `ARUN_MODE`。
 
 `arun help` 只列命令与开关，一句解释都不写：为什么这么分工、定义怎么写、按需拉起有什么限制，
 全在这份 README 与 Abox 帮助页的「如何管理容器里的程序」里。命令行里重复一遍只会让人更不想读完。

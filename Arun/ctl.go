@@ -32,42 +32,61 @@ type ctlResp struct {
 	Version  string   `json:"version,omitempty"`
 }
 
-// listenCtl 建控制 socket。
+// ctlBackend 是监督进程给 ctl socket 提供的操作集合。
+// runit 与 systemd 两套监督器都实现它，handleCtl 因此不用知道自己在管哪种模式。
+type ctlBackend interface {
+	List() []Info
+	Get(name string) (Info, bool)
+	Start(name string) error
+	Stop(name string) error
+	Restart(name string) error
+	SetEnabled(name string, on bool) error
+	Reload() []string
+	Shutdown()
+}
+
+// listenCtl 建控制 socket。mode 决定用哪条 socket：runit 沿用历史路径
+// /run/arun/ctl.sock，systemd 用独立的 /run/arun/systemd.sock。
 //
 // 已存在时要分清「上一个监督进程还活着」和「上次被 kill -9 留下的死 socket」：
 // 前者必须拒绝第二个监督者（两个监督者是最坏的情况），后者要能自动清掉，
 // 否则容器重启后 arun 永远起不来。判据是能不能连上并问到 version。
-func (s *Supervisor) listenCtl() (net.Listener, error) {
-	if err := os.MkdirAll(s.layout.RunDir, 0o755); err != nil {
+func listenCtl(l Layout, m Mode) (net.Listener, error) {
+	if err := os.MkdirAll(l.RunDir, 0o755); err != nil {
 		return nil, err
 	}
-	if _, err := os.Stat(s.layout.CtlSock); err == nil {
-		if resp, cerr := callCtl(s.layout.CtlSock, ctlReq{Op: "version"}); cerr == nil && resp.OK {
+	sock := l.ctlSockFor(m)
+	if _, err := os.Stat(sock); err == nil {
+		if resp, cerr := callCtl(sock, ctlReq{Op: "version"}); cerr == nil && resp.OK {
 			return nil, fmt.Errorf("%s", msg(kAlreadySupervising, resp.Version))
 		}
-		_ = os.Remove(s.layout.CtlSock)
+		_ = os.Remove(sock)
 	}
-	ln, err := net.Listen("unix", s.layout.CtlSock)
+	ln, err := net.Listen("unix", sock)
 	if err != nil {
 		return nil, err
 	}
 	// 容器里服务常以别的用户跑，socket 收太紧会让人以为 arun 坏了；
 	// 这层权限只防误操作，不当安全边界（容器内本来就是 root）。
-	_ = os.Chmod(s.layout.CtlSock, 0o660)
+	_ = os.Chmod(sock, 0o660)
 	return ln, nil
 }
 
-func (s *Supervisor) serveCtl(ln net.Listener) {
+func (s *Supervisor) listenCtl() (net.Listener, error) { return listenCtl(s.layout, ModeRunit) }
+
+func serveCtl(ln net.Listener, backend ctlBackend) {
 	for {
 		c, err := ln.Accept()
 		if err != nil {
 			return // listener 关掉即退出（Shutdown 路径）
 		}
-		go handleCtl(s, c)
+		go handleCtl(backend, c)
 	}
 }
 
-func handleCtl(s *Supervisor, c net.Conn) {
+func (s *Supervisor) serveCtl(ln net.Listener) { serveCtl(ln, s) }
+
+func handleCtl(s ctlBackend, c net.Conn) {
 	defer c.Close()
 	sc := bufio.NewScanner(c)
 	sc.Buffer(make([]byte, 0, 4096), 1<<20)
@@ -172,9 +191,9 @@ func mustJSON(v any) []byte {
 }
 
 // notRunning 把「连不上 socket」翻译成一句能照着办的事实，而不是一个 ENOENT。
-func notRunning(l Layout, err error) error {
+func notRunning(sock string, err error) error {
 	if errors.Is(err, syscall.ENOENT) || errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("%s", msg(kNotRunning, l.CtlSock))
+		return fmt.Errorf("%s", msg(kNotRunning, sock))
 	}
 	return fmt.Errorf("%s: %w", msg(kNoSuperviseForAdd), err)
 }

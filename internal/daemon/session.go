@@ -150,7 +150,7 @@ func (h *holder) seedEnv(spec sessionSpec) []string {
 		shell = "/bin/sh"
 	}
 	env := []string{
-		"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+		"PATH=" + defaultContainerPath,
 		"HOME=" + home,
 		"USER=" + account,
 		"LOGNAME=" + account,

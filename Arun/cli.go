@@ -12,15 +12,22 @@ import (
 	"time"
 )
 
-// dispatch 是命令入口。全局只有 --root（测试与「给别的 rootfs 装服务」用）。
+// dispatch 是命令入口。全局有 --root（测试与「给别的 rootfs 装服务」用）与
+// --mode（强制 systemd / runit，默认自动判断，systemd 优先）。
 func dispatch(argv []string) error {
 	fs := flag.NewFlagSet("arun", flag.ContinueOnError)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, msg(kUsage)) }
 	root := fs.String("root", "", "container root (default /)")
+	mode := fs.String("mode", "", "systemd|runit (default: auto, systemd preferred)")
 	jsonOut := fs.Bool("j", false, "machine-readable JSON (never localized)")
 	lang := fs.String("lang", "", "UI language: zh|en (default: from ARUN_LANG/LC_ALL/LANG)")
 	if err := fs.Parse(argv); err != nil {
 		return err
+	}
+	// 容器运行时检测：被 docker/podman 装进去就跑不了 arun，直接拒绝（要求 3）。
+	// 放最前：任何子命令都先过这一关，检测到就输出提示并终止执行。
+	if rt, ok := detectContainerRuntime(); ok {
+		refuseContainer(rt)
 	}
 	// `-j` 允许写在子命令后面（`arun ls -j`）：命令行手敲时那是最自然的写法，
 	// 只认前面的话界面脚本 `arun ls -j` 就会静默回显表格。
@@ -35,23 +42,27 @@ func dispatch(argv []string) error {
 	if len(rest) > 0 {
 		cmd, rest = rest[0], rest[1:]
 	}
+	m, err := modeFor(cmd, l, *mode)
+	if err != nil {
+		return err
+	}
 	switch cmd {
 	case "init":
-		return runInit(l)
+		return runInit(l, m)
 	case "ls", "list":
-		return runList(l, *jsonOut)
+		return runList(l, m, *jsonOut)
 	case "start", "stop", "restart":
-		return runCtl(l, cmd, rest, *jsonOut)
+		return runCtl(l, m, cmd, rest, *jsonOut)
 	case "status":
-		return runCtl(l, "status", rest, *jsonOut)
+		return runCtl(l, m, "status", rest, *jsonOut)
 	case "enable", "disable", "reload", "shutdown":
-		return runCtl(l, cmd, rest, *jsonOut)
+		return runCtl(l, m, cmd, rest, *jsonOut)
 	case "logs":
 		return runLogs(l, rest)
 	case "add":
-		return runAdd(l, rest)
+		return runAdd(l, m, rest)
 	case "rm", "remove":
-		return runRm(l, rest)
+		return runRm(l, m, rest)
 	case "install":
 		return runInstall(l, rest)
 	case "version", "-v", "--version":
@@ -65,10 +76,36 @@ func dispatch(argv []string) error {
 	}
 }
 
-// runInit 是常驻监督进程，命令名 `arun init`。由 abox 的自启带起来
+// modeFor 按命令选模式：init 用 initMode（看盘上有什么），客户端命令用 resolveMode
+// （先看正在跑的监督进程）。logs/install/version/help 与模式无关，直接回默认。
+func modeFor(cmd string, l Layout, flagVal string) (Mode, error) {
+	switch cmd {
+	case "init":
+		return initMode(l, flagVal)
+	case "logs", "install", "version", "-v", "--version", "help", "-h", "--help":
+		return ModeSystemd, nil
+	}
+	return resolveMode(l, flagVal)
+}
+
+// runInit 是常驻监督进程入口，命令名 `arun init`。由 abox 的自启带起来
 // （/etc/abox.init.d/00-arun 里就一句 `exec arun init`），前台不 fork：
 // 这样它活在 abox 的会话里，实例停止时被一起收掉，不会留孤儿。
-func runInit(l Layout) error {
+// 模式由 modeFor 定好：systemd → systemd 监督器；openrc → openrc 监督器；
+// runit → 原有监督器。
+func runInit(l Layout, m Mode) error {
+	switch m {
+	case ModeSystemd:
+		return runSdInit(l)
+	case ModeOpenrc:
+		return runOpenrcInit(l)
+	}
+	return runInitRunit(l)
+}
+
+// runInitRunit 是原 runit 模式的常驻监督进程。
+func runInitRunit(l Layout) error {
+	l.ensureRuntimeDirs()
 	s := newSupervisor(l, os.Stderr)
 	ln, err := s.listenCtl()
 	if err != nil {
@@ -110,12 +147,12 @@ func runInit(l Layout) error {
 	return nil
 }
 
-func runList(l Layout, jsonOut bool) error {
-	resp, err := callCtl(l.CtlSock, ctlReq{Op: "list"})
+func runList(l Layout, m Mode, jsonOut bool) error {
+	resp, err := callCtl(l.ctlSockFor(m), ctlReq{Op: "list"})
 	if err != nil {
 		// 没跑监督进程时也要把「盘上定义了哪些」列出来，否则第一次用的人
 		// 看到的是空白，分不清是没定义还是没启动
-		return listFromDisk(l, err, jsonOut)
+		return listFromDisk(l, m, err, jsonOut)
 	}
 	if !resp.OK {
 		return respError(resp)
@@ -137,9 +174,16 @@ func runList(l Layout, jsonOut bool) error {
 }
 
 // listFromDisk 在监督进程不在时退化成「只读定义」，状态一律标 stopped。
-func listFromDisk(l Layout, dialErr error, jsonOut bool) error {
+// 模式不同读的盘子也不同：systemd 读单元文件，openrc 读 /etc/init.d，runit 读 /etc/arun.d。
+func listFromDisk(l Layout, m Mode, dialErr error, jsonOut bool) error {
+	switch m {
+	case ModeSystemd:
+		return listUnitsFromDisk(l, m, dialErr, jsonOut)
+	case ModeOpenrc:
+		return listOpenrcFromDisk(l, m, dialErr, jsonOut)
+	}
 	svcs, warn := loadServices(l)
-	fmt.Fprintf(os.Stderr, "arun: %v\n%s\n", notRunning(l, dialErr), msg(kFallbackList))
+	fmt.Fprintf(os.Stderr, "arun: %v\n%s\n", notRunning(l.CtlSock, dialErr), msg(kFallbackList))
 	out := make([]Info, 0, len(svcs))
 	for _, svc := range svcs {
 		st := string(stStopped)
@@ -163,6 +207,52 @@ func listFromDisk(l Layout, dialErr error, jsonOut bool) error {
 	return nil
 }
 
+// listUnitsFromDisk systemd 模式的盘上回退列表：没跑监督进程也把单元文件列出来。
+func listUnitsFromDisk(l Layout, m Mode, dialErr error, jsonOut bool) error {
+	units, warn := loadUnits(l)
+	fmt.Fprintf(os.Stderr, "arun: %v\n%s\n", notRunning(l.ctlSockFor(m), dialErr), msg(kFallbackList))
+	out := make([]Info, 0, len(units))
+	for _, u := range units {
+		i := Info{Name: u.Name, State: string(sdInactive), Restart: u.Restart,
+			User: u.User, LogPath: l.logPath(u.Name), Down: !u.Enabled}
+		if u.Kind == "socket" {
+			i.Listen = u.Listen
+		}
+		out = append(out, i)
+	}
+	if jsonOut {
+		printJSON(struct {
+			Supervising bool   `json:"supervising"`
+			Services    []Info `json:"services"`
+		}{false, out})
+		return nil
+	}
+	printTable(out)
+	for _, w := range warn {
+		fmt.Fprintln(os.Stderr, msg(kSkipPrefix, w))
+	}
+	return nil
+}
+
+// listOpenrcFromDisk openrc 模式的盘上回退列表：没跑监督进程也把脚本列出来。
+func listOpenrcFromDisk(l Layout, m Mode, dialErr error, jsonOut bool) error {
+	svcs := loadOpenrcServices(l)
+	fmt.Fprintf(os.Stderr, "arun: %v\n%s\n", notRunning(l.ctlSockFor(m), dialErr), msg(kFallbackList))
+	out := make([]Info, 0, len(svcs))
+	for _, p := range svcs {
+		out = append(out, Info{Name: p.name, State: string(stStopped), LogPath: l.logPath(p.name)})
+	}
+	if jsonOut {
+		printJSON(struct {
+			Supervising bool   `json:"supervising"`
+			Services    []Info `json:"services"`
+		}{false, out})
+		return nil
+	}
+	printTable(out)
+	return nil
+}
+
 // respError 把监督进程回的错误渲染成本地文案：码认得就翻译，认不得就原样出英文。
 func respError(resp ctlResp) error {
 	switch {
@@ -175,7 +265,7 @@ func respError(resp ctlResp) error {
 	}
 }
 
-func runCtl(l Layout, op string, args []string, jsonOut bool) error {
+func runCtl(l Layout, m Mode, op string, args []string, jsonOut bool) error {
 	name := ""
 	if len(args) > 0 {
 		name = strings.Join(args, " ")
@@ -183,9 +273,10 @@ func runCtl(l Layout, op string, args []string, jsonOut bool) error {
 	if name == "" && op != "reload" && op != "shutdown" {
 		return fmt.Errorf("%s", msg(kNeedServiceName, op))
 	}
-	resp, err := callCtl(l.CtlSock, ctlReq{Op: op, Name: name})
+	sock := l.ctlSockFor(m)
+	resp, err := callCtl(sock, ctlReq{Op: op, Name: name})
 	if err != nil {
-		return notRunning(l, err)
+		return notRunning(sock, err)
 	}
 	for _, w := range resp.Warn {
 		fmt.Fprintln(os.Stderr, msg(kSkipPrefix, w))
@@ -200,12 +291,33 @@ func runCtl(l Layout, op string, args []string, jsonOut bool) error {
 		printTable([]Info{*resp.Info})
 	case op == "reload", op == "shutdown":
 		fmt.Println(msg(kReloadSent, op))
+	case op == "enable":
+		if m == ModeSystemd || m == ModeOpenrc {
+			fmt.Println(msg(kEnabled, name))
+		}
+	case op == "disable":
+		if m == ModeSystemd || m == ModeOpenrc {
+			fmt.Println(msg(kDisabled, name))
+		}
 	}
 	return nil
 }
 
-// runAdd 生成一份 runit 风格的定义：目录 + 可执行 run + 若干可选小文件。
-func runAdd(l Layout, args []string) error {
+// runAdd 生成一份服务定义：systemd 模式写原生 .service 单元（默认模式），
+// openrc 模式写原生初始化脚本，runit 模式写 /etc/arun.d/<名字>/ 目录。
+func runAdd(l Layout, m Mode, args []string) error {
+	switch m {
+	case ModeSystemd:
+		return sdAdd(l, args)
+	case ModeOpenrc:
+		return openrcAdd(l, args)
+	default:
+		return runAddRunit(l, args)
+	}
+}
+
+// runAddRunit 生成一份 runit 风格的定义：目录 + 可执行 run + 若干可选小文件。
+func runAddRunit(l Layout, args []string) error {
 	fs := flag.NewFlagSet("arun add", flag.ContinueOnError)
 	cmdStr := fs.String("cmd", "", "要常驻的命令（必填）")
 	restart := fs.String("restart", restartAlways, "always / on-failure / no")
@@ -321,11 +433,22 @@ func runAdd(l Layout, args []string) error {
 	return nil
 }
 
-func runRm(l Layout, args []string) error {
+func runRm(l Layout, m Mode, args []string) error {
 	if len(args) == 0 {
 		return fmt.Errorf("%s", msg(kNeedServiceName, "rm"))
 	}
-	name := args[0]
+	switch m {
+	case ModeSystemd:
+		return sdRm(l, args[0])
+	case ModeOpenrc:
+		return openrcRm(l, args[0])
+	default:
+		return runRmRunit(l, args[0])
+	}
+}
+
+// runRmRunit 删除一份 runit 定义。
+func runRmRunit(l Layout, name string) error {
 	if !safeName(name) {
 		return fmt.Errorf("%s", msg(kBadName, name))
 	}

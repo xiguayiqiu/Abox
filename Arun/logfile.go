@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -14,12 +15,16 @@ import (
 // 轮转必须有，但只做最朴素的 rename：容器里 `/var/log` 常常就在 rootfs 目录上，
 // 一个啰嗦的服务几天就能把手机存储吃掉。完整方案（按大小+天数压缩）交给
 // 发行版自己的 logrotate，arun 只保证「不会无声涨死」。
+// 用 mutex 护住 f：停服务时「等进程退出 → 写 stopped → 关文件」和 watch 的
+// 「关文件」可能在两个 goroutine 里交错，不加锁会撞上。
 type logWriter struct {
 	path  string
 	maxKB int
 	keep  int
-	f     *os.File
-	size  int64
+
+	mu   sync.Mutex
+	f    *os.File
+	size int64
 }
 
 func newLogWriter(path string, maxKB, keep int) *logWriter {
@@ -34,15 +39,19 @@ func (w *logWriter) open() error {
 	if err != nil {
 		return err
 	}
+	w.mu.Lock()
 	if st, serr := f.Stat(); serr == nil {
 		w.size = st.Size()
 	}
 	w.f = f
+	w.mu.Unlock()
 	return nil
 }
 
 // write 供 exec 的 stdout/stderr 直接使用（io.Writer）
 func (w *logWriter) writeOnce(p []byte) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	if w.f == nil {
 		return
 	}
@@ -53,6 +62,7 @@ func (w *logWriter) writeOnce(p []byte) {
 	}
 }
 
+// rotate 轮转日志（调用方须已持锁）
 func (w *logWriter) rotate() {
 	if w.f == nil {
 		return
@@ -78,6 +88,8 @@ func (w *logWriter) rotate() {
 }
 
 func (w *logWriter) note(text string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	if w.f == nil {
 		return
 	}
@@ -85,6 +97,8 @@ func (w *logWriter) note(text string) {
 }
 
 func (w *logWriter) close() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	if w.f != nil {
 		_ = w.f.Close()
 		w.f = nil

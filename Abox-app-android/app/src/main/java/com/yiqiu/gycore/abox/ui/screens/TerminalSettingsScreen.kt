@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -43,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -123,6 +126,9 @@ fun TerminalSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     var cursorBlink by remember { mutableStateOf(prefs.cursorBlink) }
     var bell by remember { mutableStateOf(prefs.bell.normalizedBell()) }
     var keyHaptics by remember { mutableStateOf(prefs.keyHaptics) }
+    // 终端字体颜色：0 = 用主题默认；非 0 存的是 ARGB（与模拟器色板同一个形态）
+    var foregroundColor by remember { mutableIntStateOf(prefs.foregroundColor) }
+    var colorPickerOpen by remember { mutableStateOf(false) }
     // 存量值可能不在步长上（历史版本或手改过），先对齐再挂滑杆
     var scrollback by remember { mutableIntStateOf(prefs.scrollback.snapped()) }
     // 特殊按键表就在同一层 TermPrefs 里，字体目录也在同一层，但两边都没有回调通道：
@@ -238,6 +244,40 @@ fun TerminalSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 ChoiceRow(stringResource(R.string.terminal_settings_theme), theme, themeOptions) { v ->
                     prefs.theme = v
                     theme = v
+                }
+
+                // 终端字体颜色：独立入口 → 色环选择器。右侧放一个小色块 + 标签，
+                // 没设过就只写「默认」，一眼能分清「自定义过」和「还没动」。
+                Row(
+                    Modifier.fillMaxWidth().clickable { colorPickerOpen = true }.padding(vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(R.string.terminal_settings_foreground_color),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (foregroundColor != 0) {
+                            Box(
+                                Modifier
+                                    .size(18.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(foregroundColor)),
+                            )
+                        }
+                        Text(
+                            if (foregroundColor == 0) {
+                                stringResource(R.string.terminal_settings_foreground_color_default)
+                            } else {
+                                argbHexLabel(foregroundColor)
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
+                    }
                 }
 
                 ChoiceRow(stringResource(R.string.terminal_settings_font), fontFamily, fontOptions) { v ->
@@ -422,6 +462,23 @@ fun TerminalSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             }
         }
     }
+
+    if (colorPickerOpen) {
+        TerminalColorPickerDialog(
+            currentArgb = if (foregroundColor == 0) 0xFFFFFFFF.toInt() else foregroundColor,
+            onDismiss = { colorPickerOpen = false },
+            onConfirm = { argb ->
+                // 确认才落盘：拖拽过程只在预览里走，不写偏好，取消不会留下半截设置
+                prefs.foregroundColor = argb
+                foregroundColor = argb
+                colorPickerOpen = false
+            },
+            onResetDefault = {
+                prefs.resetForegroundColor()
+                foregroundColor = 0
+            },
+        )
+    }
 }
 
 private fun openSpecialKeys(context: Context) =
@@ -431,7 +488,7 @@ private fun openFontStore(context: Context) =
     context.startActivity(FontStoreActivity.intent(context))
 
 /** 终端底色：与 `:terminal` 那条 `@color/term_bg` 同一个值，预览才不像是在骗人。 */
-private val TermPreviewBack = Color(0xFF0C0E12)
+val TermPreviewBack = Color(0xFF0C0E12)
 
 /**
  * 一小块终端外观预览：图片按当前透明度压在深色底上，再叠两行等宽文字。

@@ -71,9 +71,12 @@ func parseListen(raw string) (listenSpec, error) {
 	return s, nil
 }
 
+// sayer 是监督器对外发言的接口：runit 与 systemd 两个监督器都实现它。
+type sayer interface{ say(string) }
+
 // activation 是一个服务的按需拉起状态机
 type activation struct {
-	sup     *Supervisor
+	sup     sayer
 	name    string // 属于哪个服务
 	forward string // 代理模式的目标地址（fd 模式为空）
 	fdMode  bool
@@ -85,10 +88,24 @@ type activation struct {
 	// 留成字段是为了让代理逻辑能在测试里被驱动，而不用真 fork 一个进程。
 	start func() error
 
-	mu      sync.Mutex
-	started bool
-	lastTry time.Time
-	closing bool
+	mu        sync.Mutex
+	started   bool
+	lastTry   time.Time
+	closing   bool
+	handedOff bool // fd 交接完成：accept 循环已停，listener 留着不关
+}
+
+// newActivation 构造一个按需拉起状态机。runit 与 systemd 两个监督器共用它：
+// 差别只在 start 回调与 fdMode 怎么定（systemd 的 socket 单元天然是 fd 交接）。
+func newActivation(sup sayer, name, forward string, specs []listenSpec, start func() error) *activation {
+	return &activation{
+		sup:     sup,
+		name:    name,
+		forward: forward,
+		spec:    specs,
+		fdMode:  len(specs) > 0 && specs[0].FdMode,
+		start:   start,
+	}
 }
 
 const activationDialWait = 5 * time.Second
@@ -105,9 +122,8 @@ func (s *Supervisor) arm(p *proc) error {
 		}
 		specs = append(specs, sp)
 	}
-	a := &activation{sup: s, name: p.svc.Name, forward: p.svc.Forward, spec: specs,
-		fdMode: len(specs) > 0 && specs[0].FdMode}
-	a.start = func() error { return s.Start(p.svc.Name) }
+	name := p.svc.Name // 闭包只捕获名字：Reload 会换 p.svc，抓 p 指针会读到新旧混合
+	a := newActivation(s, name, p.svc.Forward, specs, func() error { return s.Start(name) })
 	for _, sp := range specs {
 		ln, err := openListener(sp)
 		if err != nil {
@@ -157,16 +173,12 @@ func (a *activation) handle(c net.Conn) {
 		return
 	}
 	if a.fdMode {
-		// fd 交接：服务已经拿到监听 fd 自己 accept，arun 这边再握着就是多余的一层。
-		// 关掉自己的副本不会关掉 socket——子进程那份 fd 还开着，端口照听。
+		// fd 交接：服务已经拿到监听 fd 自己 accept，arun 不再 accept。
+		// 注意这里**不关** listener：Unix 的 listener Close 会把 socket 文件也删掉，
+		// 新连接靠路径连不上；留着自己的 fd 让内核 socket 活着（服务那份 dup 在 accept），
+		// 只是用 deadline 把 accept 循环停掉。
 		c.Close()
-		a.mu.Lock()
-		lns := a.lis
-		a.lis = nil
-		a.mu.Unlock()
-		for _, ln := range lns {
-			_ = ln.Close()
-		}
+		a.stopAccepting()
 		return
 	}
 	target, err := parseListen(a.forward)
@@ -241,6 +253,26 @@ func (a *activation) close() {
 		_ = ln.Close()
 	}
 	a.lis = nil
+}
+
+// stopAccepting 让 accept 循环退出，但不关 listener。
+// 用途：fd 交接完成后 arun 不该再替服务 accept；但 Unix listener 的 Close
+// 会删掉 socket 文件，所以这里用 SetDeadline 把阻塞中的 Accept 打断，
+// 自己的 fd 留着让内核 socket 保持存活（服务那份 dup 继续 accept）。
+// 只生效一次：handedOff 之后再次调用直接返回。
+func (a *activation) stopAccepting() {
+	a.mu.Lock()
+	if a.handedOff {
+		a.mu.Unlock()
+		return
+	}
+	a.handedOff = true
+	for _, ln := range a.lis {
+		if d, ok := ln.(interface{ SetDeadline(time.Time) error }); ok {
+			_ = d.SetDeadline(time.Now())
+		}
+	}
+	a.mu.Unlock()
 }
 
 // listenFiles 取监听 fd，交给子进程（sd_listen_fds 约定：从 3 开始计数）

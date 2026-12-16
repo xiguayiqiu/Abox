@@ -54,32 +54,51 @@ const (
 // loadServices 扫描定义目录。第二个返回值是「被跳过的项与原因」，
 // 一律写进 init 的输出而不是静默丢掉：服务没被拉起来却查不到原因，
 // 是这个工具最难排查的地方。
+//
+// 三个来源按优先级合并：
+//
+//	/etc/arun.d/<名字>/    arun 自己的目录式定义（现有行为，优先）
+//	/etc/sv、/etc/service  原生 runit 服务目录（Void / Debian 的 runit 约定，
+//	                       只有 run 文件，down / conf / timeout 一并认）
+//
+// 同名定义以 /etc/arun.d 的为准，不会重复列出。
 func loadServices(l Layout) ([]Service, []string) {
-	entries, err := os.ReadDir(l.DefDir)
-	if err != nil {
-		return nil, nil
-	}
+	seen := make(map[string]bool, 16)
 	var out []Service
 	var warn []string
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue // 散落的文件多半是编辑器留下的，不值得逐条刷屏
+	scan := func(dir string) {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return
 		}
-		name := e.Name()
-		if strings.HasPrefix(name, ".") {
-			continue
+		for _, e := range entries {
+			if !e.IsDir() {
+				continue // 散落的文件多半是编辑器留下的，不值得逐条刷屏
+			}
+			name := e.Name()
+			if strings.HasPrefix(name, ".") {
+				continue
+			}
+			if seen[name] {
+				continue
+			}
+			if !safeName(name) {
+				warn = append(warn, msg(kSkipBadName, name))
+				continue
+			}
+			dir := filepath.Join(dir, name)
+			svc, problem := readService(l, name, dir)
+			if problem != "" {
+				warn = append(warn, problem)
+				continue
+			}
+			seen[name] = true
+			out = append(out, svc)
 		}
-		if !safeName(name) {
-			warn = append(warn, msg(kSkipBadName, name))
-			continue
-		}
-		dir := filepath.Join(l.DefDir, name)
-		svc, problem := readService(l, name, dir)
-		if problem != "" {
-			warn = append(warn, problem)
-			continue
-		}
-		out = append(out, svc)
+	}
+	scan(l.DefDir) // /etc/arun.d（arun 自己的定义）
+	for _, sv := range l.runitSvDirs() {
+		scan(sv) // /etc/sv、/etc/service（原生 runit）
 	}
 	return out, warn
 }
@@ -145,6 +164,11 @@ func readService(l Layout, name, dir string) (Service, string) {
 	}
 	svc.Depends = readLines(filepath.Join(dir, "depends"))
 	svc.Env = readLines(filepath.Join(dir, "environment"))
+	if len(svc.Env) == 0 {
+		// 原生 runit 用 conf 文件（一行一个 KEY=VALUE）表达环境变量，
+		// /etc/arun.d 用 environment——两种都认，映射到同一个字段
+		svc.Env = readLines(filepath.Join(dir, "conf"))
+	}
 	return svc, ""
 }
 

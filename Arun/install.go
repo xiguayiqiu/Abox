@@ -72,11 +72,17 @@ func runInstall(l Layout, args []string) error {
 }
 
 // ensureLayout 建齐目录与 00-arun；返回自启脚本是否从旧写法迁移过来。
+// systemd 模式的单元目录 /etc/systemd/system 与 openrc 模式的 /etc/init.d、
+// /etc/conf.d 也在这里补齐：新装的容器默认跑 systemd 模式，但没有目录会让
+// `arun add` 直接失败。
 func ensureLayout(l Layout, initPath string) (migrated bool, err error) {
 	for _, d := range []string{
 		filepath.Join(l.Root, "usr/local/bin"),
 		filepath.Dir(initPath),
 		l.DefDir,
+		l.systemdWantsDir(),
+		l.openrcInitDir(),
+		l.openrcConfDir(),
 		l.LogDir,
 	} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
@@ -88,7 +94,9 @@ func ensureLayout(l Layout, initPath string) (migrated bool, err error) {
 
 // layoutLine 排一行给输出看的结构清单：装完让人一眼确认该有的都在。
 func layoutLine(l Layout, initPath string) string {
-	return strings.Join([]string{l.DefDir, l.LogDir, initPath}, "  ")
+	return strings.Join([]string{
+		l.DefDir, l.systemdWantsDir(), l.openrcInitDir(), l.LogDir, initPath,
+	}, "  ")
 }
 
 // ensureInitScript 建 00-arun；只改写「还是旧默认内容」的那份，

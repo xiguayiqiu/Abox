@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/%E5%8D%8F%E8%AE%AE-GPL--3.0-blue" alt="开源协议 GPL-3.0"></a>
-  <img src="https://img.shields.io/badge/%E7%89%88%E6%9C%AC-v0.3.5-2ea44f" alt="版本 v0.3.5">
+  <img src="https://img.shields.io/badge/%E7%89%88%E6%9C%AC-v0.3.6-2ea44f" alt="版本 v0.3.6">
   <a href="https://go.dev"><img src="https://img.shields.io/badge/%E8%AF%AD%E8%A8%80-Go%201.27-00ADD8?logo=go&logoColor=white" alt="Go 1.27"></a>
   <img src="https://img.shields.io/badge/%E5%BD%A2%E6%80%81-%E5%8D%95%E4%B8%AA%E9%9D%99%E6%80%81%E4%BA%8C%E8%BF%9B%E5%88%B6%20%C2%B7%20%E6%97%A0%20cgo-6b7280" alt="单个静态二进制，CGO_ENABLED=0">
   <img src="https://img.shields.io/badge/%E8%BF%90%E8%A1%8C%E4%BA%8E-Android%20(%E5%B7%B2%20Root)%20%C2%B7%20Linux-8bc34a" alt="运行于已 Root 的 Android 与 Linux 桌面">
@@ -398,6 +398,13 @@ abox vm disk format data.raw --label data                            # 格式化
 - **容器内就是 root**：没做 uid 映射（`CLONE_NEWUSER` 在很多 Android 内核上被禁）。
   别把不受信任的东西跑在里面。
 - **网络隔离已移除**：见上面「网络」一节的原因。要上网就用 `--net`。
+- **容器能碰一部分 Android 硬件，请小心使用**：容器 bind 宿主 `/dev`、共享网络栈时还能直接
+  看到无线网卡（wlan0）、USB 主机设备与部分蓝牙节点，容器里就是 root 也拿得到它们。
+  wifite / airmon-ng / aircrack-ng 这类工具会把无线接口切成 monitor mode 或重配地址——
+  多数 Android 驱动（如高通 cnss_pci）只注册 managed 模式，切过去只会报
+  `Operation not supported`；但有些设备上的操作会把硬件留在 Android 系统不认识的坏状态
+  （Wi-Fi 打不开、蓝牙连不上、网络掉线）。这**不是硬件损坏**：重启 Android 即可恢复。
+  在容器里对 Android 独占的硬件，别做它没准备好的事。
 - **没有端口转发**：`-fd` 只是声明。独立网络空间（省略 `--net`）里只有 `lo`，
   没有 veth 可转发，容器端口对外不可达；要暴露服务请用 `--net` + `bind 0.0.0.0`，
   或 `adb forward`、ssh/frp 这类出站隧道。

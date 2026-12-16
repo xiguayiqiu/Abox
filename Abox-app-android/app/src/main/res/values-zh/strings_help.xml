@@ -57,4 +57,13 @@
 
     <string name="help_item17_q">为什么会有虚拟机功能？</string>
     <string name="help_item17_a">这是作者在尝试不依赖 LXC 的方式运行完整隔离操作系统。虚拟机功能仍在测试中；受 Android 设备性能限制，运行时可能会卡顿。\n\n如果只是想轻量地使用 Linux，强烈推荐 ABox 的类 chroot 容器方案。需要注意的是，当前容器没有独立的硬件、网络和进程隔离，并且与 Android 共用内核；共享网络模式下也会与 Android 共用网络栈。容器虽然封住了一些已知攻击面，但不是安全沙箱：不受信任的病毒或第三方程序仍可能利用可访问的内核接口及其漏洞影响 Android。容器里的标准 Linux C 库本身不会自动“打穿”内核，但会让更多 Linux 程序能够运行和调用这些接口。因此，请不要在容器中运行不受信任的软件。</string>
+
+    <string name="help_item18_q">runit 管理的 Linux 系统里，为什么很多服务一直显示「xx 秒后再拉」？</string>
+    <string name="help_item18_a">这不是报错，是退避。服务退出后如果重启策略说要再拉，服务管理器会先等一等再拉，而不是疯狂重启打满 CPU 和日志。间隔随连续崩溃次数递增：1 秒、2 秒、5 秒、10 秒，封顶 30 秒——所以 EXITS 次数越大，等得越久。App 服务页里这个状态显示为「restarting in &lt;N&gt;s」。\n\n在 void（runit）容器里会看到特别多，因为那些 runit 服务是照着真实硬件写的：\n· agetty-* 退出，是因为容器里没有对应的 /dev/tty* 设备。\n· sulogin 退出，是因为没有可用的 console。\n· iptables / ip6tables 设置完规则正常退出（code=0），但 runit 服务默认 restart=always，照样会被再拉起来。\n· dhcpcd-eth0 退出，是因为 Android 网卡不叫 eth0。\n\n这些不影响真正能跑的服务（sshd、dhcpcd、udevd）。如果反复重启太吵，就在服务页里把它们「停用」，或把定义里的 restart 改成 no。</string>
+
+    <string name="help_item19_q">为什么 Wi-Fi 无法进入监听模式 / 无法抓包（wifite 报 Operation not supported）？</string>
+    <string name="help_item19_a">这是硬件/驱动限制，不是 abox 的问题。绝大多数 Android 内置 Wi-Fi 芯片（比如高通 QCNFA765，cnss_pci 驱动）在固件里只注册了 managed（普通连接）模式——内核拒绝切成 monitor 模式，报 Operation not supported (-95)。root、容器参数、改 SELinux 都加不出驱动没有的模式。wifite 于是报「Failed to enable monitor mode」退出。\n\n唯一真正的解法是外接一个支持 monitor 模式的 USB 无线网卡（常见芯片：RTL8812AU / RTL8821AU / RTL8187 / RT3070 / AR9271）。插上后在容器里装驱动（如 apt install realtek-rtl88xxau-dkms）；abox 已经透传 /dev/bus/usb，网卡能直接访问。内置 Wi-Fi 照常能扫描、连接，只是不能抓包。</string>
+
+    <string name="help_item20_q">为什么硬件接管会失效 / 容器里突然看不到 Wi-Fi、蓝牙或 USB？</string>
+    <string name="help_item20_a">容器看到 Android 硬件靠两样东西：/dev 目录（从宿主 bind 进来）和——对 Wi-Fi 而言——共享网络栈（--net）。设备突然消失时按顺序排查：\n\n1) 容器是不是带 --net 启动的？省略 --net 时容器在独立 netns 里只有 lo，ip link / /sys/class/net 不再列出 wlan0（蓝牙和 USB 与 netns 无关，仍然可见）。\n2) 实例还在跑吗？abox ps 确认；重启过的实例才会用新 holder，旧 holder 还是旧二进制。\n3) 是不是升级了 abox 二进制？装新二进制不会替换正在运行的 __daemon / __holder 进程，必须重启实例才加载新代码。\n4) 是不是某个激进工具把射频留在了坏状态？Wi-Fi 打不开、蓝牙连不上、网络掉线——这不是硬件损坏，重启 Android 即可恢复。\n\n如果设备节点宿主上存在（adb shell ls /dev/wlan、/dev/bt*）而容器里没有，那是 rootfs 或实例挂载的问题，先跑 abox doctor 看。</string>
 </resources>

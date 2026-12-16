@@ -14,7 +14,8 @@ func TestDocsCoverEverything(t *testing.T) {
 		"add", "rm", "enable", "disable", "reload", "install", "version"}
 	files := []string{"user", "listen", "forward", "down", "timeout", "depends", "restart"}
 	paths := []string{"/etc/arun.d", "/run/arun/ctl.sock", "/var/log/arun",
-		"/etc/abox.init.d/00-arun", "/run/arun/init.pid"}
+		"/etc/abox.init.d/00-arun", "/run/arun/init.pid",
+		"/etc/init.d", "/etc/runlevels", "/etc/sv", "/run/arun/openrc.sock"}
 
 	docs := map[string]string{
 		"man/arun.8.en.roff": "英文 man 页",

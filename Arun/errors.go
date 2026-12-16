@@ -18,6 +18,9 @@ const (
 	codeBusy        = "busy"
 	codeNeedRoot    = "needs_root"
 	codeBadUser     = "no_such_user"
+	// codeUnitSuggest 是 systemd 模式的「找不到单元 + 相近候选」：
+	// 参数 0 是用户输入的名字，参数 1 是逗号分隔的候选列表。
+	codeUnitSuggest = "unit_suggest"
 )
 
 type codedError struct {
@@ -52,6 +55,7 @@ var codeKeys = map[string]int{
 	codeNoSupervise: kNotRunning,
 	codeNeedRoot:    kNeedRootUser,
 	codeBadUser:     kSkipBadUser,
+	codeUnitSuggest: kUnitSuggest,
 }
 
 // renderCode 渲染一条跨 socket 传回来的错误。

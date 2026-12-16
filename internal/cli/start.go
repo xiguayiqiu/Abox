@@ -326,7 +326,9 @@ func printStarted(m *inst.Meta) {
 	if m.Net == inst.NetNone {
 		fmt.Println()
 		fmt.Println("  提示：省略 --net 时容器在独立 netns 里只有 lo（出不去）。")
-		fmt.Println("        要上网就加 --net 共享 Android 网络栈；网络隔离（mode=nwic）已移除。")
+		fmt.Println("        无线网卡（wlan0）属于 Android 的网络栈：独立 netns 里")
+		fmt.Println("        ip link / /sys/class/net 看不到 wlan0（蓝牙与 USB 设备则与网络栈无关）。")
+		fmt.Println("        要操作无线设备就加 --net 共享 Android 网络栈；网络隔离（mode=nwic）已移除。")
 	}
 }
 

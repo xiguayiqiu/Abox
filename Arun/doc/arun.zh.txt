@@ -1,8 +1,23 @@
 arun —— 容器内的服务管理器（中文说明）
 ==========================================
 
-版本 0.1.0。这份文档装到容器里的路径是 /usr/share/doc/arun/arun.zh.txt。
+版本 0.2.0。这份文档装到容器里的路径是 /usr/share/doc/arun/arun.zh.txt。
 英文手册页（man 格式）在 /usr/share/man/man8/arun.8.gz，`man arun` 直接看。
+
+0.2.0 起 arun 支持三种运行模式：
+
+  systemd（默认）  直接读 /etc/systemd/system 与 /usr/lib/systemd/system 的原生单元文件
+                   （.service / .socket / .timer），行为对齐 systemctl。
+  openrc           读 /etc/init.d/<名字> 的原生 OpenRC 初始化脚本，行为对齐 rc-service
+                   （Alpine Linux / Gentoo）。
+  runit（兼容）    原来的 /etc/arun.d/<名字>/ 目录式定义，外加原生 runit 的
+                   /etc/sv 与 /etc/service（Void Linux / Debian 的 runit 约定）。
+
+模式自动判断按 systemd → openrc → runit 的优先级走：先看有没有 systemd 单元，
+再看有没有 OpenRC 脚本，最后才认 runit 定义；一个都不占也按 systemd（空列表）。
+三种模式无缝切换、互不干扰：定义目录与监督 socket 各自独立，切换只换「读什么、
+管什么」，不动另一套留在盘上的任何东西。显式 --mode / ARUN_MODE 可强制指定。
+详见第三节。
 
 为什么中文不是 man 页
 ----------------------
@@ -48,6 +63,8 @@ arun 补的就是这一层。它是容器的一部分，跟着 rootfs 走，abox
 全局开关：
 
   --root 目录    对另一棵文件系统操作（默认 /）。测试或给别的 rootfs 离线装服务时用。
+  --mode 模式    systemd | openrc | runit。默认自动判断（systemd → openrc → runit）。
+                 也认环境变量 ARUN_MODE。
   -j             机器可读 JSON。字段名与状态值恒为英文，不受界面语言影响。
   --lang zh|en   界面语言；否则按 ARUN_LANG、LC_ALL、LC_MESSAGES、LANGUAGE、LANG
                  依次认。没设、或设成 C/POSIX 时回落到源语言（中文）。
@@ -62,7 +79,85 @@ arun 补的就是这一层。它是容器的一部分，跟着 rootfs 走，abox
 `arun help` 只列命令与开关，一句解释都不写——说明都在这份文档和 Abox 帮助页里。
 
 
-三、服务定义
+三、systemd 模式（默认）
+------------------------
+arun 的 systemd 模式直接复用 systemd 原生的单元文件，不写适配层、不把 unit 翻译成
+runit 脚本——那份配置要能跟 rootfs 打包、能手写、能被发行版生成，换一层皮就全破坏了。
+单元目录与 systemd 的优先级一致：/etc/systemd/system 优先，其次 /usr/lib/systemd/system
+与 /lib/systemd/system；同名单元以 /etc 的为准。
+
+支持三个核心单元类型，覆盖「service、socket、timer」的完整配置复用：
+
+  .service  进程型服务。Type（simple / oneshot / forking / exec / idle）、ExecStart、
+            ExecStartPre/Post、ExecStop、Restart / RestartSec、TimeoutStopSec、
+            User / Group、Environment / EnvironmentFile、WorkingDirectory、
+            PIDFile、KillMode（control-group / process / mixed）、RemainAfterExit。
+  .socket   按需拉起。ListenStream / ListenDatagram / ListenSequentialPacket 一行一个
+            地址；连接到来才拉起配套的 .service，监听 fd 按 sd_listen_fds 约定交过去
+            （fd 从 3 开始，附 LISTEN_FDS / LISTEN_FDNAMES）。
+  .timer    定时拉起。OnCalendar（daily / hourly / weekly / monthly / yearly、minutely、
+            "Mon..Fri 09:00:00"、"*-*-* 02:00:00" 等常用写法）、OnBootSec、OnActiveSec、
+            OnStartupSec、OnUnitActiveSec、Persistent。到点拉起配套的 .service
+            （Timer 单元的 Unit= 指定）。
+
+行为对齐 systemctl 的直觉：
+
+· start 幂等：已在 active / waiting 的单元再 start 直接返回成功。
+· stop：先跑 ExecStop，再按 KillMode 发信号；TERM 后等 TimeoutStopSec，没结束升 SIGKILL。
+· restart：先停旧的（等它真正落地）再起新的，新进程换 pid。
+· 崩溃再拉：按 Restart 策略（always / on-success / on-failure / no）+ RestartSec。
+· 状态：active（运行中）/ inactive（已停止）/ failed（失败）/ waiting（等待激活）。
+  socket 单元 waiting = 握着监听等连接；timer 单元 waiting = 排着班，status 里显示
+  下次触发时间。
+· enable / disable：建/删 /etc/systemd/system/<target>.wants 里的 symlink（systemd 原样）。
+  没有 [Install] 段的单元在 arun 里按「已启用」处理：容器里没人去 enable，写了就是想跑。
+· 开机拉起（arun init）：先握 socket 监听、再排 timer 班、最后起 service，只拉 enabled
+  的单元。静态单元（没有 [Install]）同样会拉起。
+
+socket 激活的限制与 runit 模式一致：不设 LISTEN_PID（fork 之后才知道 pid），所以严格
+检查 LISTEN_PID 的程序请用 runit 模式的代理方式；Accept=yes（inetd 风格）暂不支持，
+读到会跳过并说明。
+
+容器运行时检测：被 docker / podman 之类装进容器运行时（特征：/.dockerenv、
+/run/.containerenv、/proc/1/cgroup 里的运行时名、container= 环境变量）时，arun 会输出
+「当前Abox不支持容器化程序」并终止执行——ABox 的容器是 chroot 风格，arun 的生存依赖
+ABox 侧的会话回收，在 docker 里跑只会留下一堆没人收的进程。
+
+
+四、openrc 模式
+---------------
+arun 的 openrc 模式直接复用 /etc/init.d/<名字> 的原生 OpenRC 初始化脚本，
+行为对齐 rc-service：start / stop / restart 全部交给脚本自己的对应函数
+（OpenRC 脚本被直接执行时会经 /sbin/openrc-run 的框架处理这些参数），
+enable / disable 建删 /etc/runlevels/<级>/<名字> 的 symlink（OpenRC 原样）。
+
+与 systemd / runit 模式不同，OpenRC 没有「arun 自己 fork 进程」的监督——
+进程由 start-stop-daemon / supervise-daemon 拉起并自我监督（OpenRC 原生规范，
+自动再拉由脚本的 respawn_delay / respawn_max 控制）。arun 只做命令分发与状态查询：
+
+· 状态永远按脚本的 status 实时问、不存期望态：arun 停了、服务还活着也报得对；
+  pid 从脚本声明的 pidfile= 读，在线时长按 /proc 里进程的启动时刻算。
+· arun init 不抢跑：OpenRC 的开机由 rc 按 runlevel 拉起，arun 重复派发 start
+  只会和系统自己的启动打架。
+· arun shutdown 只退出管理接口、不停服务：服务归 OpenRC 管。
+· 日志：/var/log/arun/<名字>.log 里是 arun 派发命令的动作记录
+  （openrc start/stop/restart + 退出码）；服务自己的输出按 OpenRC 的惯例
+  走 syslog 或它自己的日志。
+
+`arun add` 在 openrc 模式下生成原生初始化脚本，把 systemd 风格的参数映射过去：
+
+| systemd 概念 | openrc 映射 |
+| --- | --- |
+| ExecStart | command= + command_args= |
+| User= | command_user= |
+| Environment= | /etc/conf.d/<名字> |
+| After= | depend() { after ... } |
+| Restart= | respawn_delay / respawn_max（supervise-daemon 的再拉） |
+
+脚本统一写 pidfile=/run/<名字>.pid，`arun status` 据此显示 pid 与在线时长。
+
+
+五、服务定义（runit 模式）
 ------------
 每个服务是 /etc/arun.d/<名字>/ 一个目录，里面的文件：
 
@@ -76,14 +171,25 @@ arun 补的就是这一层。它是容器的一部分，跟着 rootfs 走，abox
                都不拦本服务——容器里少装一个包是常态，为此卡死一排服务只会让人
                以为 arun 坏了。
   environment  一行一个 KEY=VALUE，追加在基础环境之后。
-  user         以容器里的这个账号跑（见第五节）。
-  listen       一行一个地址，写了就是按需拉起（见第六节）。
+  user         以容器里的这个账号跑（见第七节）。
+  listen       一行一个地址，写了就是按需拉起（见第八节）。
   forward      代理模式下服务真正监听的地址。
 
 手写和 `arun add` 生成的东西完全一样，所以定义能打进 rootfs 归档、跟着容器迁移。
 
+**原生 runit（/etc/sv、/etc/service）**：runit 模式同时认 Void Linux 的 /etc/sv
+与 Debian runit 的 /etc/service——目录带可执行 run 文件就算一个服务。原生 runit
+的服务文件映射如下：
 
-四、监督行为
+  run          同 /etc/arun.d 的 run。
+  down         存在即停用。
+  conf         一行一个 KEY=VALUE，映射成环境变量（/etc/arun.d 的 environment 同义）。
+  timeout      同 /etc/arun.d 的 timeout。
+
+同名定义以 /etc/arun.d 的为准；`arun add` 在 runit 模式仍然写 /etc/arun.d。
+
+
+六、监督行为（runit 模式）
 ------------
 · 崩溃退避：1s → 2s → 5s → 10s → 30s，之后一直是 30s。跑满 30s 算「站住了」，
   退出计数归零，下次崩了从最短的 1s 重新开始。
@@ -104,7 +210,7 @@ arun 补的就是这一层。它是容器的一部分，跟着 rootfs 走，abox
 · 改了 run 脚本不会自动重启活着的服务——要不要重启该由人决定，用 arun restart。
 
 
-五、用户级程序（user）
+七、用户级程序（user，runit 模式）
 ----------------------
 容器里以 root 跑一切是 ABox 的现状，但只服务某个账号的守护进程本来就该掉到普通用户。
 
@@ -121,7 +227,7 @@ arun 在 exec 之前 setuid / setgid / setgroups，并把 HOME、USER、LOGNAME 
 退避、日志、按需拉起这些行为都不受影响。
 
 
-六、按需拉起（socket activation）
+八、按需拉起（socket activation，runit 模式）
 ---------------------------------
 写了 listen 的服务不开机启动，而是由 arun 先替它把监听握起来，**第一个连接到来才起进程**。
 手机上的意义很直接：不常用的服务平时不占内存与 CPU；端口被握着，客户端也不会把
@@ -152,7 +258,7 @@ arun 在 exec 之前 setuid / setgid / setgroups，并把 HOME、USER、LOGNAME 
   等连接，后者是明确意图，都不该被抢跑。
 
 
-七、与 abox 的接线
+九、与 abox 的接线
 ------------------
 容器里放一个自启脚本就够了：
 
@@ -170,10 +276,15 @@ Abox App 在创建容器时会自动装好四样：/usr/local/bin/arun、中英�
 runit / s6 同样能用：把 exec runsvdir -P /etc/sv 写进自启就行，abox 不挑监督器。
 
 
-八、运行时与文件
+十、运行时与文件
 ----------------
-  /etc/arun.d/<名字>/            服务定义
-  /run/arun/ctl.sock             控制 socket（客户端与常驻进程之间的一行 JSON）
+  /etc/arun.d/<名字>/            服务定义（runit 模式）
+  /etc/sv、/etc/service          原生 runit 服务目录（runit 模式）
+  /etc/init.d/、/etc/runlevels/   OpenRC 初始化脚本与 runlevel symlink（openrc 模式）
+  /etc/systemd/system/           单元文件（systemd 模式，含 <target>.wants symlink）
+  /run/arun/ctl.sock             控制 socket（runit 模式的常驻进程）
+  /run/arun/systemd.sock         控制 socket（systemd 模式的常驻进程）
+  /run/arun/openrc.sock          控制 socket（openrc 模式的常驻进程）
   /run/arun/init.pid             常驻进程 pid
   /var/log/arun/<名字>.log       服务日志
 
@@ -184,12 +295,12 @@ needs_root），译文由拿到响应的那一侧渲染。所以某个语言下�
 它的语言漏进另一个终端的输出里。
 
 
-九、退出码
+十一、退出码
 ----------
 成功为 0；失败为非 0，并在 stderr 给一句原因。
 
 
-十、另见
+十二、另见
 --------
   man arun                        英文手册页（/usr/share/man/man8/arun.8.gz）
   arun help                       命令与开关一览

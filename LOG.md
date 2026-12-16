@@ -6,6 +6,27 @@ App 的 `+pN`（如 `0.3+p1`）只是 App 自己的修订号，不参与 abox �
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
+---
+# 2026-12-16 v0.3.6（App 0.3.2 / arun 0.2.1）
+
+### 变更
+- **容器 exec 环境不再泄漏 Android 宿主变量**：登录 shell 从父进程继承的
+  `BOOTCLASSPATH` / `DEX2OATBOOTCLASSPATH` / `LD_LIBRARY_PATH` / `ANDROID_*` 等宿主
+  变量会被滤掉；PATH 强制为容器标准目录（滤掉 `/system`、`/apex`、`/vendor`、
+  `/product`、`/odm`、`/data/` 宿主段）。此前容器里的工具可能选到宿主 `/system/bin`
+  版本、动态库指向宿主 `/system/lib`，行为不可预期。
+- **服务管理页**：新增 enable/disable 按钮（三种模式统一走 arun 的 SetEnabled）、
+  日志查看拆成独立整页 Activity（顶部可刷新）；toolbar 标题去掉「(arun)」字样。
+- **帮助新增两条**：「为什么 Wi-Fi 无法进入监听模式」与「为什么硬件接管会失效」。
+- **独立 netns 启动提示**说明无线设备（wlan0）在独立网络空间里不可见。
+
+### 修复
+- **arun 0.2.1**：修复 `kBackoffUp` 文案缺失（backing off 状态的 UP 列显示
+  `arun:i18n-missing-39`）；systemd 单元 `-` 前缀剥离、RuntimeDirectory 创建、
+  ExecStart `$VAR` 展开、模板实例化等解析问题。
+- **容器无线/硬件可见性**：`/dev` 与共享网络栈本就透传，配合环境净化后
+  wifite/airmon-ng 能正常枚举无线接口；内置 Wi-Fi 芯片普遍只支持 managed 模式，
+  监听模式需外接 USB 网卡（见帮助）。
 
 ---
 # 2026-12-11 v0.3.1+p3

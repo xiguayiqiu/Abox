@@ -74,6 +74,9 @@ type proc struct {
 	manualOnce bool
 	act        *activation // 非空 = 这个服务是按需拉起的，监听握在 arun 手里
 	busy       bool        // 正在 start/stop 中，挡并发重入
+	// watchDone 由 watch 在收尾时关闭：stop 等它而不自己调 cmd.Wait，
+	// 两个 goroutine 并发 Wait 同一个 exec.Cmd 是数据竞争（runit 版，对齐 systemd）
+	watchDone chan struct{}
 }
 
 // Supervisor 是常驻的那个进程：持有全部服务状态，接受 ctl 指令。
@@ -107,7 +110,10 @@ func baseEnv(l Layout) []string {
 	// 继承 arun 自己的启动环境：它由 abox 的自启会话拉起，容器登录环境（/etc/environment、
 	// profile/rc 导出的变量）要能传到服务进程。旧版在这里重拼一套最小环境，全丢掉了。
 	env := append([]string(nil), os.Environ()...)
-	env = envDefault(env, "PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+	// PATH 例外：必须指向容器标准目录。arun 跑在容器里，但它的父进程是
+	// 宿主的 abox/终端（PATH 是 Android 的 /system/bin 等，不含 /usr/sbin:/usr/bin），
+	// 直接继承会让脚本类服务（如 apache2ctl）找不到 id/mkdir/env，报 code=127。
+	env = mergeEnv(env, []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"})
 	env = envDefault(env, "HOME", "/root")
 	env = envDefault(env, "SHELL", "/bin/sh")
 	env = envDefault(env, "ARUN", "1")
@@ -336,15 +342,18 @@ func (s *Supervisor) spawn(p *proc, svc Service, w *logWriter) error {
 		return fmt.Errorf("exec %s: %w", svc.Run, err)
 	}
 	s.mu.Lock()
+	wd := make(chan struct{})
+	p.watchDone = wd
 	p.cmd, p.pid, p.log, p.state, p.startedAt, p.lastErr = cmd, cmd.Process.Pid, w, stRunning, time.Now(), ""
 	s.mu.Unlock()
 	s.say(msg(kStartOK, svc.Name, cmd.Process.Pid))
-	go s.watch(p, cmd, w)
+	go s.watch(p, cmd, w, wd)
 	return nil
 }
 
 // watch 等子进程退出并决定要不要再拉。
-func (s *Supervisor) watch(p *proc, cmd *exec.Cmd, w *logWriter) {
+func (s *Supervisor) watch(p *proc, cmd *exec.Cmd, w *logWriter, wd chan struct{}) {
+	defer close(wd) // stop 侧（waitOrKill）靠它收尾，不自己调 cmd.Wait
 	err := cmd.Wait()
 	code, sig := exitOf(err)
 	uptime := time.Since(p.startedAt)
@@ -415,8 +424,9 @@ func (s *Supervisor) stopLocked(p *proc, reason string) {
 	svc := p.svc
 	pid := p.pid
 	cmd := p.cmd
+	wd := p.watchDone
 	w := p.log
-	p.pid, p.cmd = 0, nil
+	p.pid, p.cmd, p.watchDone = 0, nil, nil
 	if w != nil {
 		w.note("stopping (" + reason + ")")
 	}
@@ -433,14 +443,14 @@ func (s *Supervisor) stopLocked(p *proc, reason string) {
 		}
 	}
 	if cmd != nil && pid > 0 {
-		go func(cmd *exec.Cmd, pid int, grace time.Duration, w *logWriter) {
+		go func(wd chan struct{}, pid int, grace time.Duration, w *logWriter) {
 			signalGroup(pid, syscall.SIGTERM)
-			waitOrKill(cmd, pid, grace)
+			waitOrKill(wd, pid, grace)
 			if w != nil {
 				w.note("stopped")
 				w.close()
 			}
-		}(cmd, pid, svc.Timeout, w)
+		}(wd, pid, svc.Timeout, w)
 	}
 	if w != nil {
 		p.log = nil
@@ -646,17 +656,20 @@ func signalGroup(pid int, sig syscall.Signal) {
 	_ = syscall.Kill(-pid, sig)
 }
 
-func waitOrKill(cmd *exec.Cmd, pid int, grace time.Duration) {
-	done := make(chan struct{})
-	go func() {
-		_ = cmd.Wait()
-		close(done)
-	}()
+// waitOrKill 等子进程退出，超时后 KILL。watchDone 由 watch 在收尾时关闭：
+// 这里只等 channel，绝不自己调 cmd.Wait（两个 goroutine 并发 Wait 是数据竞争）。
+// wd 为 nil 时退回「睡满宽限期」——没有 watch 兜底就只能按时间估。
+func waitOrKill(wd chan struct{}, pid int, grace time.Duration) {
+	if wd == nil {
+		time.Sleep(grace)
+		signalGroup(pid, syscall.SIGKILL)
+		return
+	}
 	select {
-	case <-done:
+	case <-wd:
 	case <-time.After(grace):
 		signalGroup(pid, syscall.SIGKILL)
-		<-done
+		<-wd
 	}
 }
 

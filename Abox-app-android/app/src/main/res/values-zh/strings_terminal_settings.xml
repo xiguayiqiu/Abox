@@ -13,6 +13,17 @@
     <string name="terminal_settings_theme_dark">深色</string>
     <string name="terminal_settings_theme_light">浅色</string>
 
+    <!-- 终端字体颜色：独立入口，色环选择器（TerminalColorPickerDialog）里的文案都在这 -->
+    <string name="terminal_settings_foreground_color">终端字体颜色</string>
+    <string name="terminal_settings_foreground_color_default">默认</string>
+    <string name="terminal_settings_color_picker_title">终端字体颜色</string>
+    <string name="terminal_settings_color_picker_presets">预设</string>
+    <string name="terminal_settings_color_picker_brightness">亮度</string>
+    <string name="terminal_settings_color_picker_preview">预览</string>
+    <string name="terminal_settings_color_picker_confirm">应用</string>
+    <string name="terminal_settings_color_picker_cancel">取消</string>
+    <string name="terminal_settings_color_picker_reset">恢复默认</string>
+
     <string name="terminal_settings_font">字体</string>
     <string name="terminal_settings_font_mono">等宽（monospace）</string>
     <string name="terminal_settings_font_sans">无衬线（sans）</string>

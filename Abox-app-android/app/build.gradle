@@ -10,16 +10,14 @@ android {
     compileSdk 35
 
     defaultConfig {
-        // 沿用 Wails 版的 applicationId：覆盖安装能保住 root 授权与 settings.json，
-        // 用户不会掉进「重装后 su 要重新授权、协议要重新同意」。
         applicationId "com.yiqiu.gycore.abox"
         minSdk 24
         targetSdk 35
-        // 版本分两层：具体版本号来自 cmd/abox/main.go 的 VERSION（v0.3.2，二进制永远不带 +pN），
-        // App 只在「只改 App、不动二进制」时把 +pN 加一（当前 0.3.1+p2，versionCode 304）。
+        // 版本分两层：具体版本号来自 cmd/abox/main.go 的 VERSION（v0.3.6，二进制永远不带 +pN），
+        // App 只在「只改 App、不动二进制」时把 +pN 加一。
         // abox 版本检查只比具体版本号；App 自更新时才比 +pN。
-        versionCode 305
-        versionName "0.3.1+p3"
+        versionCode 307
+        versionName "0.3.2"
     }
 
     def keystoreFile = System.getenv("ANDROID_KEYSTORE_FILE")

@@ -74,6 +74,19 @@ class TermPrefs(context: Context) {
         get() = sp.getInt("background_alpha", DEFAULT_TRANSPARENCY)
         set(v) = sp.edit().putInt("background_alpha", v.coerceIn(MIN_TRANSPARENCY, MAX_TRANSPARENCY)).apply()
 
+    /**
+     * 自定义终端字体颜色（ARGB，与模拟器色板同一个 int 形态，如 0xFFFFFFFF）。
+     * 0 = 不自定义，用主题默认前景色（白）。设置页「恢复默认」就是把它删掉。
+     */
+    var foregroundColor: Int
+        get() = sp.getInt("foreground_color", 0)
+        set(v) = sp.edit().putInt("foreground_color", v).apply()
+
+    /** 恢复默认终端字体颜色（删除自定义值，回到主题默认前景色）。 */
+    fun resetForegroundColor() {
+        sp.edit().remove("foreground_color").apply()
+    }
+
     /** 解码与缓存都在 [UserImages]；读不到（文件被删、权限被收回、格式不认识）就当没有背景。 */
     val backgroundBitmap: Bitmap?
         get() = UserImages.bitmap(backgroundImage)

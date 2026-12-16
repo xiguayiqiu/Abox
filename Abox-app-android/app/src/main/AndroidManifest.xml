@@ -101,6 +101,14 @@
             android:label="@string/services_title"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- 服务日志页：从服务管理页的「日志」进来。整页显示、顶部可刷新，不用弹窗。 -->
+        <activity
+            android:name=".ServiceLogActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density|locale|layoutDirection"
+            android:exported="false"
+            android:label="@string/services_log_page_title"
+            android:windowSoftInputMode="adjustResize" />
+
         <activity
             android:name=".ProgramHelpActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density|locale|layoutDirection"

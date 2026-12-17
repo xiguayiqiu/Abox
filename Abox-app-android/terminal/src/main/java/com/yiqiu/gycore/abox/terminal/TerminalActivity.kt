@@ -126,6 +126,12 @@ class TerminalActivity : AppCompatActivity() {
     private var videoPlayer: MediaPlayer? = null
     /** 正在放的路径。只有它变了才重建播放器——调透明度不该让画面闪一下。 */
     private var playingPath: String? = null
+    /**
+     * TextureView 的 surface 是否「确定新鲜」。true 表示最近一次
+     * onSurfaceTextureAvailable 之后没再被销毁；只有这时才允许直接绑播放器，
+     * 防止 onResume 拿到切后台时残留的旧 surface。
+     */
+    private var videoSurfaceReady = false
     private var videoWidth = 0
     private var videoHeight = 0
 
@@ -387,10 +393,11 @@ class TerminalActivity : AppCompatActivity() {
         }
         // 从后台回来时窗口可能被系统恢复了导航栏：再压一次，保证边缘滑动仍归抽屉
         applySystemBackShieldEnvironment()
-        // 字号/字体/光标即时生效
-        if (session?.emulator != null) applyAppearance()
-        // 背景视频跟会话无关：设置页改过路径或透明度，回到这页就得跟上
-        applyVideoBackground()
+        // 外观（字号/字体/光标/背景）是视图属性，跟会话状态无关，必须无条件重套：
+        // 切后台期间会话可能被系统回收或仍在重连（emulator 为 null），
+        // 若像旧代码那样等会话就绪才套，静态壁纸会一直被跳过，终端就剩纯黑底。
+        // 视频的 surface 重建与重绑由 applyVideoBackground 内部的 listener 负责。
+        applyAppearance()
         refreshSessions()
         // 设置页可能改了按键表，两边只共用偏好、没有回调
         rebuildKeyRows()
@@ -979,12 +986,18 @@ class TerminalActivity : AppCompatActivity() {
         val t = prefs.backgroundAlpha.coerceIn(TermPrefs.MIN_TRANSPARENCY, TermPrefs.MAX_TRANSPARENCY)
         view.alpha = 1f - t / 100f
         view.visibility = View.VISIBLE
+        // listener 常驻：surface 何时就绪/重建都靠它驱动，这里只确保它挂着，
+        // 不在 onVideoFailed 里摘——否则失败一次之后 surface 重建也没机会重绑。
+        if (view.surfaceTextureListener !== videoSurfaceListener) view.surfaceTextureListener = videoSurfaceListener
+        // 只在 surface「确定新鲜」时才直接绑：切后台回来时 getSurfaceTexture()
+        // 可能还指着旧纹理，直接把新播放器绑上去就会解码失败、终端落回纯黑。
         val surface = view.surfaceTexture
-        if (surface != null) bindVideo(path, surface) else view.surfaceTextureListener = videoSurfaceListener
+        if (videoSurfaceReady && surface != null) bindVideo(path, surface)
     }
 
     private val videoSurfaceListener = object : TextureView.SurfaceTextureListener {
         override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
+            videoSurfaceReady = true
             val path = prefs.backgroundVideo
             if (UserImages.exists(path)) bindVideo(path, surface)
         }
@@ -993,10 +1006,16 @@ class TerminalActivity : AppCompatActivity() {
             applyVideoLayout()
         }
 
-        /** 返回 true 表示 surface 由我们自己释放；播放器必须在这之前放掉。 */
+        /**
+         * 返回 false：让框架自己释放这块纹理。返回 true 会把所有权交给应用，
+         * 但这里从不保存引用再用 setSurfaceTexture 还回去——每次切后台泄漏一块
+         * GL 纹理，且 onResume 可能拿到这块已分离的旧 surface 去绑新播放器，
+         * 解码失败后被 onVideoFailed 收尾，终端就黑屏了。
+         */
         override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+            videoSurfaceReady = false
             releaseVideo()
-            return true
+            return false
         }
 
         override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
@@ -1034,13 +1053,15 @@ class TerminalActivity : AppCompatActivity() {
         }
     }
 
-    /** 设备解码不了（编码不支持、文件坏了、权限被收回）就当没有背景，不能把终端拖死。 */
+    /**
+     * 设备解码不了（编码不支持、文件坏了、权限被收回）就当没有背景，不能把终端拖死。
+     * listener 保留不摘：同一块 surface 上失败不重复尝试，但 surface 因切后台重建后
+     * 仍有机会重绑——避免失败一次就永远黑屏。
+     */
     private fun onVideoFailed() {
         releaseVideo()
-        videoView?.let {
-            it.visibility = View.GONE
-            it.surfaceTextureListener = null
-        }
+        videoSurfaceReady = false
+        videoView?.let { it.visibility = View.GONE }
         terminalView.setHasVideoBackground(false)
     }
 

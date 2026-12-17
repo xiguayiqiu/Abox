@@ -18,6 +18,18 @@
   <a href="https://developer.android.com/jetpack/compose"><img src="https://img.shields.io/badge/Abox%20App-Kotlin%20%C2%B7%20Compose%20M3-7F52FF" alt="Abox 主程序：Kotlin + Jetpack Compose Material 3"></a>
 </p>
 
+> **⚠️ 从 v0.3.2 起容器能直接接管一部分 Android 硬件，非必要不要用！**
+>
+> 容器 bind 宿主 `/dev`、共享网络栈时还能直接看到无线网卡（wlan0）、USB 主机设备与部分
+> 蓝牙节点，容器里就是 root 也拿得到它们——这是刻意放开的能力（v0.3.2 之前硬件节点被藏起来，
+> wifite 这类工具才「找不到设备」）。代价是容器里的操作会把硬件留在 Android 系统不认识的
+> 坏状态：**Wi-Fi 打不开、蓝牙连不上、网络掉线、USB 设备失效**。这**不是硬件损坏**，
+> 重启 Android 就能恢复，但在那之前手机就是「炸」了的状态。请只在确实需要做安全测试时才碰
+> 这些能力，日常跑容器**别对 Android 独占的硬件做它没准备好的事**；用完 `abox stop`，
+> 必要时重启 Android 让硬件复位。驱动不支持的操作（如高通 cnss_pci 只注册 managed 模式，
+> 切 monitor 只会报 `Operation not supported`）不会坏硬件，但**不报错不代表别的操作都安全**——
+> 不确定就别做。
+
 ## 为什么会有 abox
 
 abox 是 **GYcore 的派生项目**。GYcore 渗透智能体在 Android 上需要 Linux 运行时，
@@ -398,13 +410,9 @@ abox vm disk format data.raw --label data                            # 格式化
 - **容器内就是 root**：没做 uid 映射（`CLONE_NEWUSER` 在很多 Android 内核上被禁）。
   别把不受信任的东西跑在里面。
 - **网络隔离已移除**：见上面「网络」一节的原因。要上网就用 `--net`。
-- **容器能碰一部分 Android 硬件，请小心使用**：容器 bind 宿主 `/dev`、共享网络栈时还能直接
-  看到无线网卡（wlan0）、USB 主机设备与部分蓝牙节点，容器里就是 root 也拿得到它们。
-  wifite / airmon-ng / aircrack-ng 这类工具会把无线接口切成 monitor mode 或重配地址——
-  多数 Android 驱动（如高通 cnss_pci）只注册 managed 模式，切过去只会报
-  `Operation not supported`；但有些设备上的操作会把硬件留在 Android 系统不认识的坏状态
-  （Wi-Fi 打不开、蓝牙连不上、网络掉线）。这**不是硬件损坏**：重启 Android 即可恢复。
-  在容器里对 Android 独占的硬件，别做它没准备好的事。
+- **⚠️ 从 v0.3.2 起容器能直接接管一部分 Android 硬件，非必要不要用**：详见文首醒目标记——
+  容器里的操作会把硬件留在 Android 系统不认识的坏状态（Wi-Fi 打不开、蓝牙连不上、网络掉线、
+  USB 设备失效），重启 Android 才能恢复。日常跑容器别碰这些能力。
 - **没有端口转发**：`-fd` 只是声明。独立网络空间（省略 `--net`）里只有 `lo`，
   没有 veth 可转发，容器端口对外不可达；要暴露服务请用 `--net` + `bind 0.0.0.0`，
   或 `adb forward`、ssh/frp 这类出站隧道。

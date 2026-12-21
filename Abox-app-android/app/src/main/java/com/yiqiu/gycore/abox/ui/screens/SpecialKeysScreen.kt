@@ -20,16 +20,17 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import com.yiqiu.gycore.abox.ui.components.AnimatedButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedIconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedOutlinedButton
+import com.yiqiu.gycore.abox.ui.components.fieldFeedback
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -87,12 +88,12 @@ fun SpecialKeysScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             TopAppBar(
                 title = { Text(stringResource(R.string.special_keys_title)) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    AnimatedIconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.common_back))
                     }
                 },
                 actions = {
-                    IconButton(onClick = { context.startActivity(SpecialKeysHelpActivity.intent(context)) }) {
+                    AnimatedIconButton(onClick = { context.startActivity(SpecialKeysHelpActivity.intent(context)) }) {
                         Icon(
                             painterResource(R.drawable.ic_help),
                             stringResource(R.string.keymap_title),
@@ -141,10 +142,10 @@ fun SpecialKeysScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Button(onClick = { editing = EditTarget(-1, null) }) {
+                AnimatedButton(onClick = { editing = EditTarget(-1, null) }) {
                     Text(stringResource(R.string.special_keys_add))
                 }
-                OutlinedButton(onClick = { resetOpen = true }) {
+                AnimatedOutlinedButton(onClick = { resetOpen = true }) {
                     Text(stringResource(R.string.special_keys_reset))
                 }
             }
@@ -172,13 +173,13 @@ fun SpecialKeysScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             title = { Text(stringResource(R.string.special_keys_reset_title)) },
             text = { Text(stringResource(R.string.special_keys_reset_body)) },
             confirmButton = {
-                Button(onClick = {
+                AnimatedButton(onClick = {
                     persist(SpecialKeys.DEFAULT)
                     resetOpen = false
                 }) { Text(stringResource(R.string.special_keys_reset_confirm)) }
             },
             dismissButton = {
-                TextButton(onClick = { resetOpen = false }) {
+                AnimatedTextButton(onClick = { resetOpen = false }) {
                     Text(stringResource(R.string.special_keys_cancel))
                 }
             },
@@ -212,16 +213,16 @@ private fun KeyRow(
             }
         }
         Row {
-            IconButton(onClick = { onMove(-1) }, enabled = index > 0) {
+            AnimatedIconButton(onClick = { onMove(-1) }, enabled = index > 0) {
                 Icon(Icons.Filled.KeyboardArrowUp, stringResource(R.string.special_keys_action_up))
             }
-            IconButton(onClick = { onMove(1) }, enabled = index < total - 1) {
+            AnimatedIconButton(onClick = { onMove(1) }, enabled = index < total - 1) {
                 Icon(Icons.Filled.KeyboardArrowDown, stringResource(R.string.special_keys_action_down))
             }
-            IconButton(onClick = onEdit) {
+            AnimatedIconButton(onClick = onEdit) {
                 Icon(Icons.Filled.Edit, stringResource(R.string.special_keys_action_edit))
             }
-            IconButton(onClick = onDelete) {
+            AnimatedIconButton(onClick = onDelete) {
                 Icon(Icons.Filled.Delete, stringResource(R.string.special_keys_action_delete))
             }
         }
@@ -272,21 +273,21 @@ private fun KeyEditorDialog(
                     onValueChange = { label = it; error = null },
                     label = { Text(stringResource(R.string.special_keys_field_label)) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().fieldFeedback(),
                 )
                 OutlinedTextField(
                     value = payload,
                     onValueChange = { payload = it; error = null },
                     label = { Text(stringResource(R.string.special_keys_field_payload)) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().fieldFeedback(),
                 )
                 OutlinedTextField(
                     value = longPayload,
                     onValueChange = { longPayload = it; error = null },
                     label = { Text(stringResource(R.string.special_keys_field_long_payload)) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().fieldFeedback(),
                 )
                 error?.let {
                     Text(
@@ -298,7 +299,7 @@ private fun KeyEditorDialog(
             }
         },
         confirmButton = {
-            Button(
+            AnimatedButton(
                 onClick = {
                     // payload 不 trim：键上带一个尾空格（"ls "）是有意的
                     val trimmed = label.trim()
@@ -315,7 +316,7 @@ private fun KeyEditorDialog(
             ) { Text(stringResource(R.string.common_save)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.special_keys_cancel)) }
+            AnimatedTextButton(onClick = onDismiss) { Text(stringResource(R.string.special_keys_cancel)) }
         },
     )
 }

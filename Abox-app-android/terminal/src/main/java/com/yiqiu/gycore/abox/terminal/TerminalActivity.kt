@@ -120,6 +120,8 @@ class TerminalActivity : AppCompatActivity() {
     private var lastSentSize = 0 to 0
     // 本页创建时用的主题；偏好被外部改掉后返回本页时整页重建换肤
     private var appliedTheme = ""
+    // 本页创建时用的终端预设配色；设置页切了预设，返回本页时同样整页重建（会话会重连）
+    private var appliedColorScheme = ""
 
     // 视频背景：TextureView 出画面、MediaPlayer 出帧，透明度只是 View.setAlpha
     private var videoView: TextureView? = null
@@ -185,11 +187,39 @@ class TerminalActivity : AppCompatActivity() {
                 // 响铃只是反馈，不能因为它把整个会话带走：缺 VIBRATE 或系统振动服务出问题时
                 // vibrate() 会抛 SecurityException/其他异常，而这里是主线程上的消息回调。
                 "vibrate" -> runCatching {
-                    getSystemService(android.os.Vibrator::class.java)?.vibrate(60)
+                    val v = getSystemService(android.os.Vibrator::class.java) ?: return@runCatching
+                    // 强度档位 0-100 换算成振幅 1-255：0 档就是彻底关掉（什么都不震）。
+                    val strength = prefs.bellVibration
+                    if (strength <= 0) return@runCatching
+                    // API 26+ 用 VibrationEffect（vibrate(ms) 在 API 31+ 已废弃，部分 ROM 静默）；
+                    // API <26 没有振幅概念，退回旧接口，两者都只在系统允许振动时生效。
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        val amp = 1 + (strength * 254) / 100
+                        v.vibrate(android.os.VibrationEffect.createOneShot(60, amp))
+                    } else {
+                        v.vibrate(60)
+                    }
                 }
+                // 声音档位直接播 App 内置的终端铃声（res/raw/terminal_bell.wav），
+                // 不依赖系统默认通知铃声（部分 ROM 没设置，getDefaultUri 返回 null 就静默）。
+                // 音量按设置档位 0-100 换算成 MediaPlayer 的左右声道比例。
                 "sound" -> runCatching {
-                    android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION)
-                        ?.let { android.media.RingtoneManager.getRingtone(this@TerminalActivity, it)?.play() }
+                    val ctx = this@TerminalActivity
+                    val mp = android.media.MediaPlayer()
+                    // 用 Notification usage 明确声道：终端响铃是提示，别被媒体音量带跑
+                    mp.setAudioAttributes(
+                        android.media.AudioAttributes.Builder()
+                            .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION)
+                            .build()
+                    )
+                    val vol = (prefs.bellVolume.coerceIn(0, 100) / 100f)
+                    mp.setDataSource(ctx, android.net.Uri.parse("android.resource://" + ctx.packageName + "/" + R.raw.terminal_bell))
+                    mp.setOnPreparedListener {
+                        it.setVolume(vol, vol)
+                        it.start()
+                    }
+                    mp.setOnCompletionListener { it.release() }
+                    mp.prepareAsync()
                 }
                 // silent：什么都不做
             }
@@ -271,6 +301,10 @@ class TerminalActivity : AppCompatActivity() {
 
         override fun onEmulatorSet() {
             terminalView.setTopRow(0)
+            // attachSession 之前 mEmulator 还是 null，闪烁启动会被 TerminalView 直接跳过；
+            // emulator 建立后才真正套得上，这里补一次（applyAppearance 在 onCreate 时
+            // 已经跑过，但那时 emulator 还没建，光标闪烁开关就永远不生效）。
+            applyCursorBlink()
         }
     }
 
@@ -278,6 +312,7 @@ class TerminalActivity : AppCompatActivity() {
         prefs = TermPrefs(this)
         applyTheme()
         appliedTheme = prefs.theme
+        appliedColorScheme = prefs.colorScheme
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_terminal)
 
@@ -371,6 +406,11 @@ class TerminalActivity : AppCompatActivity() {
     private fun applyAppearance() {
         terminalView.setTextSize(fontPx(prefs.fontSizeSp))
         terminalView.setTypeface(prefs.typeface)
+        // 预设背景色落到「视频 + TerminalView」的父容器（FrameLayout）上：
+        // TerminalView 必须保持透明，视频壁纸才能从底下透上来；终端默认底色本来
+        // 就在根布局上，预设颜色盖过它即可。不能设到 TerminalView 自己身上——
+        // 不透明的背景会把垫在它下面的视频 TextureView 整块遮住（视频壁纸消失）。
+        (videoView?.parent as? View)?.setBackgroundColor(TermPresets.backgroundArgb(prefs.colorScheme))
         // 解码结果按「路径+修改时间」缓存，只有第一次（或换图）真的解，onResume 重复调不花钱
         terminalView.setTerminalBackground(prefs.backgroundBitmap, prefs.backgroundAlpha)
         applyVideoBackground()
@@ -387,7 +427,7 @@ class TerminalActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         // 主题存在共享偏好里，宿主侧改过回到本页就整页重建换肤（会话会重连接回主会话）
-        if (prefs.theme != appliedTheme) {
+        if (prefs.theme != appliedTheme || prefs.colorScheme != appliedColorScheme) {
             recreate()
             return
         }
@@ -691,8 +731,13 @@ class TerminalActivity : AppCompatActivity() {
             { main.post { /* 退出提示走 onSessionFinished，这里只留扩展位 */ } },
             { _, _ -> syncWinsize(force = false) },
         )
-        // 自定义字体颜色在会话初始化（写色板）之前喂进去，起的就是带色终端
-        s.setCustomForeground(prefs.foregroundColor)
+        // 预设配色（或内置默认色板）在会话初始化（写色板）之前喂进去，起的就是带色终端。
+        // 预设生效时整套色板（含默认前景）都由预设决定；只有没选预设时才叠加自定义字体颜色，
+        // 否则自定义前景色会把预设前景盖掉（预设主题就只剩背景色在变）。
+        s.setCustomScheme(TermPresets.propsOf(prefs.colorScheme) ?: TermPresets.defaultProps())
+        if (prefs.colorScheme.isEmpty()) {
+            s.setCustomForeground(prefs.foregroundColor)
+        }
         session = s
         currentAlive = true
         lastSentSize = size[0] to size[1]

@@ -9,11 +9,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import com.yiqiu.gycore.abox.ui.components.AnimatedButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
@@ -46,10 +46,18 @@ fun StatusScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
     val sum by vm.env.collectAsState()
     val loading by vm.envLoading.collectAsState()
     val scope = rememberCoroutineScope()
+    val rootAvail by vm.rootAvailable.collectAsState()
+
+    // QEMU 虚拟机与第三方终端体检依赖 root，无 root 时这两张卡片不显示。
+    val hasRoot = rootAvail == true
 
     LaunchedEffect(Unit) {
-        vm.refreshEnv()
-        vm.refreshVmEnv()
+        vm.refreshRoot()
+        val ok = vm.rootAvailable.value == true
+        if (ok) {
+            vm.refreshEnv()
+            vm.refreshVmEnv()
+        }
     }
 
     Column(
@@ -124,10 +132,11 @@ fun StatusScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
 
         InstallCard(vm)
 
-        QemuRuntimeCard(vm)
-
-        OtherTerminalsCard(vm)
-
+        // 只有 root 模式才有 QEMU 运行时与第三方终端体检这两张卡片
+        if (hasRoot) {
+            QemuRuntimeCard(vm)
+            OtherTerminalsCard(vm)
+        }
     }
 }
 

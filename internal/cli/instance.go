@@ -91,6 +91,7 @@ func newEnterCmd() *cobra.Command {
 		name     string
 		session  string
 		shell    string
+		user     string
 		rowsFlag int
 		colsFlag int
 	)
@@ -101,9 +102,13 @@ func newEnterCmd() *cobra.Command {
 		Long: `接上（或新建）实例的主交互会话，会话号固定为 0。
 
 退出 shell 或按 Ctrl-D 只会离开终端，实例本身继续运行；
-再执行一次同样的命令就会接回同一个会话，并回放最近的输出。`,
+再执行一次同样的命令就会接回同一个会话，并回放最近的输出。
+
+默认以实例启动时的默认用户（abox start 的 -u）登录；用 -u 可以换成容器里的
+另一个账号（或数字 uid），只对这一次会话生效，不改变实例默认。`,
 		Example: `  abox -n ubuntu enter
   abox enter -n ubuntu --shell zsh
+  abox enter -n ubuntu -u alice     # 以容器里的 alice 登录
   abox -n ubuntu shell 3     # 另开一个会话，互不干扰`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -118,7 +123,7 @@ func newEnterCmd() *cobra.Command {
 			}
 			cols, rows := sessionSize(rowsFlag, colsFlag)
 			code := sessionOp(name, wire.Request{
-				Op: wire.OpShell, Session: session, Shell: shell, Tty: true,
+				Op: wire.OpShell, Session: session, Shell: shell, User: user, Tty: true,
 				EnvFallback: environ.Pick(),
 				Cols:        cols, Rows: rows, Term: os.Getenv("TERM"),
 			}, false)
@@ -133,6 +138,7 @@ func newEnterCmd() *cobra.Command {
 	cmd.Flags().IntVar(&rowsFlag, "rows", 0, "窗口行数（管道客户端用得上；默认问自己的终端）")
 	cmd.Flags().IntVar(&colsFlag, "cols", 0, "窗口列数（同上）")
 	cmd.Flags().StringVar(&shell, "shell", "", "本次会话使用的 shell，默认按实例元数据或容器内探测")
+	cmd.Flags().StringVarP(&user, "user", "u", "", "以容器里的这个账号登录（用户名或数字 uid；空 = 实例默认用户）")
 	return cmd
 }
 

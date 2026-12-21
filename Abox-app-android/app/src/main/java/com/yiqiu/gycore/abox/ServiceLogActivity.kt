@@ -28,7 +28,7 @@ class ServiceLogActivity : AppCompatActivity() {
         val alias = intent.getStringExtra(EXTRA_ALIAS).orEmpty()
         val service = intent.getStringExtra(EXTRA_SERVICE).orEmpty()
         setContent {
-            AboxTheme(themeMode = vm.settings.value.theme) {
+            AboxTheme(themeMode = vm.settings.value.theme, themeColor = vm.settings.value.themeColor) {
                 ServiceLogScreen(vm = vm, alias = alias, service = service, onBack = { finish() })
             }
         }

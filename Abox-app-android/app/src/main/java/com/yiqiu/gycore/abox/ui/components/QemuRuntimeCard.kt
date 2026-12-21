@@ -1,16 +1,22 @@
 package com.yiqiu.gycore.abox.ui.components
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
+import com.yiqiu.gycore.abox.ui.components.AnimatedButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -28,8 +34,10 @@ fun QemuRuntimeCard(vm: AboxViewModel, modifier: Modifier = Modifier) {
     val env by vm.vmEnv.collectAsState()
     val loading by vm.vmEnvLoading.collectAsState()
     val err by vm.vmEnvError.collectAsState()
+    val rows by vm.vms.collectAsState()
     val scope = rememberCoroutineScope()
     val embedded = vm.qemuEmbedded
+    var confirmUninstall by remember { mutableStateOf(false) }
 
     MCard(modifier, title = stringResource(R.string.vm_runtime_title)) {
         if (loading) {
@@ -44,7 +52,7 @@ fun QemuRuntimeCard(vm: AboxViewModel, modifier: Modifier = Modifier) {
                 color = if (err.isNotEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (embedded) {
-                TextButton(onClick = { scope.launch { vm.installQemu() } }) {
+                AnimatedTextButton(onClick = { scope.launch { vm.installQemu() } }) {
                     Text(stringResource(R.string.vm_runtime_install))
                 }
             } else {
@@ -54,9 +62,6 @@ fun QemuRuntimeCard(vm: AboxViewModel, modifier: Modifier = Modifier) {
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(top = 6.dp),
                 )
-            }
-            TextButton(onClick = { scope.launch { vm.upgradeAbox(); vm.refreshVmEnv() } }) {
-                Text(stringResource(R.string.vm_runtime_reinstall_abox))
             }
             return@MCard
         }
@@ -74,7 +79,7 @@ fun QemuRuntimeCard(vm: AboxViewModel, modifier: Modifier = Modifier) {
                     modifier = Modifier.padding(top = 6.dp),
                 )
             }
-            Button(
+            AnimatedButton(
                 onClick = { scope.launch { vm.installQemu() } },
                 enabled = embedded,
                 modifier = Modifier.padding(top = 8.dp),
@@ -100,10 +105,49 @@ fun QemuRuntimeCard(vm: AboxViewModel, modifier: Modifier = Modifier) {
             color = if (e.virtfs) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
         )
         Mono(e.root)
-        if (embedded) {
-            TextButton(onClick = { scope.launch { vm.installQemu() } }) {
-                Text(stringResource(R.string.vm_runtime_reinstall))
+        // 卸载是破坏性操作：先确认再执行。有虚拟机在跑时禁用——
+        // 运行时的进程已加载进内存，删目录不影响它们，但卸载后新虚拟机起不来。
+        // 卸载不依赖 APK 是否内置运行时（手动推到 /data 的也能卸），只有重装才需要
+        val anyRunning = rows.any { it.state == "running" }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (embedded) {
+                AnimatedTextButton(onClick = { scope.launch { vm.installQemu() } }) {
+                    Text(stringResource(R.string.vm_runtime_reinstall))
+                }
+            }
+            AnimatedTextButton(
+                onClick = { confirmUninstall = true },
+                enabled = !anyRunning,
+            ) {
+                Text(stringResource(R.string.vm_runtime_uninstall))
             }
         }
+        if (anyRunning) {
+            Text(
+                stringResource(R.string.vm_runtime_uninstall_running),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+    if (confirmUninstall) {
+        AlertDialog(
+            onDismissRequest = { confirmUninstall = false },
+            title = { Text(stringResource(R.string.vm_runtime_uninstall_title)) },
+            text = { Text(stringResource(R.string.vm_runtime_uninstall_body)) },
+            confirmButton = {
+                AnimatedTextButton(onClick = {
+                    confirmUninstall = false
+                    scope.launch { vm.uninstallQemu() }
+                }) {
+                    Text(stringResource(R.string.vm_runtime_uninstall))
+                }
+            },
+            dismissButton = {
+                AnimatedTextButton(onClick = { confirmUninstall = false }) {
+                    Text(stringResource(R.string.vm_cancel))
+                }
+            },
+        )
     }
 }

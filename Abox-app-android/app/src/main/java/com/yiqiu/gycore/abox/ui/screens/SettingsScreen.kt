@@ -1,7 +1,9 @@
 package com.yiqiu.gycore.abox.ui.screens
 
 import android.content.Intent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -9,14 +11,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.TextButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedOutlinedButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedSwitch
+import com.yiqiu.gycore.abox.ui.components.fieldFeedback
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -27,6 +32,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -96,6 +103,43 @@ fun SettingsScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                     vm.updateSettings { it.copy(theme = "dark") }
                 }
             }
+
+            Text(stringResource(R.string.settings_sec_theme_color), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 12.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(top = 4.dp),
+            ) {
+                ThemeColorChip(
+                    label = stringResource(R.string.settings_theme_color_default),
+                    selected = settings.themeColor == "default",
+                ) { vm.updateSettings { it.copy(themeColor = "default") } }
+                ThemeColorChip(
+                    label = stringResource(R.string.settings_theme_color_green),
+                    color = 0xFF386A20.toInt(),
+                    selected = settings.themeColor == "green",
+                ) { vm.updateSettings { it.copy(themeColor = "green") } }
+                ThemeColorChip(
+                    label = stringResource(R.string.settings_theme_color_blue),
+                    color = 0xFF1565C0.toInt(),
+                    selected = settings.themeColor == "blue",
+                ) { vm.updateSettings { it.copy(themeColor = "blue") } }
+                ThemeColorChip(
+                    label = stringResource(R.string.settings_theme_color_orange),
+                    color = 0xFFB84A00.toInt(),
+                    selected = settings.themeColor == "orange",
+                ) { vm.updateSettings { it.copy(themeColor = "orange") } }
+                ThemeColorChip(
+                    label = stringResource(R.string.settings_theme_color_red),
+                    color = 0xFFB3261E.toInt(),
+                    selected = settings.themeColor == "red",
+                ) { vm.updateSettings { it.copy(themeColor = "red") } }
+                ThemeColorChip(
+                    label = stringResource(R.string.settings_theme_color_teal),
+                    color = 0xFF00696D.toInt(),
+                    selected = settings.themeColor == "teal",
+                ) { vm.updateSettings { it.copy(themeColor = "teal") } }
+            }
         }
 
         MCard(title = stringResource(R.string.settings_group_env)) {
@@ -109,7 +153,7 @@ fun SettingsScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                 label = { Text(stringResource(R.string.settings_abox_path)) },
                 placeholder = { Text(stringResource(R.string.settings_auto_detect)) },
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).fieldFeedback(),
             )
             OutlinedTextField(
                 value = settings.suPath,
@@ -117,17 +161,17 @@ fun SettingsScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                 label = { Text(stringResource(R.string.settings_su_path)) },
                 placeholder = { Text(stringResource(R.string.settings_detect_placeholder)) },
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).fieldFeedback(),
             )
             OutlinedTextField(
                 value = settings.aboxHome,
                 onValueChange = { v -> vm.updateSettings { it.copy(aboxHome = v) } },
                 label = { Text(stringResource(R.string.settings_abox_home)) },
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).fieldFeedback(),
             )
 
-            OutlinedButton(
+            AnimatedOutlinedButton(
                 onClick = {
                     scope.launch {
                         val st = vm.container.settings.load()
@@ -150,15 +194,15 @@ fun SettingsScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Button(onClick = { vm.openTerminal("") }) { Text(stringResource(R.string.terminal_entry_open)) }
-                OutlinedButton(onClick = {
+                AnimatedButton(onClick = { vm.openTerminal("") }) { Text(stringResource(R.string.terminal_entry_open)) }
+                AnimatedOutlinedButton(onClick = {
                     when (vm.pinTerminalShortcut(context)) {
                         AboxViewModel.PinResult.REQUESTED -> vm.setMessage(context.getString(R.string.terminal_entry_pinned))
                         AboxViewModel.PinResult.UNSUPPORTED -> vm.setMessage(context.getString(R.string.terminal_entry_pin_unsupported))
                         AboxViewModel.PinResult.FAILED -> vm.setMessage(context.getString(R.string.terminal_entry_pin_failed))
                     }
                 }) { Text(stringResource(R.string.terminal_entry_pin)) }
-                TextButton(onClick = {
+                AnimatedTextButton(onClick = {
                     context.startActivity(Intent(context, TerminalSettingsActivity::class.java))
                 }) {
                     Text(stringResource(R.string.terminal_entry_settings))
@@ -175,7 +219,7 @@ fun SettingsScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                 onValueChange = { v -> vm.updateSettings { it.copy(defaultDns = v) } },
                 label = { Text(stringResource(R.string.settings_default_dns)) },
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).fieldFeedback(),
             )
         }
     }
@@ -190,16 +234,52 @@ private fun SwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Un
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onChange)
+        AnimatedSwitch(checked = checked, onCheckedChange = onChange)
     }
 }
 
 @Composable
 private fun LanguageChip(value: String, label: String, selected: Boolean, onClick: () -> Unit) {
     if (selected) {
-        Button(onClick = onClick) { Text(label) }
+        AnimatedButton(onClick = onClick) { Text(label) }
     } else {
-        OutlinedButton(onClick = onClick) { Text(label) }
+        AnimatedOutlinedButton(onClick = onClick) { Text(label) }
+    }
+}
+
+/**
+ * 亮色模式主题色选择 chip：左侧一个色点（default 是 M3 紫），右侧文字标签。
+ * 选中/未选中复用 LanguageChip 那套实体/描边按钮样式，交互反馈一致。
+ */
+@Composable
+private fun ThemeColorChip(
+    label: String,
+    color: Int = 0xFF6750A4.toInt(),
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val dot: @Composable () -> Unit = {
+        Box(
+            Modifier
+                .size(12.dp)
+                .clip(CircleShape)
+                .background(Color(color)),
+        )
+    }
+    if (selected) {
+        AnimatedButton(onClick = onClick) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                dot()
+                Text(label, modifier = Modifier.padding(start = 6.dp))
+            }
+        }
+    } else {
+        AnimatedOutlinedButton(onClick = onClick) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                dot()
+                Text(label, modifier = Modifier.padding(start = 6.dp))
+            }
+        }
     }
 }
 

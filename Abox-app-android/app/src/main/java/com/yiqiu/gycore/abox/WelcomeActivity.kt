@@ -78,7 +78,7 @@ class WelcomeActivity : AppCompatActivity() {
         setContent {
             val vm: AboxViewModel = viewModel()
             val settings by vm.settings.collectAsState()
-            AboxTheme(themeMode = settings.theme) {
+            AboxTheme(themeMode = settings.theme, themeColor = settings.themeColor) {
                 WelcomeFlow(vm)
             }
         }
@@ -96,6 +96,8 @@ private fun WelcomeFlow(vm: AboxViewModel) {
     }
     var notice by remember { mutableStateOf<String?>(null) }
     val problem by vm.container.settings.problem.collectAsState()
+
+    LaunchedEffect(Unit) { vm.refreshRoot() }
 
     val consentLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -167,7 +169,7 @@ private fun WelcomeFlow(vm: AboxViewModel) {
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Step.ENV -> EnvStep(vm) { notice = it }
+                Step.ENV -> EnvStep(vm, onError = { notice = it })
                 Step.INSTALL -> InstallStep(vm, onContinue = { step = Step.STEPS })
                 Step.STEPS -> StepsStep()
             }

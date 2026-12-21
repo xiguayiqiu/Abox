@@ -20,9 +20,9 @@ class FontStoreActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        val theme = (application as AboxApplication).container.settings.load().theme
+        val settings = (application as AboxApplication).container.settings.load()
         setContent {
-            AboxTheme(themeMode = theme) {
+            AboxTheme(themeMode = settings.theme, themeColor = settings.themeColor) {
                 FontStoreScreen(onBack = { finish() })
             }
         }

@@ -10,11 +10,11 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material3.Button
+import com.yiqiu.gycore.abox.ui.components.AnimatedButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -22,7 +22,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.AlertDialog
 import com.yiqiu.gycore.abox.core.AboxCompat
@@ -119,7 +119,7 @@ fun AboxApp(vm: AboxViewModel, onWelcomePending: () -> Unit = {}) {
                 )
             },
             confirmButton = {
-                Button(
+                AnimatedButton(
                     enabled = !aboxUpgrading,
                     onClick = { scope.launch { vm.upgradeAbox() } },
                 ) {
@@ -131,7 +131,7 @@ fun AboxApp(vm: AboxViewModel, onWelcomePending: () -> Unit = {}) {
                 }
             },
             dismissButton = {
-                TextButton(onClick = { outdatedDeclined = true }) {
+                AnimatedTextButton(onClick = { outdatedDeclined = true }) {
                     Text(stringResource(R.string.abox_old_later))
                 }
             },
@@ -157,17 +157,17 @@ fun AboxApp(vm: AboxViewModel, onWelcomePending: () -> Unit = {}) {
                 title = { Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleMedium) },
                 actions = {
                     // 三个入口都是独立 Activity：检测页会发 su 调用，关于页只联网查更新，帮助页纯静态
-                    IconButton(onClick = {
+                    AnimatedIconButton(onClick = {
                         ctx.startActivity(Intent(ctx, DoctorActivity::class.java))
                     }) {
                         Icon(Icons.Filled.Build, stringResource(R.string.doctor_title))
                     }
-                    IconButton(onClick = {
+                    AnimatedIconButton(onClick = {
                         ctx.startActivity(Intent(ctx, AboutActivity::class.java))
                     }) {
                         Icon(Icons.Filled.Info, stringResource(R.string.about_title))
                     }
-                    IconButton(onClick = {
+                    AnimatedIconButton(onClick = {
                         ctx.startActivity(Intent(ctx, HelpActivity::class.java))
                     }) {
                         Icon(painterResource(R.drawable.ic_help), stringResource(R.string.help_title))
@@ -244,7 +244,7 @@ fun SettingsProblemBanner(
             Text(stringResource(R.string.settings_issue_title), style = MaterialTheme.typography.titleSmall)
             Text(stringResource(bodyId), style = MaterialTheme.typography.bodySmall)
             Mono(problem.detail)
-            TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
+            AnimatedTextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.settings_issue_dismiss))
             }
         }

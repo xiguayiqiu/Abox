@@ -15,6 +15,8 @@ data class Settings(
     @SerialName("suPath") val suPath: String = "",
     @SerialName("aboxHome") val aboxHome: String = "",
     @SerialName("theme") val theme: String = "system",
+    /** 亮色模式的主题色：default / green / blue / orange。与 theme 独立（theme 管明暗，themeColor 管色板）。 */
+    @SerialName("themeColor") val themeColor: String = "default",
     @SerialName("language") val language: String = "system",
     @SerialName("defaultNet") val defaultNet: Boolean = true,
     @SerialName("defaultDns") val defaultDns: String = "",

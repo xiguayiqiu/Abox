@@ -19,6 +19,7 @@ import com.yiqiu.gycore.abox.core.LogLine
 import com.yiqiu.gycore.abox.R
 import com.yiqiu.gycore.abox.core.Outcome
 import com.yiqiu.gycore.abox.core.Settings
+import com.yiqiu.gycore.abox.terminal.AboxEnv
 import com.yiqiu.gycore.abox.terminal.TerminalActivity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -89,6 +90,16 @@ class AboxViewModel(app: Application) : AndroidViewModel(app) {
     private val _aboxUpgrading = MutableStateFlow(false)
     val aboxUpgrading: StateFlow<Boolean> = _aboxUpgrading.asStateFlow()
 
+    private val _rootAvailable = MutableStateFlow<Boolean?>(null)
+    /** 设备有没有可用的 root（su 探测结果）；null = 还没探过。 */
+    val rootAvailable: StateFlow<Boolean?> = _rootAvailable.asStateFlow()
+
+    /** 探一次设备有没有 root。 */
+    suspend fun refreshRoot() {
+        val st = container.settings.load()
+        _rootAvailable.value = container.shell.su(st).first.isNotEmpty()
+    }
+
     /**
      * 用 APK 内置的那份二进制重装一次——「暂不升级」之后想升，设置页的安装卡片也有同一颗按钮。
      *
@@ -127,6 +138,7 @@ class AboxViewModel(app: Application) : AndroidViewModel(app) {
     /** 打开内置终端；instance 为空时由入口页先列实例让人挑。 */
     fun openTerminal(instance: String, session: Int = -1) {
         val ctx = getApplication<Application>()
+        AboxEnv.resetCaches()
         val intent = Intent(ctx, TerminalShortcutActivity::class.java)
             .putExtra(TerminalShortcutActivity.EXTRA_NAME, instance)
             .putExtra(TerminalShortcutActivity.EXTRA_SESSION, session)
@@ -216,6 +228,32 @@ class AboxViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
+     * 卸载 QEMU 运行时：先确认没有虚拟机在跑，再删 /data/local/abox/qemu。
+     *
+     * 在跑的 QEMU 进程已把运行时加载进内存，删目录不影响它，但卸载期间新起的虚拟机
+     * 只会失败——所以先挡掉在跑的，剩下交给 Installer 的删除脚本。
+     */
+    suspend fun uninstallQemu(): Outcome<String> {
+        val list = container.cli.vms(true)
+        val running = list.data?.filter { it.state == "running" } ?: emptyList()
+        if (running.isNotEmpty()) {
+            val names = running.joinToString(", ") { it.name }
+            setMessage(container.tr[R.string.vm_uninstall_running, names])
+            return Outcome.fail(container.tr[R.string.vm_uninstall_running, names])
+        }
+        _vmEnvLoading.value = true
+        val res = container.installer.uninstallQemu()
+        _vmEnvLoading.value = false
+        if (res.ok) {
+            refreshVmEnv()
+            setMessage(res.message ?: "")
+        } else {
+            setMessage(res.error ?: "")
+        }
+        return res
+    }
+
+    /**
      * 打开虚拟机的串口控制台：`abox vm console -n <别名>`。
      *
      * 走的是内置终端**同一条**路径（TerminalActivity 起 `su -c …` 的裸管道会话），
@@ -224,6 +262,7 @@ class AboxViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun openVmConsole(name: String) {
         val ctx = getApplication<Application>()
+        AboxEnv.resetCaches()
         ctx.startActivity(
             Intent(ctx, TerminalActivity::class.java)
                 .putExtra(TerminalActivity.EXTRA_VM_CONSOLE, name)

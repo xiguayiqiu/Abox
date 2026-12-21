@@ -178,6 +178,10 @@ func walkTar(r io.Reader, dst string, s *extractState) (int, error) {
 			if err := os.MkdirAll(target, os.FileMode(hdr.Mode)|0o700); err != nil {
 				return count, err
 			}
+			// MkdirAll 受 umask 影响且不保证 setgid/sticky 位；显式补一次完整权限。
+			if err := os.Chmod(target, unixModeToFileMode(hdr.Mode)); err != nil {
+				return count, err
+			}
 			_ = s.own(target, hdr.Uid, hdr.Gid)
 		case tar.TypeReg, tar.TypeRegA:
 			if err := writeTarFile(target, hdr, tr, s); err != nil {
@@ -202,6 +206,8 @@ func writeTarFile(target string, hdr *tar.Header, r io.Reader, s *extractState) 
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		return err
 	}
+	// 先按普通权限建文件（suid 位在 open(2) 里设不安全，内核与 umask 都可能干扰），
+	// 写完再显式补上完整权限（含 setuid/setgid/sticky）。
 	f, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, os.FileMode(hdr.Mode)&0o777)
 	if err != nil {
 		return err
@@ -210,7 +216,7 @@ func writeTarFile(target string, hdr *tar.Header, r io.Reader, s *extractState) 
 		f.Close()
 		return err
 	}
-	if err := f.Chmod(os.FileMode(hdr.Mode) & 0o777); err != nil {
+	if err := f.Chmod(unixModeToFileMode(hdr.Mode)); err != nil {
 		f.Close()
 		return err
 	}
@@ -218,6 +224,25 @@ func writeTarFile(target string, hdr *tar.Header, r io.Reader, s *extractState) 
 		return err
 	}
 	return s.own(target, hdr.Uid, hdr.Gid)
+}
+
+// unixModeToFileMode 把 tar 头里的 unix 权限位（含 setuid/setgid/sticky）转成
+// Go 的 os.FileMode。不能直接 os.FileMode(hdr.Mode)：Go 的 setuid/setgid/sticky
+// 是高位的 ModeSetuid/ModeSetgid/ModeSticky 标志，直接转换会把 0o4000/0o2000/0o1000
+// 当作普通权限位丢掉——sudo 的 0o4755 会变成 0o755，容器里 sudo 报
+// "must be owned by uid 0 and have the setuid bit set"。
+func unixModeToFileMode(m int64) os.FileMode {
+	mode := os.FileMode(m & 0o777)
+	if m&0o4000 != 0 {
+		mode |= os.ModeSetuid
+	}
+	if m&0o2000 != 0 {
+		mode |= os.ModeSetgid
+	}
+	if m&0o1000 != 0 {
+		mode |= os.ModeSticky
+	}
+	return mode
 }
 
 // own 还原属主；无特权时记数并忽略，让文件按当前 uid 落盘。

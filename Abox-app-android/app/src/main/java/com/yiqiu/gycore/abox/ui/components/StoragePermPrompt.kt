@@ -4,9 +4,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.app.Activity
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import com.yiqiu.gycore.abox.ui.components.AnimatedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -60,7 +60,7 @@ fun StoragePermPrompt(prefs: TermPrefs, enabled: Boolean) {
             title = { Text(stringResource(R.string.storage_perm_title)) },
             text = { Text(stringResource(R.string.storage_perm_msg, UserFonts.path)) },
             confirmButton = {
-                Button(onClick = {
+                AnimatedButton(onClick = {
                     open = false
                     val legacy = (context as? Activity)?.let { StoragePerm.requestLegacy(it) } == true
                     if (!legacy) {
@@ -69,7 +69,7 @@ fun StoragePermPrompt(prefs: TermPrefs, enabled: Boolean) {
                 }) { Text(stringResource(R.string.storage_perm_go)) }
             },
             dismissButton = {
-                TextButton(onClick = { open = false }) { Text(stringResource(R.string.not_now)) }
+                AnimatedTextButton(onClick = { open = false }) { Text(stringResource(R.string.not_now)) }
             },
         )
     }

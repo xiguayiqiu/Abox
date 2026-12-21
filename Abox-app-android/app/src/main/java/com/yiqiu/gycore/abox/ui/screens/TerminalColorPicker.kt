@@ -19,11 +19,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import com.yiqiu.gycore.abox.ui.components.AnimatedButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -183,16 +183,16 @@ fun TerminalColorPickerDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onConfirm(liveArgb) }) {
+            AnimatedButton(onClick = { onConfirm(liveArgb) }) {
                 Text(stringResource(R.string.terminal_settings_color_picker_confirm))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            AnimatedTextButton(onClick = onDismiss) {
                 Text(stringResource(R.string.terminal_settings_color_picker_cancel))
             }
             // 恢复默认放在最前：这是「一键回去」不是「放弃这次编辑」
-            TextButton(onClick = { onResetDefault(); onDismiss() }) {
+            AnimatedTextButton(onClick = { onResetDefault(); onDismiss() }) {
                 Text(stringResource(R.string.terminal_settings_color_picker_reset))
             }
         },

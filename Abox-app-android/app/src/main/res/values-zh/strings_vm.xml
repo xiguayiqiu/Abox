@@ -22,9 +22,12 @@
     <string name="vm_runtime_missing">设备上还没有 QEMU 运行时：%1$s</string>
     <string name="vm_runtime_install">安装 QEMU 运行时</string>
     <string name="vm_runtime_reinstall">重装运行时</string>
+    <string name="vm_runtime_uninstall">卸载运行时</string>
+    <string name="vm_runtime_uninstall_title">卸载 QEMU 运行时？</string>
+    <string name="vm_runtime_uninstall_body">删除 %1$s。正在运行的虚拟机不受影响（运行时已加载进内存），但重装之前新虚拟机无法启动。</string>
+    <string name="vm_runtime_uninstall_running">卸载运行时前请先停止运行中的虚拟机。</string>
     <string name="vm_runtime_not_embedded">这个 APK 没有内置 QEMU 运行时（构建前先跑 make qemu）。</string>
     <string name="vm_runtime_loading">正在检查运行时…</string>
-    <string name="vm_runtime_reinstall_abox">重装 abox 二进制</string>
 
     <!-- 列表 -->
     <string name="vm_empty_title">还没有虚拟机</string>
@@ -92,6 +95,10 @@
     <string name="vm_install_failed">安装 QEMU 运行时失败：%1$s</string>
     <string name="vm_install_ok">QEMU 运行时已装到 %1$s</string>
     <string name="vm_install_ok_version">QEMU 运行时已装到 %1$s（%2$s）</string>
+    <string name="vm_uninstall_start">正在卸载 QEMU 运行时（%1$s）…</string>
+    <string name="vm_uninstall_ok">QEMU 运行时已从 %1$s 卸载</string>
+    <string name="vm_uninstall_failed">QEMU 运行时卸载失败：%1$s</string>
+    <string name="vm_uninstall_running">卸载运行时前请先停止运行中的虚拟机：%1$s</string>
     <string name="vm_edit">编辑</string>
     <string name="vm_edit_title">编辑 %1$s</string>
     <string name="vm_save">保存</string>

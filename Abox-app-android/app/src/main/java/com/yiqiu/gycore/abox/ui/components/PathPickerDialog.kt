@@ -1,7 +1,7 @@
 package com.yiqiu.gycore.abox.ui.components
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
+import com.yiqiu.gycore.abox.ui.components.tapClick
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,12 +13,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import com.yiqiu.gycore.abox.ui.components.AnimatedButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -82,7 +82,7 @@ fun PathPickerDialog(
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (path != "/") {
-                    IconButton(
+                    AnimatedIconButton(
                         onClick = {
                             path = path.substringBeforeLast('/').ifEmpty { "/" }
                         }
@@ -123,7 +123,7 @@ fun PathPickerDialog(
                     val full = (if (path.endsWith("/")) path else "$path/") + e.name
                     if (e.isDir) {
                         Row(
-                            Modifier.fillMaxWidth().clickable { path = full }.padding(vertical = 10.dp, horizontal = 4.dp),
+                            Modifier.fillMaxWidth().tapClick { path = full }.padding(vertical = 10.dp, horizontal = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
@@ -132,7 +132,7 @@ fun PathPickerDialog(
                         }
                     } else {
                         Row(
-                            Modifier.fillMaxWidth().clickable { onPick(full) }.padding(vertical = 10.dp, horizontal = 4.dp),
+                            Modifier.fillMaxWidth().tapClick { onPick(full) }.padding(vertical = 10.dp, horizontal = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
@@ -145,8 +145,8 @@ fun PathPickerDialog(
         },
         confirmButton = {
             // 目录模式是合法来源，所以「选当前目录」必须给出来，不能只能选文件
-            Button(onClick = { onPick(path) }) { Text(stringResource(R.string.common_picker_choose_dir)) }
+            AnimatedButton(onClick = { onPick(path) }) { Text(stringResource(R.string.common_picker_choose_dir)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_close)) } },
+        dismissButton = { AnimatedTextButton(onClick = onDismiss) { Text(stringResource(R.string.common_close)) } },
     )
 }

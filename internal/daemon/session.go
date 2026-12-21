@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"abox/internal/environ"
+	"abox/internal/passwd"
 	"abox/internal/ptyx"
 	"abox/internal/wire"
 
@@ -41,6 +42,11 @@ type sessionSpec struct {
 	// EnvFallback 是客户端语言之类的兜底值：容器自己的配置（pamEnv、bootEnvs）
 	// 优先，客户端只在容器没配置时生效；Env 才是 -e 给的显式值，压过一切。
 	EnvFallback []string
+	// User 是这次会话要用的容器账号（enter 的 -u）；空表示用实例默认用户。
+	User string
+	// acct 是会话实际生效的账号：User 非空时由 newSession 解析出来，
+	// 否则沿用实例默认（h.acct）。entryArgs / seedEnv 以它为准。
+	acct *passwd.User
 	// LogFile 非空时把 stdout/stderr 另抄一份到这个宿主路径：自启会话没有客户端连着，
 	// 光靠内存里的回放缓冲，停一次实例就什么都没留下了。
 	LogFile string
@@ -80,6 +86,12 @@ func (h *holder) newSession(spec sessionSpec) (*session, error) {
 	if len(spec.Argv) == 0 {
 		return nil, errors.New("会话缺少命令")
 	}
+	// 会话级 -u：覆盖实例默认用户。解析放这里而不是 entryArgs，
+	// 失败就能在会话创建时直接报「容器里没有用户 X」，而不是等 exec 时才暴露。
+	// 空 User 沿用实例默认（h.acct）。
+	if err := h.accountFor(&spec); err != nil {
+		return nil, err
+	}
 	s := &session{
 		id: spec.ID, argv: spec.Argv, tty: spec.Tty, persist: spec.Persist,
 		started: time.Now(), h: h, done: make(chan struct{}),
@@ -99,10 +111,25 @@ func (h *holder) newSession(spec sessionSpec) (*session, error) {
 	return s, nil
 }
 
+// accountFor 定出会话实际生效的账号：User 非空时在容器里查这个人（或数字 uid），
+// 否则沿用实例默认（h.acct）。结果写进 spec.acct，供 entryArgs / seedEnv 使用。
+func (h *holder) accountFor(spec *sessionSpec) error {
+	spec.acct = h.acct
+	if spec.User == "" {
+		return nil
+	}
+	u, err := passwd.Lookup(h.rootfs, spec.User)
+	if err != nil {
+		return err
+	}
+	spec.acct = u
+	return nil
+}
+
 // entryArgs 组装 __entry 的参数：chroot 与终端设置都在子进程里完成。
 func (h *holder) entryArgs(spec sessionSpec) []string {
 	args := []string{h.self, "__entry", "--rootfs", h.rootfs}
-	if a := h.acct; a != nil {
+	if a := spec.acct; a != nil {
 		args = append(args, "--uid", strconv.Itoa(a.UID), "--gid", strconv.Itoa(a.GID),
 			"--groups", strings.Join(ints(a.Groups), ","))
 	}
@@ -142,7 +169,7 @@ func (h *holder) seedEnv(spec sessionSpec) []string {
 		term = "xterm-256color"
 	}
 	home, account := "/root", "root"
-	if a := h.acct; a != nil {
+	if a := spec.acct; a != nil {
 		home, account = a.Home, a.Name
 	}
 	shell := h.envShell

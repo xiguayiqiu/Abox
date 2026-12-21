@@ -62,7 +62,7 @@ gobuild = CGO_ENABLED=0 GOOS=$(1) GOARCH=$(2)$(if $(3), GOARM=$(3)) go build $(G
 
 .DEFAULT_GOAL := build
 
-.PHONY: help build android android-arm64 android-arm32 arun arun-arm64 arun-arm arun-man arun-host host test vet fmt lint e2e clean install 	push push-check dist install-device version app app-install app-clean qemu qemu-clean vm-e2e
+.PHONY: help build android android-arm64 android-arm32 arun arun-arm64 arun-arm arun-man arun-host host test vet fmt lint e2e clean install 	push push-check install-device version app app-install app-clean qemu qemu-clean vm-e2e
 
 help: ## 显示可用目标
 	@echo "abox $(VERSION)  目标平台: Android arm64（本机 $(HOSTOS)/$(HOSTARCH) 只用于测试）"
@@ -220,7 +220,7 @@ qemu-clean: ## 清 QEMU 编译产物（_build/_prefix/_toolchain/日志 ≈3GB�
 
 app: android-arm64 arun-arm64 arun-man $(QEMU_TAR) ## 构建 Abox 主程序（Kotlin 原生）release APK，内置 abox / arun / QEMU 运行时，产物 dist/Aboxapp-<App 版本>.apk
 	@command -v java >/dev/null || [ -n "$(JAVA_HOME)" ] || { echo "缺少 JDK（Gradle 需要 17/21）"; exit 1; }
-	@echo "嵌入 abox $(VERSION) 与 arun $(ARUNVERSION) 到 $(APPNATIVE)/app/src/main/assets..."
+	@echo "嵌入 abox $(VERSION)、arun $(ARUNVERSION) 到 $(APPNATIVE)/app/src/main/assets..."
 	@mkdir -p $(APPNATIVE)/app/src/main/assets
 	@cp $(ANDROID64) $(APPNATIVE)/app/src/main/assets/abox
 	@echo $(VERSION) > $(APPNATIVE)/app/src/main/assets/abox.version
@@ -241,7 +241,7 @@ app: android-arm64 arun-arm64 arun-man $(QEMU_TAR) ## 构建 Abox 主程序（Ko
 	@$(APPNATIVE)/scripts/gen-distro-icons.sh >/dev/null
 	@echo "构建 Abox 主程序（SDK=$(ANDROID_SDK_ROOT) JAVA=$(or $(JAVA_HOME),系统)）..."
 	@cd $(APPNATIVE) && ANDROID_HOME=$(ANDROID_SDK_ROOT) ANDROID_SDK_ROOT=$(ANDROID_SDK_ROOT) \
-		$(if $(JAVA_HOME),JAVA_HOME=$(JAVA_HOME) PATH="$(JAVA_HOME)/bin:$$PATH") ./gradlew :app:assembleRelease --console=plain -q
+		$(if $(JAVA_HOME),JAVA_HOME=$(JAVA_HOME) PATH="$(JAVA_HOME)/bin:$$PATH") ./gradlew :app:assembleRelease --console=plain
 	@mkdir -p $(OUT)
 	@cp $(APPNATIVE)/app/build/outputs/apk/release/app-release.apk $(APK)
 	@echo "产物: $(APK)"

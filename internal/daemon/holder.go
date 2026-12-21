@@ -362,8 +362,8 @@ func (h *holder) opExec(c *wire.Conn, req wire.Request) {
 		h.mu.Unlock()
 	}
 	s, err := h.newSession(sessionSpec{ID: id, Argv: req.Argv, Cwd: req.Cwd, Env: req.Env,
-		EnvFallback: req.EnvFallback,
-		Tty:         req.Tty, Cols: req.Cols, Rows: req.Rows, Term: req.Term, LoginEnv: true})
+		EnvFallback: req.EnvFallback, User: req.User,
+		Tty: req.Tty, Cols: req.Cols, Rows: req.Rows, Term: req.Term, LoginEnv: true})
 	if err != nil {
 		_ = c.WriteEvent(wire.Event{Kind: wire.KindError, Message: err.Error()})
 		return
@@ -379,6 +379,16 @@ func (h *holder) opShell(c *wire.Conn, req wire.Request) {
 	id := req.Session
 	if id == "" {
 		id = "1"
+	}
+	// 指定账号（-u）的会话不复用已有进程：接回一个身份对不上的会话不是用户要的，
+	// 尤其 enter 默认会话 0 通常是实例默认用户的。一律新建独立会话号，
+	// 既不影响「enter 回到默认用户」的语义，也不会覆盖正在跑的其他会话。
+	if req.User != "" {
+		h.mu.Lock()
+		h.execSeq++
+		n := h.execSeq
+		h.mu.Unlock()
+		id = "u-" + strconv.Itoa(n)
 	}
 	s := h.session(id)
 	// 进程已经没了但没人报退出（SIGCHLD 那条路没走到）时，绝不能 attach 上去：
@@ -398,7 +408,7 @@ func (h *holder) opShell(c *wire.Conn, req wire.Request) {
 		return
 	}
 	created, err := h.newSession(sessionSpec{ID: id, Argv: h.shellArgv(req.Shell), Cwd: req.Cwd,
-		Env: req.Env, EnvFallback: req.EnvFallback,
+		Env: req.Env, EnvFallback: req.EnvFallback, User: req.User,
 		Tty: true, Cols: req.Cols, Rows: req.Rows, Term: req.Term, Persist: true})
 	if err != nil {
 		_ = c.WriteEvent(wire.Event{Kind: wire.KindError, Message: err.Error()})

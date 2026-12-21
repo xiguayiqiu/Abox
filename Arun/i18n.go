@@ -51,6 +51,7 @@ const (
 	kStopScriptFailed
 	kSupervising
 	kGotSignal
+	kNewService
 	kNoService
 	kUnitSuggest
 	kAlreadySupervising
@@ -135,6 +136,7 @@ var catalog = map[int][2]string{
 	kStopScriptFailed: {"%s 的 stop 脚本失败 %v", "%s stop script failed %v"},
 	kSupervising:      {"监督 %d 个服务", "supervising %d service(s)"},
 	kGotSignal:        {"收到 %s，停止全部", "received %s, stopping all"},
+	kNewService:       {"检测到新增服务 %s", "detected new service %s"},
 	kNoService:        {"没有服务 %q", "no service %q"},
 	kUnitSuggest:      {"没有单元 %q；相近：%s", "no unit %q; did you mean: %s"},
 	kAlreadySupervising: {

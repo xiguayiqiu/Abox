@@ -316,6 +316,13 @@
     <string name="settings_theme_light">Light</string>
     <string name="settings_theme_dark">Dark</string>
     <string name="settings_theme_sub">Material 3 baseline palette (Purple 40/80), light and dark schemes.</string>
+    <string name="settings_sec_theme_color">Theme color (light mode)</string>
+    <string name="settings_theme_color_default">Default</string>
+    <string name="settings_theme_color_green">Forest green</string>
+    <string name="settings_theme_color_blue">Bright blue</string>
+    <string name="settings_theme_color_orange">Warm orange</string>
+    <string name="settings_theme_color_red">Crimson red</string>
+    <string name="settings_theme_color_teal">Teal</string>
     <string name="settings_sec_container_defaults">Defaults for new containers</string>
     <string name="settings_default_net_title">Share network by default (--net)</string>
     <string name="settings_default_dns">Default DNS</string>
@@ -467,5 +474,4 @@
     <string name="welcome_steps_item3_body">Create an instance on the “Containers” page; for a shell, open the built-in terminal from Settings → Built-in terminal. The first run asks for Root permission.</string>
     <string name="welcome_steps_guide_btn">Easy usage guide (five steps + command quick reference)</string>
     <string name="welcome_steps_note">All of this can be redone later: the “Install” tab in Settings holds the install card and version updates, and the “Environment” tab lets you change the abox path and su.</string>
-
 </resources>

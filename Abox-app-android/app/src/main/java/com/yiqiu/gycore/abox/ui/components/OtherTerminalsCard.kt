@@ -2,7 +2,7 @@ package com.yiqiu.gycore.abox.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedOutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,7 +37,7 @@ fun OtherTerminalsCard(vm: AboxViewModel, modifier: Modifier = Modifier) {
     LaunchedEffect(Unit) { vm.refreshOtherTerminals() }
 
     MCard(title = stringResource(R.string.other_term_title), modifier = modifier, actions = {
-        OutlinedButton(
+        AnimatedOutlinedButton(
             onClick = { scope.launch { vm.refreshOtherTerminals() } },
             enabled = !loading,
         ) { Text(stringResource(R.string.other_term_recheck)) }

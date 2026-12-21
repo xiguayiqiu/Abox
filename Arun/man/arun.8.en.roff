@@ -154,6 +154,13 @@ Editing
 .I run
 does not relaunch a live service; that is a deliberate
 .IR restart .
+.PP
+The supervisor also rescans the definition directories every few seconds while it
+is running, so services installed after startup (e.g. by a package manager) are
+discovered and supervised without restarting
+.BR arun .
+An on-demand service found this way gets its listener armed immediately; services
+the user stopped explicitly are left alone.
 .TP
 .B install
 Install this binary into the current container: copy it to

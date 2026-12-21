@@ -79,7 +79,7 @@ class ConsentActivity : AppCompatActivity() {
         setContent {
             val settings = rememberSettings(store)
             val problem by store.problem.collectAsState()
-            AboxTheme(themeMode = settings.theme) {
+            AboxTheme(themeMode = settings.theme, themeColor = settings.themeColor) {
                 ConsentScreen(
                     store = store,
                     settings = settings,

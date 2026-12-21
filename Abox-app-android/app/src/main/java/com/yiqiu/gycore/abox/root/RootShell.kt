@@ -102,16 +102,19 @@ class RootShell(val settings: SettingsStore, private val tr: Tr) {
     /** 构造执行一段 shell 的完整 argv（su -c 或 sh -c），统一前置 abox 的 PATH。 */
     fun commandFor(st: Settings, script: String): List<String> {
         val body = Paths.withAboxPath(script)
-        return if (st.useSu) {
-            val (su, _) = su(st)
-            listOf(su.ifEmpty { "su" }, "-c", body)
-        } else {
-            listOf("sh", "-c", body)
+        return when {
+            st.useSu -> {
+                val (su, _) = su(st)
+                listOf(su.ifEmpty { "su" }, "-c", body)
+            }
+            else -> listOf("sh", "-c", body)
         }
     }
 
-    private fun envFor(st: Settings): Map<String, String> =
-        if (st.aboxHome.isNotEmpty()) mapOf("ABOX_HOME" to st.aboxHome) else emptyMap()
+    private fun envFor(st: Settings): Map<String, String> = when {
+        st.aboxHome.isNotEmpty() -> mapOf("ABOX_HOME" to st.aboxHome)
+        else -> emptyMap()
+    }
 
     /**
      * 不带 abox PATH 前置地跑一段脚本。

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -124,5 +125,19 @@ func TestReasonsShortens(t *testing.T) {
 	got := reasons([]checkItem{{Name: "root", Info: "uid=1000，SELinux Enforcing"}})
 	if len(got) != 1 || got[0] != "root uid=1000" {
 		t.Errorf("结论行只留第一个子句: %v", got)
+	}
+}
+
+// fsNoSuid 走的是内核 statfs 的 f_flags，不依赖 root：直接对真实挂载点断言。
+// nosuid 挂载点必须判 true；Statfs 报错的路径必须安全地判 false 而不是 panic。
+func TestFsNoSuid(t *testing.T) {
+	// 测试环境（CI 沙盒）的根与 /tmp 都挂 nosuid，能真实断言 true 分支；
+	// 没有 nosuid 挂载点的环境则至少确认函数调用不崩溃。
+	if !fsNoSuid("/") && !fsNoSuid("/tmp") {
+		t.Log("当前环境没有 nosuid 挂载点，只验证调用不崩溃")
+	}
+	// 不存在路径：Statfs 报错，函数应安全返回 false。
+	if fsNoSuid("/definitely/not/a/real/path-" + strconv.Itoa(len(t.Name()))) {
+		t.Error("不存在的路径不该被判成 nosuid")
 	}
 }

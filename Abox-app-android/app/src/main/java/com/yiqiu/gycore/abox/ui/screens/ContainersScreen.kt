@@ -21,18 +21,17 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Button
+import com.yiqiu.gycore.abox.ui.components.AnimatedIconButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedButton
+import com.yiqiu.gycore.abox.ui.components.fieldFeedback
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,7 +53,6 @@ import com.yiqiu.gycore.abox.core.LanAddress
 import com.yiqiu.gycore.abox.abox.StartRequest
 import com.yiqiu.gycore.abox.ui.AboxViewModel
 import com.yiqiu.gycore.abox.ui.components.CloudRepoDialog
-import androidx.compose.ui.res.painterResource
 import com.yiqiu.gycore.abox.ui.components.dialogStayOpen
 import com.yiqiu.gycore.abox.ui.components.MCard
 import com.yiqiu.gycore.abox.ui.components.PathPickerDialog
@@ -118,6 +116,8 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
     }
 
     LaunchedEffect(showAll) { refresh() }
+    // 进容器页探一次 root：无 root 设备上容器页要能提示 abox 不可用
+    LaunchedEffect(Unit) { vm.refreshRoot() }
 
     /**
      * 按选择删方案：记录一定要删，rootfs 目录只在「彻底删除」时删。
@@ -159,13 +159,13 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                 // 两个 tab 永远可点，当前所在的那个用主色标出来。
                 // 之前是「当前项 disabled 置灰」，用户读到的是「这个按钮坏了」——
                 // 启动实例之后想切回运行中列表，看见灰的就不敢点（就是这么报上来的）。
-                TabButton(stringResource(R.string.containers_tab_active), selected = !showAll) { showAll = false }
-                TabButton(stringResource(R.string.containers_tab_all), selected = showAll) { showAll = true }
+                TabAnimatedButton(stringResource(R.string.containers_tab_active), selected = !showAll) { showAll = false }
+                TabAnimatedButton(stringResource(R.string.containers_tab_all), selected = showAll) { showAll = true }
                 Spacer(Modifier.weight(1f))
-                IconButton(onClick = { cloudOpen = true }) {
+                AnimatedIconButton(onClick = { cloudOpen = true }) {
                     Icon(painterResource(R.drawable.ic_cloud), contentDescription = stringResource(R.string.containers_cloud_repo))
                 }
-                IconButton(onClick = { scope.launch { refresh() } }) {
+                AnimatedIconButton(onClick = { scope.launch { refresh() } }) {
                     Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.containers_refresh))
                 }
             }
@@ -217,7 +217,7 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                             }
                             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (row.state == "running") {
-                                    Button(
+                                    AnimatedButton(
                                         onClick = {
                                             busy = row.name
                                             scope.launch {
@@ -232,7 +232,7 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                                 }
                                 // 运行中的行只留「停止」：摆一个灰的「启动」只会让人以为点不动是按钮坏了
                                 if (row.state != "running") {
-                                    TextButton(
+                                    AnimatedTextButton(
                                         onClick = {
                                             busy = row.name
                                             scope.launch {
@@ -263,7 +263,7 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                                     ) { Text(stringResource(R.string.containers_start)) }
                                 }
                                 // 进容器敲命令：终端已经内置在同一个 APK 里，不再跳外部应用
-                                TextButton(
+                                AnimatedTextButton(
                                     onClick = {
                                         vm.openTerminal(row.name, -1)
                                     },
@@ -271,13 +271,13 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                                 ) { Text(stringResource(R.string.containers_open_terminal)) }
                                 // 「服务」只在运行中给：这一页的每次读取都要 exec 进容器，
                                 // 实例停了问不到东西，摆个灰按钮只会让人以为是坏了
-                                TextButton(
+                                AnimatedTextButton(
                                     onClick = {
                                         ctx.startActivity(ServicesActivity.intent(ctx, row.name))
                                     },
                                     enabled = busy.isEmpty() && row.state == "running",
                                 ) { Text(stringResource(R.string.services_entry)) }
-                                TextButton(
+                                AnimatedTextButton(
                                     onClick = {
                                         ctx.startActivity(NetworkActivity.intent(ctx, row.name))
                                     },
@@ -330,7 +330,7 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
-                                    Button(
+                                    AnimatedButton(
                                         onClick = {
                                             busy = pr.name
                                             scope.launch {
@@ -344,18 +344,18 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                                     ) { Text(stringResource(R.string.containers_start)) }
                                     // 方案正在被同名实例跑着：改记录和删记录都会把跑着的容器连根抽掉，
                                     // 所以这两项在运行中直接禁用，先停实例再动方案。
-                                    TextButton(
+                                    AnimatedTextButton(
                                         onClick = { editing = pr },
                                         enabled = busy.isEmpty() && st != "running",
                                     ) { Text(stringResource(R.string.containers_edit)) }
-                                    TextButton(
+                                    AnimatedTextButton(
                                         onClick = { deleting = pr },
                                         enabled = busy.isEmpty() && st != "running",
                                     ) { Text(stringResource(R.string.containers_delete_profile)) }
                                     // 装入/重装 arun：创建容器时会自动装，但命令行建的容器、
                                     // 装失败的容器、以及换了新版 arun 的容器都要能手动补一次。
                                     // force = true：这是人明确按下的「重装」，不该被版本相同悄悄跳过。
-                                    TextButton(
+                                    AnimatedTextButton(
                                         onClick = {
                                             busy = pr.name
                                             scope.launch {
@@ -447,7 +447,7 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
             // 三个动作整宽竖排：横排会被挤出对话框（和「需要重启」那个弹窗同一个理由）
             confirmButton = {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    TextButton(
+                    AnimatedTextButton(
                         onClick = {
                             deleting = null
                             deleteProfile(pr, deleteRootfs = true)
@@ -455,7 +455,7 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                         enabled = canDeleteRootfs,
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text(stringResource(R.string.containers_delete_profile_full)) }
-                    TextButton(
+                    AnimatedTextButton(
                         onClick = {
                             deleting = null
                             deleteProfile(pr, deleteRootfs = false)
@@ -463,7 +463,7 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                         enabled = busy.isEmpty(),
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text(stringResource(R.string.containers_delete_profile_only)) }
-                    TextButton(
+                    AnimatedTextButton(
                         onClick = { deleting = null },
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text(stringResource(R.string.containers_cancel)) }
@@ -480,8 +480,8 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
  * 而这里没有任何东西需要被禁用——切换本身是无害的。
  */
 @Composable
-private fun TabButton(label: String, selected: Boolean, onClick: () -> Unit) {
-    TextButton(onClick = onClick) {
+private fun TabAnimatedButton(label: String, selected: Boolean, onClick: () -> Unit) {
+    AnimatedTextButton(onClick = onClick) {
         Text(
             label,
             color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,

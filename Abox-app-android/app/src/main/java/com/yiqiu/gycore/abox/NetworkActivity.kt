@@ -26,7 +26,7 @@ class NetworkActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         val alias = intent.getStringExtra(EXTRA_ALIAS).orEmpty()
         setContent {
-            AboxTheme(themeMode = vm.settings.value.theme) {
+            AboxTheme(themeMode = vm.settings.value.theme, themeColor = vm.settings.value.themeColor) {
                 NetworkScreen(vm = vm, alias = alias, onBack = { finish() })
             }
         }

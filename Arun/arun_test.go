@@ -246,3 +246,82 @@ func TestSuperviseStartStopAndRestart(t *testing.T) {
 	}
 	s.Shutdown()
 }
+
+// 周期扫描只补新增：后装的服务被纳入并拉起，用户停掉的旧服务保持 stopped。
+func TestRunitRescanDiscoversNewService(t *testing.T) {
+	if testing.Short() {
+		t.Skip("要等真实子进程")
+	}
+	root := t.TempDir()
+	l := newLayout(root)
+	// 启动前就有的服务，reload 之后手动 stop 掉：周期扫描不能把它拉回来
+	writeRun(t, l, "old", "#!/bin/sh\nsleep 30\n", 0o755)
+	s := newSupervisor(l, os.Stderr)
+	if warn := s.Reload(); len(warn) != 0 {
+		t.Fatalf("定义不该有警告: %v", warn)
+	}
+	if err := s.Start("old"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if err := s.Stop("old"); err != nil {
+		t.Fatal(err)
+	}
+
+	// 容器运行中后装的「服务」（模拟 apt install ssh 后写了定义）
+	writeRun(t, l, "ssh", "#!/bin/sh\nsleep 30\n", 0o755)
+	fresh, warn := s.reloadNew()
+	if len(warn) != 0 {
+		t.Fatalf("加载警告: %v", warn)
+	}
+	if len(fresh) != 1 || fresh[0] != "ssh" {
+		t.Fatalf("新发现的定义不对: %v", fresh)
+	}
+	// 再扫一次：已纳入的不重复报
+	if again, _ := s.reloadNew(); len(again) != 0 {
+		t.Fatalf("同一服务不该被重复报为新增: %v", again)
+	}
+
+	s.StartNew(fresh)
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if fi, _ := s.Get("ssh"); fi.State == string(stRunning) {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if fi, _ := s.Get("ssh"); fi.State != string(stRunning) {
+		t.Errorf("新发现的服务没被自动拉起: %+v", fi)
+	}
+	if fi, _ := s.Get("old"); fi.State != string(stStopped) {
+		t.Errorf("周期扫描不该重启用户停掉的旧服务: %+v", fi)
+	}
+	s.Shutdown()
+}
+
+// 周期扫描发现带 listen 的新服务：握起监听进入 waiting，不直接起进程。
+func TestRunitRescanArmsNewListenService(t *testing.T) {
+	root := t.TempDir()
+	l := newLayout(root)
+	s := newSupervisor(l, os.Stderr)
+	s.Reload()
+	writeRun(t, l, "proxy", "#!/bin/sh\nsleep 30\n", 0o755)
+	if err := os.WriteFile(filepath.Join(l.DefDir, "proxy", "listen"), []byte("127.0.0.1:0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(l.DefDir, "proxy", "forward"), []byte("127.0.0.1:22\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fresh, _ := s.reloadNew()
+	s.StartNew(fresh)
+	fi, ok := s.Get("proxy")
+	if !ok || fi.State != string(stWaiting) || len(fi.Listen) == 0 {
+		t.Fatalf("带 listen 的新服务该进入 waiting 并握监听: %+v", fi)
+	}
+	// waiting 状态不能又被 StartNew 拉起成进程
+	s.StartNew(fresh)
+	if fi, _ := s.Get("proxy"); fi.State != string(stWaiting) {
+		t.Errorf("waiting 服务不该被 StartNew 拉成进程: %+v", fi)
+	}
+	s.Shutdown()
+}

@@ -113,6 +113,9 @@ runit 脚本——那份配置要能跟 rootfs 打包、能手写、能被发行
   没有 [Install] 段的单元在 arun 里按「已启用」处理：容器里没人去 enable，写了就是想跑。
 · 开机拉起（arun init）：先握 socket 监听、再排 timer 班、最后起 service，只拉 enabled
   的单元。静态单元（没有 [Install]）同样会拉起。
+· 周期扫描：监督进程每 3 秒重扫一遍单元目录，容器里后装的服务（apt install ssh 这种）
+  不用重启 arun 就会被发现并纳入管理——新发现的 socket 直接握起监听、service 直接拉起；
+  用户显式 stop 掉的旧单元不受影响。
 
 socket 激活的限制与 runit 模式一致：不设 LISTEN_PID（fork 之后才知道 pid），所以严格
 检查 LISTEN_PID 的程序请用 runit 模式的代理方式；Accept=yes（inetd 风格）暂不支持，
@@ -207,6 +210,9 @@ enable / disable 建删 /etc/runlevels/<级>/<名字> 的 symlink（OpenRC 原�
 · 不做健康检查、不做依赖契约、不管资源限制（容器里没有 cgroup 可用）。
 · reload 只增不删：定义被删掉的服务继续跑（在 ls 里标成 orphan），因为「删了定义
   就把正在跑的进程抽掉」不是 reload 该干的事，那是 arun rm。
+· 周期扫描：常驻监督进程每 3 秒重扫一遍定义目录，容器里后装的服务（apt install ssh
+  这种）不用重启 arun 就会被发现并纳入管理——新发现的按需拉起服务直接握起监听，
+  普通服务直接拉起；用户显式 stop 掉的旧服务不受影响。
 · 改了 run 脚本不会自动重启活着的服务——要不要重启该由人决定，用 arun restart。
 
 

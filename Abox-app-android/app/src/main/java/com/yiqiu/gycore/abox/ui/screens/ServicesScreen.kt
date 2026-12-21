@@ -15,16 +15,17 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Button
+import com.yiqiu.gycore.abox.ui.components.AnimatedButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedIconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedOutlinedButton
+import com.yiqiu.gycore.abox.ui.components.fieldFeedback
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,6 +44,7 @@ import com.yiqiu.gycore.abox.ServiceLogActivity
 import com.yiqiu.gycore.abox.abox.ServiceRow
 import com.yiqiu.gycore.abox.ui.AboxViewModel
 import com.yiqiu.gycore.abox.ui.components.MCard
+import com.yiqiu.gycore.abox.ui.components.RefreshIconButton
 import com.yiqiu.gycore.abox.ui.components.StatusChip
 import com.yiqiu.gycore.abox.ui.components.Tone
 import kotlinx.coroutines.launch
@@ -106,14 +108,12 @@ fun ServicesScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.services_title) + " · " + alias) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    AnimatedIconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.common_back))
                     }
                 },
                 actions = {
-                    IconButton(onClick = { tick++ }, enabled = !busy) {
-                        Icon(Icons.Filled.Refresh, stringResource(R.string.services_refresh))
-                    }
+                    RefreshIconButton(spinning = busy, onClick = { tick++ }, stringResource(R.string.services_refresh))
                 },
             )
         },
@@ -140,7 +140,7 @@ fun ServicesScreen(
                     leadingIcon = { Icon(Icons.Filled.Search, null) },
                     trailingIcon = {
                         if (query.isNotEmpty()) {
-                            IconButton(onClick = { query = "" }) {
+                            AnimatedIconButton(onClick = { query = "" }) {
                                 Icon(
                                     Icons.Filled.Close,
                                     stringResource(R.string.services_search_clear),
@@ -148,14 +148,14 @@ fun ServicesScreen(
                             }
                         }
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().fieldFeedback(),
                 )
             }
             if (missing) {
                 // 没装 arun 是这个页最常见的第一屏：给一个动作，而不是一句错误
                 MCard {
                     Text(stringResource(R.string.services_not_installed), style = MaterialTheme.typography.bodyMedium)
-                    Button(
+                    AnimatedButton(
                         onClick = {
                             busy = true
                             scope.launch {
@@ -214,11 +214,11 @@ fun ServicesScreen(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         // systemd 模式的 active 等价于 runit 的 running（systemd 是默认模式）
-                        Button(
+                        AnimatedButton(
                             onClick = { act("start", row.name) },
                             enabled = !busy && !serviceActive(row.state),
                         ) { Text(stringResource(R.string.services_start)) }
-                        OutlinedButton(
+                        AnimatedOutlinedButton(
                             onClick = { act("stop", row.name) },
                             enabled = !busy && serviceActive(row.state),
                         ) { Text(stringResource(R.string.services_stop)) }
@@ -226,23 +226,23 @@ fun ServicesScreen(
                         // 三种模式统一由 arun 的 SetEnabled 处理（runit 写 down 文件、
                         // systemd 管理 wants symlink、openrc 管 runlevel symlink）。
                         if (row.down) {
-                            Button(
+                            AnimatedButton(
                                 onClick = { act("enable", row.name) },
                                 enabled = !busy,
                             ) { Text(stringResource(R.string.services_enable)) }
                         } else {
-                            OutlinedButton(
+                            AnimatedOutlinedButton(
                                 onClick = { act("disable", row.name) },
                                 enabled = !busy,
                             ) { Text(stringResource(R.string.services_disable)) }
                         }
-                        TextButton(
+                        AnimatedTextButton(
                             onClick = { act("restart", row.name) },
                             enabled = !busy,
                         ) { Text(stringResource(R.string.services_restart)) }
                         // 日志整页显示（ServiceLogActivity），不放弹窗：几百行的日志
                         // 在 AlertDialog 里既挤又费操作，独立页还能顶部刷新重读文件。
-                        TextButton(
+                        AnimatedTextButton(
                             onClick = {
                                 ctx.startActivity(ServiceLogActivity.intent(ctx, alias, row.name))
                             },

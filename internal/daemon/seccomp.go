@@ -83,10 +83,12 @@ func parseSeccompStatus(status string) (mode, filters int) {
 // 容器里 glibc 的程序（bash/dash/coreutils）一启动就踩到应用白名单外的 syscall 被 SIGSYS 杀掉。
 // 所以只在自己是「干净起点」时安装：adb/root 终端、开机服务这类没有继承链的启动路径。
 func installSeccompBlacklist() error {
-	if mode, filters, err := seccompStatus(); err == nil && filters > 0 {
-		fmt.Fprintf(os.Stderr, "abox entry: 已继承 seccomp 过滤器（filters=%d mode=%d），跳过黑名单安装："+
-			"再叠一层会把继承来的策略一起激活，容器里的 glibc 程序会被 SIGSYS；"+
-			"reboot/kexec/模块加载已由 capability bounding set 兜底\n", filters, mode)
+	if _, filters, err := seccompStatus(); err == nil && filters > 0 {
+		// 已继承过滤器链：不再装黑名单。原因是 App 用 `su -c` 拉起 abox 时，Android 应用级
+		// seccomp 链会一路带进容器，su 之后它处于「链还在、mode=0」的休眠状态（glibc 程序
+		// 本来不受影响）；再 prctl(PR_SET_SECCOMP) 会把 mode 切回 FILTER、连带激活继承链，
+		// 容器里 glibc 的程序会被 SIGSYS 杀掉。reboot/kexec/模块加载由 capability bounding
+		// set 兜底。
 		return nil
 	}
 	filters := seccompProgram()

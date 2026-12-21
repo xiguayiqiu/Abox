@@ -424,6 +424,22 @@ func fsName(path string) string {
 	return "fs-0x" + strconv.FormatUint(m, 16)
 }
 
+// fsNoSuid 判断路径所在文件系统是否以 nosuid 挂载。
+//
+// Linux statfs(2) 自 2.6.36 起在 f_flags 里回挂载选项；Android 的 /data 分区常见
+// nosuid 挂载。nosuid 下内核 exec 时直接忽略 setuid 位——sudo/su/passwd 这类程序
+// 即使属主和 suid 位都对（stat 能看到），执行后 euid 也提不到 0，报
+// "effective uid is not 0 ... nosuid option set"。这层 chown/chmod 都救不了，
+// 只能检测并明确提示，否则用户会一直以为是自己的问题。
+func fsNoSuid(path string) bool {
+	var st unix.Statfs_t
+	if err := unix.Statfs(path, &st); err != nil {
+		return false
+	}
+	// Flags 在 32/64 位架构类型不同（uint32/int64），统一转 uint64 比较。
+	return uint64(st.Flags)&uint64(unix.ST_NOSUID) != 0
+}
+
 // fsSpace 返回路径所在文件系统的可用与总容量。
 func fsSpace(path string) (avail, total uint64) {
 	var st unix.Statfs_t

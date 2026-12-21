@@ -15,11 +15,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -57,12 +57,12 @@ fun DoctorScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.doctor_title)) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    AnimatedIconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.common_back))
                     }
                 },
                 actions = {
-                    TextButton(onClick = onRerun, enabled = !loading) {
+                    AnimatedTextButton(onClick = onRerun, enabled = !loading) {
                         Text(stringResource(R.string.doctor_rerun))
                     }
                 },

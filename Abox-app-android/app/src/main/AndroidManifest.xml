@@ -3,6 +3,8 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- 终端设置页的振动预览要现场震一下（VIBRATE 是安装期授予的 normal 权限） -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- 终端入口的「没有实例」强提示走系统通知；Android 13+ 不给这个权限通知会被静默丢掉 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 用户字体在 /storage/emulated/0/Abox/Fonts/：Android 11+ 的分区存储让媒体权限

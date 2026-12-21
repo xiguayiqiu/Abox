@@ -9,6 +9,7 @@
     <string name="install_no_root">未获得 Root：%1$s</string>
     <string name="install_su_unavailable_hint">su 不可用或未授权</string>
     <string name="install_root_granted">已授权</string>
+    <string name="install_root_required">abox 需要 root：二进制要装到 /data/local/abox/bin/abox，容器命名空间也要特权。请先给这台设备授权 root，再回来安装。</string>
     <string name="install_diagnostics_show">查看诊断</string>
     <string name="install_diagnostics_hide">收起诊断</string>
     <string name="install_probe_empty">（无探测记录：su 已就绪或使用了手动配置的路径）</string>

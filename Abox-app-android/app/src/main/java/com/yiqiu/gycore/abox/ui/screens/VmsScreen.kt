@@ -22,17 +22,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import com.yiqiu.gycore.abox.ui.components.AnimatedButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedIconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedSwitch
+import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
+import com.yiqiu.gycore.abox.ui.components.fieldFeedback
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -107,10 +108,10 @@ fun VmsScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                 TabLink(stringResource(R.string.vm_tab_all), selected = showAll) { showAll = true }
                 TabLink(stringResource(R.string.vm_tab_running), selected = !showAll) { showAll = false }
                 Spacer(Modifier.weight(1f))
-                IconButton(onClick = { diskOpen = true }) {
+                AnimatedIconButton(onClick = { diskOpen = true }) {
                     Icon(painterResource(R.drawable.ic_disk), contentDescription = stringResource(R.string.vm_disk))
                 }
-                IconButton(onClick = {
+                AnimatedIconButton(onClick = {
                     scope.launch {
                         vm.refreshVms(showAll)
                     }
@@ -259,7 +260,7 @@ fun VmsScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
             },
             confirmButton = {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    TextButton(
+                    AnimatedTextButton(
                         onClick = {
                             deleting = null
                             scope.launch {
@@ -271,7 +272,7 @@ fun VmsScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                         enabled = canDeleteImage,
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text(stringResource(R.string.vm_delete_full)) }
-                    TextButton(
+                    AnimatedTextButton(
                         onClick = {
                             deleting = null
                             scope.launch {
@@ -283,7 +284,7 @@ fun VmsScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                         enabled = busy.isEmpty(),
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text(stringResource(R.string.vm_delete_record)) }
-                    TextButton(
+                    AnimatedTextButton(
                         onClick = { deleting = null },
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text(stringResource(R.string.vm_cancel)) }
@@ -377,22 +378,22 @@ private fun VmCard(
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             if (row.state == "running") {
-                Button(onClick = onStop, enabled = !busy) { Text(stringResource(R.string.vm_stop)) }
+                AnimatedButton(onClick = onStop, enabled = !busy) { Text(stringResource(R.string.vm_stop)) }
             } else {
-                TextButton(onClick = onStart, enabled = !busy) { Text(stringResource(R.string.vm_start)) }
+                AnimatedTextButton(onClick = onStart, enabled = !busy) { Text(stringResource(R.string.vm_start)) }
             }
-            TextButton(onClick = onConsole, enabled = !busy && row.state == "running") {
+            AnimatedTextButton(onClick = onConsole, enabled = !busy && row.state == "running") {
                 Text(stringResource(R.string.vm_console))
             }
             if (row.vnc) {
-                TextButton(
+                AnimatedTextButton(
                     onClick = onDesktop,
                     enabled = !busy && row.state == "running" && row.vncPort > 0,
                 ) { Text(stringResource(R.string.vm_desktop)) }
             }
-            TextButton(onClick = onDetails) { Text(stringResource(R.string.vm_details)) }
-            TextButton(onClick = onEdit, enabled = !busy) { Text(stringResource(R.string.vm_edit)) }
-            TextButton(onClick = onDelete, enabled = !busy) { Text(stringResource(R.string.vm_delete)) }
+            AnimatedTextButton(onClick = onDetails) { Text(stringResource(R.string.vm_details)) }
+            AnimatedTextButton(onClick = onEdit, enabled = !busy) { Text(stringResource(R.string.vm_edit)) }
+            AnimatedTextButton(onClick = onDelete, enabled = !busy) { Text(stringResource(R.string.vm_delete)) }
         }
     }
 }
@@ -444,7 +445,7 @@ private fun DetailsDialog(vm: AboxViewModel, row: VmRow, onDismiss: () -> Unit) 
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.vm_close)) }
+            AnimatedTextButton(onClick = onDismiss) { Text(stringResource(R.string.vm_close)) }
         },
     )
 }
@@ -524,7 +525,7 @@ private fun CreateVmDialog(vm: AboxViewModel, onDismiss: () -> Unit, onDone: () 
                         label = { Text(stringResource(R.string.vm_field_name)) },
                         singleLine = true,
                         enabled = !starting,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().fieldFeedback(),
                     )
                     OutlinedTextField(
                         value = diskSize,
@@ -533,7 +534,7 @@ private fun CreateVmDialog(vm: AboxViewModel, onDismiss: () -> Unit, onDone: () 
                         placeholder = { Text(stringResource(R.string.vm_disk_size_hint)) },
                         singleLine = true,
                         enabled = !starting,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().fieldFeedback(),
                     )
                     OutlinedTextField(
                         value = iso,
@@ -541,9 +542,9 @@ private fun CreateVmDialog(vm: AboxViewModel, onDismiss: () -> Unit, onDone: () 
                         label = { Text(stringResource(R.string.vm_field_iso)) },
                         singleLine = true,
                         enabled = !starting,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().fieldFeedback(),
                     )
-                    TextButton(onClick = { isoPickerOpen = true }, enabled = !starting) {
+                    AnimatedTextButton(onClick = { isoPickerOpen = true }, enabled = !starting) {
                         Text(stringResource(R.string.vm_pick_image))
                     }
                     OutlinedTextField(
@@ -553,7 +554,7 @@ private fun CreateVmDialog(vm: AboxViewModel, onDismiss: () -> Unit, onDone: () 
                         singleLine = true,
                         enabled = !starting,
                         visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().fieldFeedback(),
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
@@ -563,7 +564,7 @@ private fun CreateVmDialog(vm: AboxViewModel, onDismiss: () -> Unit, onDone: () 
                             singleLine = true,
                             enabled = !starting,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).fieldFeedback(),
                         )
                         OutlinedTextField(
                             value = cpus,
@@ -572,7 +573,7 @@ private fun CreateVmDialog(vm: AboxViewModel, onDismiss: () -> Unit, onDone: () 
                             singleLine = true,
                             enabled = !starting,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).fieldFeedback(),
                         )
                     }
                     Text(stringResource(R.string.vm_field_arch), style = MaterialTheme.typography.labelLarge)
@@ -633,13 +634,13 @@ private fun CreateVmDialog(vm: AboxViewModel, onDismiss: () -> Unit, onDone: () 
                         label = { Text(stringResource(R.string.vm_field_share)) },
                         singleLine = true,
                         enabled = !starting,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().fieldFeedback(),
                     )
-                    TextButton(onClick = { sharePickerOpen = true }, enabled = !starting) {
+                    AnimatedTextButton(onClick = { sharePickerOpen = true }, enabled = !starting) {
                         Text(stringResource(R.string.vm_pick_dir))
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Switch(checked = tablet, onCheckedChange = { tablet = it }, enabled = !starting)
+                        AnimatedSwitch(checked = tablet, onCheckedChange = { tablet = it }, enabled = !starting)
                         Text(
                             stringResource(R.string.vm_field_tablet),
                             style = MaterialTheme.typography.bodyMedium,
@@ -653,10 +654,10 @@ private fun CreateVmDialog(vm: AboxViewModel, onDismiss: () -> Unit, onDone: () 
                         minLines = 2,
                         maxLines = 4,
                         enabled = !starting,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().fieldFeedback(),
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Switch(checked = lan, onCheckedChange = { lan = it }, enabled = !starting)
+                        AnimatedSwitch(checked = lan, onCheckedChange = { lan = it }, enabled = !starting)
                         Text(
                             stringResource(R.string.vm_lan_switch),
                             style = MaterialTheme.typography.bodyMedium,
@@ -664,7 +665,7 @@ private fun CreateVmDialog(vm: AboxViewModel, onDismiss: () -> Unit, onDone: () 
                         )
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Switch(checked = vnc, onCheckedChange = { vnc = it }, enabled = !starting)
+                        AnimatedSwitch(checked = vnc, onCheckedChange = { vnc = it }, enabled = !starting)
                         Text(
                             stringResource(R.string.vm_vnc_switch),
                             style = MaterialTheme.typography.bodyMedium,
@@ -680,26 +681,26 @@ private fun CreateVmDialog(vm: AboxViewModel, onDismiss: () -> Unit, onDone: () 
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(onClick = onDismiss, enabled = !starting) {
+                    AnimatedTextButton(onClick = onDismiss, enabled = !starting) {
                         Text(stringResource(R.string.vm_cancel))
                     }
-                    Button(
+                    AnimatedButton(
                         enabled = !starting,
                         onClick = {
                             error = ""
                             val ports = parsePorts(portsText)
                             when (ports.error) {
-                                PortError.FORMAT -> { error = "bad line: ${ports.badLine}"; return@Button }
-                                PortError.RANGE -> { error = portRangeText; return@Button }
-                                PortError.DUPLICATE -> { error = portDuplicateText; return@Button }
-                                PortError.PROTO -> { error = portProtoText; return@Button }
+                                PortError.FORMAT -> { error = "bad line: ${ports.badLine}"; return@AnimatedButton }
+                                PortError.RANGE -> { error = portRangeText; return@AnimatedButton }
+                                PortError.DUPLICATE -> { error = portDuplicateText; return@AnimatedButton }
+                                PortError.PROTO -> { error = portProtoText; return@AnimatedButton }
                                 null -> Unit
                             }
                             val memMB = mem.toIntOrNull() ?: 0
                             val cpuCount = cpus.toIntOrNull() ?: 0
                             if (memMB < 1 || cpuCount < 1) {
                                 error = resourceInvalidText
-                                return@Button
+                                return@AnimatedButton
                             }
                             starting = true
                             scope.launch {
@@ -794,7 +795,7 @@ private fun parsePorts(text: String): ParsedPorts {
 
 @Composable
 private fun TabLink(label: String, selected: Boolean, onClick: () -> Unit) {
-    TextButton(onClick = onClick) {
+    AnimatedTextButton(onClick = onClick) {
         Text(
             label,
             color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -875,9 +876,9 @@ private fun EditVmDialog(vm: AboxViewModel, row: VmRow, onDismiss: () -> Unit, o
                         label = { Text(stringResource(R.string.vm_field_image)) },
                         singleLine = true,
                         enabled = !busy,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().fieldFeedback(),
                     )
-                    TextButton(onClick = { pickerOpen = true }, enabled = !busy) {
+                    AnimatedTextButton(onClick = { pickerOpen = true }, enabled = !busy) {
                         Text(stringResource(R.string.vm_pick_image))
                     }
                     OutlinedTextField(
@@ -886,9 +887,9 @@ private fun EditVmDialog(vm: AboxViewModel, row: VmRow, onDismiss: () -> Unit, o
                         label = { Text(stringResource(R.string.vm_field_iso)) },
                         singleLine = true,
                         enabled = !busy,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().fieldFeedback(),
                     )
-                    TextButton(onClick = { isoPickerOpen = true }, enabled = !busy) {
+                    AnimatedTextButton(onClick = { isoPickerOpen = true }, enabled = !busy) {
                         Text(stringResource(R.string.vm_pick_image))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -899,7 +900,7 @@ private fun EditVmDialog(vm: AboxViewModel, row: VmRow, onDismiss: () -> Unit, o
                             singleLine = true,
                             enabled = !busy,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).fieldFeedback(),
                         )
                         OutlinedTextField(
                             value = cpus,
@@ -908,7 +909,7 @@ private fun EditVmDialog(vm: AboxViewModel, row: VmRow, onDismiss: () -> Unit, o
                             singleLine = true,
                             enabled = !busy,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).fieldFeedback(),
                         )
                     }
                     Text(stringResource(R.string.vm_field_arch), style = MaterialTheme.typography.labelLarge)
@@ -968,13 +969,13 @@ private fun EditVmDialog(vm: AboxViewModel, row: VmRow, onDismiss: () -> Unit, o
                         label = { Text(stringResource(R.string.vm_field_share)) },
                         singleLine = true,
                         enabled = !busy,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().fieldFeedback(),
                     )
-                    TextButton(onClick = { sharePickerOpen = true }, enabled = !busy) {
+                    AnimatedTextButton(onClick = { sharePickerOpen = true }, enabled = !busy) {
                         Text(stringResource(R.string.vm_pick_dir))
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Switch(checked = tablet, onCheckedChange = { tablet = it }, enabled = !busy)
+                        AnimatedSwitch(checked = tablet, onCheckedChange = { tablet = it }, enabled = !busy)
                         Text(
                             stringResource(R.string.vm_field_tablet),
                             style = MaterialTheme.typography.bodyMedium,
@@ -988,10 +989,10 @@ private fun EditVmDialog(vm: AboxViewModel, row: VmRow, onDismiss: () -> Unit, o
                         minLines = 2,
                         maxLines = 4,
                         enabled = !busy,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().fieldFeedback(),
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Switch(checked = lan, onCheckedChange = { lan = it }, enabled = !busy)
+                        AnimatedSwitch(checked = lan, onCheckedChange = { lan = it }, enabled = !busy)
                         Text(
                             stringResource(R.string.vm_lan_switch),
                             style = MaterialTheme.typography.bodyMedium,
@@ -999,7 +1000,7 @@ private fun EditVmDialog(vm: AboxViewModel, row: VmRow, onDismiss: () -> Unit, o
                         )
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Switch(checked = vnc, onCheckedChange = { vnc = it }, enabled = !busy)
+                        AnimatedSwitch(checked = vnc, onCheckedChange = { vnc = it }, enabled = !busy)
                         Text(
                             stringResource(R.string.vm_vnc_switch),
                             style = MaterialTheme.typography.bodyMedium,
@@ -1011,24 +1012,24 @@ private fun EditVmDialog(vm: AboxViewModel, row: VmRow, onDismiss: () -> Unit, o
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDismiss, enabled = !busy) { Text(stringResource(R.string.vm_cancel)) }
-                    Button(
+                    AnimatedTextButton(onClick = onDismiss, enabled = !busy) { Text(stringResource(R.string.vm_cancel)) }
+                    AnimatedButton(
                         enabled = !busy,
                         onClick = {
                             error = ""
                             val ports = parsePorts(portsText)
                             when (ports.error) {
-                                PortError.FORMAT -> { error = "bad line: ${ports.badLine}"; return@Button }
-                                PortError.RANGE -> { error = portRangeText; return@Button }
-                                PortError.DUPLICATE -> { error = portDuplicateText; return@Button }
-                                PortError.PROTO -> { error = portProtoText; return@Button }
+                                PortError.FORMAT -> { error = "bad line: ${ports.badLine}"; return@AnimatedButton }
+                                PortError.RANGE -> { error = portRangeText; return@AnimatedButton }
+                                PortError.DUPLICATE -> { error = portDuplicateText; return@AnimatedButton }
+                                PortError.PROTO -> { error = portProtoText; return@AnimatedButton }
                                 null -> Unit
                             }
                             val memMB = mem.toIntOrNull() ?: 0
                             val cpuCount = cpus.toIntOrNull() ?: 0
                             if (memMB < 1 || cpuCount < 1) {
                                 error = resourceInvalidText
-                                return@Button
+                                return@AnimatedButton
                             }
                             busy = true
                             val isoTrim = iso.trim()
@@ -1146,9 +1147,9 @@ private fun DiskToolsDialog(vm: AboxViewModel, onDismiss: () -> Unit) {
                                 label = { Text(stringResource(R.string.vm_disk_file)) },
                                 singleLine = true,
                                 enabled = !busy,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().fieldFeedback(),
                             )
-                            TextButton(onClick = { pickerTarget = "resize-file" }, enabled = !busy) {
+                            AnimatedTextButton(onClick = { pickerTarget = "resize-file" }, enabled = !busy) {
                                 Text(stringResource(R.string.vm_pick_image))
                             }
                             OutlinedTextField(
@@ -1158,10 +1159,10 @@ private fun DiskToolsDialog(vm: AboxViewModel, onDismiss: () -> Unit) {
                                 placeholder = { Text(stringResource(R.string.vm_disk_size_hint)) },
                                 singleLine = true,
                                 enabled = !busy,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().fieldFeedback(),
                             )
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Switch(checked = growFS, onCheckedChange = { growFS = it }, enabled = !busy)
+                                AnimatedSwitch(checked = growFS, onCheckedChange = { growFS = it }, enabled = !busy)
                                 Text(
                                     stringResource(R.string.vm_disk_grow_fs),
                                     style = MaterialTheme.typography.bodyMedium,
@@ -1176,9 +1177,9 @@ private fun DiskToolsDialog(vm: AboxViewModel, onDismiss: () -> Unit) {
                                 label = { Text(stringResource(R.string.vm_disk_file)) },
                                 singleLine = true,
                                 enabled = !busy,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().fieldFeedback(),
                             )
-                            TextButton(onClick = { pickerTarget = "format-file" }, enabled = !busy) {
+                            AnimatedTextButton(onClick = { pickerTarget = "format-file" }, enabled = !busy) {
                                 Text(stringResource(R.string.vm_pick_image))
                             }
                             OutlinedTextField(
@@ -1187,7 +1188,7 @@ private fun DiskToolsDialog(vm: AboxViewModel, onDismiss: () -> Unit) {
                                 label = { Text(stringResource(R.string.vm_disk_label)) },
                                 singleLine = true,
                                 enabled = !busy,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().fieldFeedback(),
                             )
                         }
                     }
@@ -1196,8 +1197,8 @@ private fun DiskToolsDialog(vm: AboxViewModel, onDismiss: () -> Unit) {
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDismiss, enabled = !busy) { Text(stringResource(R.string.vm_cancel)) }
-                    Button(
+                    AnimatedTextButton(onClick = onDismiss, enabled = !busy) { Text(stringResource(R.string.vm_cancel)) }
+                    AnimatedButton(
                         enabled = !busy,
                         onClick = {
                             error = ""

@@ -29,6 +29,10 @@ const (
 // 没有这条，一个跑了两天的服务偶发崩一次会从前几次的退避继续累加。
 const stableAfter = 30 * time.Second
 
+// rescanInterval 是周期扫描间隔：容器里后来装的服务（如 apt install ssh）不用重启
+// arun 就会被发现。装包后最多等这么久，新服务就被纳入管理并建立监听。
+const rescanInterval = 3 * time.Second
+
 // backoffSteps 是连续崩溃的重启间隔；超出最后一级就一直用它，
 // 避免起不来的服务把 CPU 打成全速 fork 循环。
 var backoffSteps = []time.Duration{time.Second, 2 * time.Second, 5 * time.Second, 10 * time.Second, 30 * time.Second}
@@ -221,6 +225,92 @@ func (s *Supervisor) armLocked(p *proc) error {
 	go p.act.loop()
 	s.say(msg(kWaiting, p.svc.Name, strings.Join(p.svc.Listen, ",")))
 	return nil
+}
+
+// reloadNew 是周期扫描专用：只把新出现的服务纳入管理，不重扫现有服务。
+//
+// 与 Reload 的区别：Reload（SIGHUP / 手动 reload）会把「停掉的按需拉起服务」重新握起
+// 监听——那是用户明确要求重扫时的语义；周期扫描不该替用户收回「arun stop」的决定，
+// 所以只补新增：新服务照常按需拉起（listen 非空就握监听等第一个连接）。
+// 返回新纳入的服务名与加载警告。
+func (s *Supervisor) reloadNew() (fresh []string, warn []string) {
+	svcs, warn := loadServices(s.layout)
+	ordered, orderWarn := orderServices(svcs)
+	warn = append(warn, orderWarn...)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, svc := range ordered {
+		if _, ok := s.procs[svc.Name]; ok {
+			continue
+		}
+		p := &proc{svc: svc, state: stStopped}
+		if svc.Down {
+			p.state = stDisabled
+		}
+		s.procs[svc.Name] = p
+		if len(svc.Listen) > 0 && p.state == stStopped {
+			if err := s.armLocked(p); err != nil {
+				warn = append(warn, err.Error())
+			}
+		}
+		fresh = append(fresh, svc.Name)
+	}
+	s.order = make([]string, 0, len(ordered))
+	for _, svc := range ordered {
+		s.order = append(s.order, svc.Name)
+	}
+	return fresh, warn
+}
+
+// StartNew 只拉起新发现的、没被停用的服务（周期扫描用）。
+// 与 StartAll 的区别：只处理传入的名字，不会碰用户显式停掉的旧服务。
+func (s *Supervisor) StartNew(names []string) {
+	for _, n := range names {
+		s.mu.Lock()
+		p, ok := s.procs[n]
+		var state state
+		if ok {
+			state = p.state
+		}
+		s.mu.Unlock()
+		if !ok {
+			continue
+		}
+		// 等连接/退避/停用的不抢跑（与 StartAll 同一原则）；
+		// 已在跑的重进入 Start 会幂等短路
+		if state == stBackoff || state == stWaiting || state == stDisabled {
+			continue
+		}
+		if err := s.Start(n); err != nil {
+			s.logf("%s: %v", n, err)
+		}
+	}
+}
+
+// rescanLoop 周期性重扫定义目录：容器里后来装的服务（如 apt install ssh）不用重启
+// arun 就会被发现、拉起或按需建立监听。没有新服务时静默，不重复刷加载警告。
+func (s *Supervisor) rescanLoop() {
+	tick := time.NewTicker(rescanInterval)
+	defer tick.Stop()
+	for {
+		select {
+		case <-s.done:
+			return
+		case <-tick.C:
+			fresh, warn := s.reloadNew()
+			if len(fresh) == 0 {
+				continue
+			}
+			for _, w := range warn {
+				s.say(msg(kSkipPrefix, w))
+			}
+			for _, n := range fresh {
+				s.say(msg(kNewService, n))
+			}
+			s.StartNew(fresh)
+		}
+	}
 }
 
 // StartAll 按依赖顺序拉起所有没被停用的服务。已在跑/在退避/等激活的跳过。

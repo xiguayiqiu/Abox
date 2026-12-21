@@ -121,6 +121,7 @@ func runInitRunit(l Layout) error {
 		s.say(msg(kSkipPrefix, w))
 	}
 	go s.janitor()
+	go s.rescanLoop() // 周期重扫：容器里后装的服务不用重启 arun 也会被发现
 	go s.serveCtl(ln)
 
 	sigs := make(chan os.Signal, 4)

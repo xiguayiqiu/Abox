@@ -34,7 +34,7 @@ class AboutActivity : AppCompatActivity() {
             else -> @Suppress("DEPRECATION") info.versionCode.toString()
         }
         setContent {
-            AboxTheme(themeMode = settings.theme) {
+            AboxTheme(themeMode = settings.theme, themeColor = settings.themeColor) {
                 AboutScreen(
                     versionName = info?.versionName.orEmpty(),
                     versionCode = code,

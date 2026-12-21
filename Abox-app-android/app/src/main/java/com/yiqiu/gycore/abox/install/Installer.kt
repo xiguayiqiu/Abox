@@ -10,6 +10,7 @@ import com.yiqiu.gycore.abox.core.Versions
 import com.yiqiu.gycore.abox.root.AboxBin
 import com.yiqiu.gycore.abox.root.RootShell
 import com.yiqiu.gycore.abox.root.describe
+import java.io.File
 
 /**
  * 把 APK 内置的 abox 二进制装到设备落点 `/data/local/abox/bin/abox`，再链进 root shell 的 PATH。
@@ -141,6 +142,41 @@ echo "OK ${'$'}R"
 """.trimIndent()
 
     /**
+     * 卸载 QEMU 运行时：删除 /data/local/abox/qemu（连同落地残留的临时目录）。
+     *
+     * 与 installQemu 互逆。删的是运行时目录，不是虚拟机：正在跑的 QEMU 进程已把代码
+     * 加载进内存，删目录不影响它继续跑，镜像也不动；但卸载后 `abox vm env` 就报
+     * 没有运行时，新虚拟机起不来。调用方（界面）负责在卸载前确认没有虚拟机在跑，
+     * 这里只做删除本身，每一步写进 LogBus 便于排查。
+     */
+    suspend fun uninstallQemu(session: String = "qemu"): Outcome<String> {
+        val dst = Paths.QEMU_ROOT
+        log(session, "info", tr[R.string.vm_uninstall_start, dst])
+        val script = """
+R=${Paths.quote(Paths.QEMU_ROOT)}
+NEW=${Paths.quote(Paths.QEMU_ROOT_NEW)}
+OLD=${Paths.quote(Paths.QEMU_ROOT_OLD)}
+TMP=${Paths.quote(Paths.QEMU_TARBALL_TMP)}
+if [ ! -e "${'$'}R" ] && [ ! -e "${'$'}NEW" ] && [ ! -e "${'$'}OLD" ] && [ ! -e "${'$'}TMP" ]; then
+  echo "NOTINSTALLED"; exit 1
+fi
+rm -rf "${'$'}R" "${'$'}NEW" "${'$'}OLD" "${'$'}TMP"
+[ -e "${'$'}R" ] || [ -e "${'$'}NEW" ] || [ -e "${'$'}OLD" ] && { echo "FAIL leftover"; exit 1; }
+echo "OK ${'$'}R"
+""".trimIndent()
+        val r = shell.run(script, 60)
+        val out = (r.stdout + r.stderr).trim()
+        if (r.failure != null || r.exitCode != 0 || !r.stdout.contains("OK ")) {
+            val msg = tr[R.string.vm_uninstall_failed, r.failure?.let { describe(it) } ?: out]
+            log(session, "fail", msg)
+            return Outcome.fail(msg)
+        }
+        val msg = tr[R.string.vm_uninstall_ok, dst]
+        log(session, "ok", msg)
+        return Outcome.ok(dst, msg)
+    }
+
+    /**
      * 把内置的 arun 装进一个 rootfs 目录，并放好自启入口。
      *
      * 写四样：`/usr/local/bin/arun`、中英文手册页（`/usr/share/man/man8/arun.8.gz` 与
@@ -216,6 +252,14 @@ echo "OK ${'$'}V"
         st.suResolved = su
         st.suProbeLog = probeLog
 
+        // 无 root：根本装不了 abox（/data/local 那些 root 专属位置访问不到），
+        // 直接标记不可用，不继续探测落点。
+        if (su.isEmpty()) {
+            st.suOk = false
+            return Outcome.ok(st)
+        }
+        st.suOk = true
+
         val linkDirs = Paths.PATH_LINK_DIRS.joinToString(" ")
         val legacyDirs = Paths.LEGACY_MODULE_DIRS.joinToString(" ")
         val legacyBins = listOf(
@@ -288,9 +332,6 @@ exit 0
                 st.aboxVersion = Versions.parse(v.stdout.lineSequence().firstOrNull()?.trim() ?: "")
             }
         }
-        if (!st.suOk) {
-            return Outcome(false, st, error = tr[R.string.install_no_root_grant], exitCode = -1)
-        }
         return Outcome.ok(st)
     }
 
@@ -304,6 +345,12 @@ exit 0
      */
     suspend fun install(session: String = "install"): Outcome<String> {
         val st = settings.load()
+        // 无 root：abox 必须装到 root 域落点 /data/local/abox/bin/abox，装不了直接失败。
+        if (shell.su(st).first.isEmpty()) {
+            val msg = tr[R.string.install_root_check_failed]
+            log(session, "fail", msg)
+            return Outcome.fail(msg)
+        }
         val dst = Paths.BIN
         val embedded = assets.version()
         val srcLabel = if (embedded.isNotEmpty()) embedded else tr[R.string.install_embedded_binary_missing]
@@ -553,6 +600,12 @@ exit 0
      */
     suspend fun cleanup(session: String = "uninstall"): Outcome<String> {
         val st = settings.load()
+        // 无 root：应用沙箱里本就没有装 abox（二进制只装在 root 域落点），无 root 时无需清理。
+        if (shell.su(st).first.isEmpty()) {
+            settings.saveBlocking(st.copy(aboxPath = ""))
+            bin.resetCache()
+            return Outcome.fail(tr[R.string.install_bin_not_found])
+        }
         val linkDirs = Paths.PATH_LINK_DIRS.joinToString(" ")
         val script = """
 B=${Paths.quote(Paths.BIN)}

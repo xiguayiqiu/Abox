@@ -52,7 +52,9 @@ type Request struct {
 	Cols    int      `json:"cols,omitempty"`
 	Rows    int      `json:"rows,omitempty"`
 	Shell   string   `json:"shell,omitempty"`
-	Env     []string `json:"env,omitempty"`
+	// User 是这次会话要用的容器账号（enter 的 -u）；空表示用实例默认用户。
+	User string   `json:"user,omitempty"`
+	Env  []string `json:"env,omitempty"`
 	// EnvFallback 是客户端语言一类的兜底环境：容器自己的 /etc/environment、
 	// profile/rc 优先，客户端只在容器没配置时生效；-e 显式值仍走 Env 并压过一切。
 	EnvFallback []string `json:"env_fallback,omitempty"`

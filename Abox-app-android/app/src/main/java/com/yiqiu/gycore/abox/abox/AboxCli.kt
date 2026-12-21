@@ -367,11 +367,14 @@ class AboxCli(
      */
     suspend fun removeRootfs(path: String): Outcome<String> {
         if (path.isEmpty()) return Outcome.fail(tr[R.string.abox_remove_rootfs_empty])
-        if (Paths.DELETABLE_ROOTFS_ROOTS.none { path.startsWith("$it/") }) {
-            return Outcome.fail(tr[R.string.abox_remove_rootfs_outside_home, path, Paths.ROOTFS_ROOT])
+        val roots = Paths.DELETABLE_ROOTFS_ROOTS
+        if (roots.none { path.startsWith("$it/") }) {
+            return Outcome.fail(
+                tr[R.string.abox_remove_rootfs_outside_home, path, Paths.ROOTFS_ROOT],
+            )
         }
         // shell 侧再挡一次：路径是拼进脚本的，不能只信 Kotlin 的判断
-        val casePattern = Paths.DELETABLE_ROOTFS_ROOTS.joinToString("|") { "${it}/*" }
+        val casePattern = roots.joinToString("|") { "${it}/*" }
         val script = buildString {
             append("p=").append(Paths.quote(path)).append("\n")
             append("case \"\$p\" in $casePattern) ;; *) echo BADPATH; exit 0;; esac\n")
@@ -383,7 +386,9 @@ class AboxCli(
         val out = r.stdout
         when {
             out.contains("BADPATH") ->
-                return Outcome.fail(tr[R.string.abox_remove_rootfs_outside_home, path, Paths.ROOTFS_ROOT])
+                return Outcome.fail(
+                    tr[R.string.abox_remove_rootfs_outside_home, path, Paths.ROOTFS_ROOT],
+                )
             out.contains("KEEP ") -> return Outcome.fail(tr[R.string.abox_remove_rootfs_blocked, path])
         }
         return Outcome.ok(path)
@@ -441,20 +446,39 @@ class AboxCli(
     /**
      * 容器进程正在监听的端口（tcp LISTEN + udp 已绑定）。
      *
-     * 共享 netns 下 `/proc/net/tcp` 是整机的监听表，所以取数时带上 `id -u`，
-     * 由 [ProcNet.parse] 按 uid 只留容器自己的（root 或实例的 -u 账号）。
+     * 优先用 `ss -lntup`：一条命令就带回进程名，且只要几十毫秒。共享 netns 下它是整机的
+     * 监听表，所以还要按 uid 过滤——ss 的行里有 pid，容器里再逐个读 `/proc/<pid>/status`
+     * 的 Uid 与 `id -u` 比对，由 [ProcNet.parseSs] 只留容器自己的（root 或实例的 -u 账号）。
+     *
+     * 回退路径是 `/proc/net/tcp{,6}`（Alpine/busybox 等没有 ss 的 rootfs），
+     * 由 [ProcNet.parse] 解析；共享 netns 下表带 uid 列，天然按 uid 过滤，但没有进程名。
      */
     suspend fun networkPorts(name: String): Outcome<List<PortListen>> {
         // 标记行必须用双引号：单引号会让 $(id -u) 原样输出，uid 过滤就失效了
-        val cmd = "echo \"# me ${'$'}(id -u)\"; " +
+        val cmd = "if command -v ss >/dev/null 2>&1; then " +
+            "echo \"# ss me ${'$'}(id -u)\"; " +
+            "ss -lntup 2>/dev/null; " +
+            "echo \"# uid\"; " +
+            // 只保留容器自己的进程：容器里 chroot 后 /proc/<pid>/exe 指向容器内路径
+            // （/usr/sbin/nginx 之类），Android 原生进程是 /system、/vendor、/apex 等宿主路径
+            "for p in ${'$'}(ss -lntup 2>/dev/null | grep -o \"pid=[0-9]*\" | cut -d= -f2 | sort -un); do " +
+            "e=${'$'}(readlink /proc/${'$'}p/exe 2>/dev/null) || continue; " +
+            "case ${'$'}e in " +
+            "/system/*|/apex/*|/vendor/*|/product/*|/odm/*|/init|/bin/adbd) continue;; esac; " +
+            "u=${'$'}(sed -n \"s/^Uid:[[:space:]]*//p\" /proc/${'$'}p/status 2>/dev/null); " +
+            "u=${'$'}(echo ${'$'}u | tr -s ' '); " +
+            "[ -n \"${'$'}u\" ] && echo \"${'$'}p ${'$'}u\"; done; " +
+            "else " +
+            "echo \"# me ${'$'}(id -u)\"; " +
             "for f in /proc/net/tcp /proc/net/tcp6; do [ -r ${'$'}f ] && echo \"# tcp\" && sed 1d ${'$'}f; done; " +
-            "for f in /proc/net/udp /proc/net/udp6; do [ -r ${'$'}f ] && echo \"# udp\" && sed 1d ${'$'}f; done"
+            "for f in /proc/net/udp /proc/net/udp6; do [ -r ${'$'}f ] && echo \"# udp\" && sed 1d ${'$'}f; done; " +
+            "fi"
         val r = exec(name, cmd)
         if (!r.ok) return Outcome.fail(r.error ?: tr[R.string.abox_exec_failed])
         val obj = r.data as? JsonObject ?: return Outcome.fail(tr[R.string.abox_bad_output])
         val out = (obj["stdout"] as? JsonPrimitive)?.content.orEmpty()
         if (out.isEmpty()) return Outcome.fail(tr[R.string.abox_procnet_missing])
-        return Outcome.ok(ProcNet.parse(out))
+        return Outcome.ok(ProcNet.parseAny(out))
     }
 
     /** 在容器里跑一条 `arun …` 并解开 abox exec 的那层 JSON。 */
@@ -521,6 +545,7 @@ class AboxCli(
         }
         if (b.isEmpty()) return Outcome.fail(tr[R.string.abox_bin_unavailable])
 
+        // 解包区：新建容器时压缩包解到 /data/local/Abox/Rootfs/<别名>/，方案记的 source 就是这个目录。
         val dst = Paths.ROOTFS_ROOT + "/" + name
         val args = (listOf(Paths.quote(b)) + listOf("rootfs", src, dst, "--force").map { Paths.quote(it) })
             .joinToString(" ")

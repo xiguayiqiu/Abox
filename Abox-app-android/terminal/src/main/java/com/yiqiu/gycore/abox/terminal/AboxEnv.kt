@@ -116,7 +116,8 @@ object AboxEnv {
         synchronized(this) {
             aboxCache?.let { return it }
             val su = resolveSu() ?: return null
-            val list = ABOX_CANDIDATES.joinToString(" ") { shellQuote(it) }
+            val candidates = ABOX_CANDIDATES
+            val list = candidates.joinToString(" ") { shellQuote(it) }
             val script = """
 for p in $list ; do
   # 解包丢了执行位的情况很常见（zip 里 0755、落地 0644）：补一次再判

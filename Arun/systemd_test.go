@@ -336,6 +336,105 @@ func TestSystemdReloadPicksUpNewUnit(t *testing.T) {
 	}
 }
 
+// 周期扫描只拉起新发现的单元：已 enable 的新单元被 start，旧的停用单元不受影响。
+func TestSystemdRescanDiscoversAndStartsNewUnit(t *testing.T) {
+	root := t.TempDir()
+	l := newLayout(root)
+	// 启动前就有的单元，reload 之后手动 stop 掉：周期扫描不能把它拉回来
+	writeServiceUnit(t, l, "old.service", "/bin/sleep 60", "Restart=no\n")
+	enableUnit(t, l, "old.service")
+	s := newSdSupervisor(l, os.Stderr)
+	if warn := s.Reload(); len(warn) != 0 {
+		t.Fatalf("reload 警告: %v", warn)
+	}
+	s.takeNewNames() // 初始扫到 old.service 算「已有」，清掉记录只盯之后新增的
+	if err := s.Stop("old.service"); err != nil {
+		t.Fatal(err)
+	}
+
+	// 容器运行中后装的单元（模拟 apt install ssh）：Enable=true
+	writeServiceUnit(t, l, "ssh.service", "/bin/sleep 60", "Restart=no\n")
+	enableUnit(t, l, "ssh.service")
+	warn := s.Reload()
+	if len(warn) != 0 {
+		t.Fatalf("reload 警告: %v", warn)
+	}
+	fresh := s.takeNewNames()
+	if len(fresh) != 1 || fresh[0] != "ssh.service" {
+		t.Fatalf("新发现的单元不对: %v", fresh)
+	}
+	// 取走后记录清空：再 reload 不会重复返回同一批
+	s.Reload()
+	if again := s.takeNewNames(); len(again) != 0 {
+		t.Fatalf("同一单元不该被重复报为新增: %v", again)
+	}
+
+	// StartNew 只拉新单元：ssh.service 起来，用户停掉的 old.service 保持 inactive
+	s.StartNew(fresh)
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if fi, _ := s.Get("ssh.service"); fi.State == string(sdActive) {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if fi, _ := s.Get("ssh.service"); fi.State != string(sdActive) {
+		t.Errorf("新发现的单元没被自动拉起: %+v", fi)
+	}
+	if fi, _ := s.Get("old.service"); fi.State != string(sdInactive) {
+		t.Errorf("周期扫描不该重启用户停掉的旧单元: %+v", fi)
+	}
+	s.Shutdown()
+}
+
+// 没有 [Install] 也没 enable 的新单元：被发现但不自动拉起（等待用户 enable）。
+func TestSystemdRescanLeavesDisabledNewUnit(t *testing.T) {
+	root := t.TempDir()
+	l := newLayout(root)
+	s := newSdSupervisor(l, os.Stderr)
+	s.Reload()
+	writeServiceUnit(t, l, "opt.service", "/bin/sleep 60", "Restart=no\n")
+	if warn := s.Reload(); len(warn) != 0 {
+		t.Fatalf("reload 警告: %v", warn)
+	}
+	fresh := s.takeNewNames()
+	s.StartNew(fresh)
+	if fi, ok := s.Get("opt.service"); !ok || fi.State != string(sdInactive) {
+		t.Errorf("未 enable 的新单元不该被自动拉起: %+v", fi)
+	}
+}
+
+// 带 ListenStream 的 socket 单元：周期扫描发现后按需拉起（waiting 握监听，不起进程）。
+func TestSystemdRescanArmsNewSocket(t *testing.T) {
+	root := t.TempDir()
+	l := newLayout(root)
+	s := newSdSupervisor(l, os.Stderr)
+	s.Reload()
+	// socket 单元要有 [Install] 才能被 enable 并按需拉起；监听路径落在测试根里（/run 只读）
+	body := "[Unit]\nDescription=ssh.socket\n\n[Socket]\nListenStream=" + filepath.Join(root, "run", "ssh-test.sock") + "\nAccept=no\n[Install]\nWantedBy=multi-user.target\n"
+	writeUnit(t, l, "ssh.socket", body)
+	enableUnit(t, l, "ssh.socket")
+	s.Reload()
+	fresh := s.takeNewNames()
+	s.StartNew(fresh)
+	fi, ok := s.Get("ssh.socket")
+	if !ok || fi.State != string(sdWaiting) {
+		t.Fatalf("新 socket 单元该进入 waiting 并握监听: %+v", fi)
+	}
+	s.Shutdown()
+}
+
+func enableUnit(t *testing.T, l Layout, name string) {
+	t.Helper()
+	dir := filepath.Join(l.systemdWantsDir(), "multi-user.target.wants")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(l.systemdUnitDirs()[0], name), filepath.Join(dir, name)); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // systemd 模式的 ctl socket 探活：resolveMode 该优先认 systemd。
 func TestResolveModeWithRunningSupervisor(t *testing.T) {
 	root := t.TempDir()

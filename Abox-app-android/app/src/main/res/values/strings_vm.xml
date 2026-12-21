@@ -22,9 +22,12 @@
     <string name="vm_runtime_missing">No QEMU runtime on this device: %1$s</string>
     <string name="vm_runtime_install">Install QEMU runtime</string>
     <string name="vm_runtime_reinstall">Reinstall runtime</string>
+    <string name="vm_runtime_uninstall">Uninstall runtime</string>
+    <string name="vm_runtime_uninstall_title">Uninstall QEMU runtime?</string>
+    <string name="vm_runtime_uninstall_body">Removes %1$s. Virtual machines that are running keep running (the runtime is already loaded in memory), but new VMs cannot start until you reinstall the runtime.</string>
+    <string name="vm_runtime_uninstall_running">Stop running VMs before uninstalling the runtime.</string>
     <string name="vm_runtime_not_embedded">This APK does not embed the QEMU runtime (run "make qemu" before building the APK).</string>
     <string name="vm_runtime_loading">Checking runtime…</string>
-    <string name="vm_runtime_reinstall_abox">Reinstall abox binary</string>
 
     <!-- List -->
     <string name="vm_empty_title">No virtual machines yet</string>
@@ -92,6 +95,10 @@
     <string name="vm_install_failed">Could not install the QEMU runtime: %1$s</string>
     <string name="vm_install_ok">QEMU runtime installed at %1$s</string>
     <string name="vm_install_ok_version">QEMU runtime installed at %1$s (%2$s)</string>
+    <string name="vm_uninstall_start">Uninstalling QEMU runtime from %1$s…</string>
+    <string name="vm_uninstall_ok">QEMU runtime uninstalled from %1$s</string>
+    <string name="vm_uninstall_failed">Could not uninstall the QEMU runtime: %1$s</string>
+    <string name="vm_uninstall_running">Stop running VMs before uninstalling the runtime: %1$s</string>
     <string name="vm_edit">Edit</string>
     <string name="vm_edit_title">Edit %1$s</string>
     <string name="vm_save">Save</string>

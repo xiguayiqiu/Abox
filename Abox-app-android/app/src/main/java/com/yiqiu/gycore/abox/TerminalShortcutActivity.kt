@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.yiqiu.gycore.abox.abox.InstanceRow
+import com.yiqiu.gycore.abox.terminal.AboxEnv
 import com.yiqiu.gycore.abox.terminal.TerminalActivity
 import com.yiqiu.gycore.abox.ui.components.dialogStayOpen
 
@@ -52,6 +53,9 @@ class TerminalShortcutActivity : AppCompatActivity() {
             finish()
             return
         }
+        // 深链/桌面快捷方式直接进终端时不经过 ViewModel 的 openTerminal，
+        // 这里同步一次终端模块的探测缓存，避免残留上一次会话的旧结果。
+        AboxEnv.resetCaches()
 
         val name = intent?.data?.getQueryParameter("name")
             ?: intent.getStringExtra(EXTRA_NAME)

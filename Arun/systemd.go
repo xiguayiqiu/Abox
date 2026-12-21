@@ -64,6 +64,9 @@ type sdSupervisor struct {
 	procs  map[string]*sdProc
 	order  []string
 	bootAt time.Time
+	// newNames 是最近一次 Reload 里新发现的单元（周期扫描据此只拉起新增的）。
+	// 与 runit 的 reloadNew 同理：周期扫描不该碰用户显式停掉的旧服务。
+	newNames []string
 
 	stopping bool
 	done     chan struct{}
@@ -99,6 +102,7 @@ func runSdInit(l Layout) error {
 		s.say(msg(kSkipPrefix, w))
 	}
 	go s.janitor()
+	go s.rescanLoop() // 周期重扫：容器里后装的单元不用重启 arun 也会被发现
 	go serveCtl(ln, s)
 
 	sigs := make(chan os.Signal, 4)
@@ -147,6 +151,7 @@ func (s *sdSupervisor) reloadLocked() []string {
 			continue
 		}
 		s.procs[u.Name] = &sdProc{unit: u, state: sdInactive}
+		s.newNames = append(s.newNames, u.Name)
 	}
 	s.order = make([]string, 0, len(units))
 	for _, u := range units {
@@ -924,6 +929,62 @@ func (s *sdSupervisor) StartAll() {
 					s.logf("%s: %v", n, err)
 				}
 			}
+		}
+	}
+}
+
+// takeNewNames 取走最近一次 Reload 里新发现的单元名并清空记录。
+// 周期扫描据此只拉起新增的单元，不碰用户显式停掉的旧服务。
+func (s *sdSupervisor) takeNewNames() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := s.newNames
+	s.newNames = nil
+	return out
+}
+
+// StartNew 只启动新发现的单元（周期扫描用）。语义与 StartAll 对单个单元一致：
+// socket 握监听、timer 排班、service 起进程，静态单元与 [Install] 单元一视同仁。
+func (s *sdSupervisor) StartNew(names []string) {
+	for _, kind := range []string{"socket", "timer", "service"} {
+		for _, n := range names {
+			s.mu.Lock()
+			var goStart bool
+			if p, ok := s.procs[n]; ok {
+				goStart = p.unit.Kind == kind && p.unit.Enabled && p.state == sdInactive && !p.busy
+			}
+			s.mu.Unlock()
+			if goStart {
+				if err := s.Start(n); err != nil {
+					s.logf("%s: %v", n, err)
+				}
+			}
+		}
+	}
+}
+
+// rescanLoop 周期性重扫单元目录：容器里后来装的服务（如 apt install ssh）不用重启
+// arun 就会被发现、拉起或按需建立监听。没有新单元时静默，不重复刷加载警告。
+func (s *sdSupervisor) rescanLoop() {
+	tick := time.NewTicker(rescanInterval)
+	defer tick.Stop()
+	for {
+		select {
+		case <-s.done:
+			return
+		case <-tick.C:
+			warn := s.Reload()
+			fresh := s.takeNewNames()
+			if len(fresh) == 0 {
+				continue
+			}
+			for _, w := range warn {
+				s.say(msg(kSkipPrefix, w))
+			}
+			for _, n := range fresh {
+				s.say(msg(kNewService, n))
+			}
+			s.StartNew(fresh)
 		}
 	}
 }

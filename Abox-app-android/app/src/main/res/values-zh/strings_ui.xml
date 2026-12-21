@@ -317,6 +317,13 @@
     <string name="settings_theme_light">浅色</string>
     <string name="settings_theme_dark">深色</string>
     <string name="settings_theme_sub">Material 3 基线配色（Purple 40/80），明暗双方案。</string>
+    <string name="settings_sec_theme_color">亮色配色</string>
+    <string name="settings_theme_color_default">默认</string>
+    <string name="settings_theme_color_green">墨绿</string>
+    <string name="settings_theme_color_blue">亮蓝</string>
+    <string name="settings_theme_color_orange">暖橙</string>
+    <string name="settings_theme_color_red">绯红</string>
+    <string name="settings_theme_color_teal">青蓝</string>
     <string name="settings_sec_container_defaults">新建容器默认值</string>
     <string name="settings_default_net_title">默认共享网络 (--net)</string>
     <string name="settings_default_dns">默认 DNS</string>
@@ -468,5 +475,4 @@
     <string name="welcome_steps_item3_body">在「容器」页新建实例，进 shell 请用「设置 → 内置终端 → 打开终端」。首次执行会弹出 Root 授权。</string>
     <string name="welcome_steps_guide_btn">轻松使用指南（五步 + 命令速查）</string>
     <string name="welcome_steps_note">这些步骤之后都能重做：设置页 → 「安装」标签里有安装卡片与版本更新，「环境」标签里能改 abox 路径与 su。</string>
-
 </resources>

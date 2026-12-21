@@ -16,7 +16,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.yiqiu.gycore.abox.R
 import com.yiqiu.gycore.abox.abox.InstanceRow
@@ -40,8 +41,10 @@ import com.yiqiu.gycore.abox.ui.components.LanChip
 import com.yiqiu.gycore.abox.ui.components.MCard
 import com.yiqiu.gycore.abox.ui.components.Mono
 import com.yiqiu.gycore.abox.ui.components.PortChip
+import com.yiqiu.gycore.abox.ui.components.RefreshIconButton
 import com.yiqiu.gycore.abox.ui.components.StatusChip
 import com.yiqiu.gycore.abox.ui.components.Tone
+import kotlinx.coroutines.delay
 
 /**
  * 一个容器的网络页：模式、局域网地址、容器进程真正在监听的端口、以及 --fd 声明的端口。
@@ -49,6 +52,9 @@ import com.yiqiu.gycore.abox.ui.components.Tone
  * 分成这三块是因为它们各自回答不同的问题：「有没有网」、「从哪儿能连上」、
  * 「现在真的有人连着」。`--fd` 那一栏只是声明，abox 不做映射也不下发规则——
  * 把它和真实监听放一栏会让人以为声明过就等于通了。
+ *
+ * 真实监听每 3 秒自动刷新（与 arun 的服务重扫同一节奏），服务起来/退出后端口列表
+ * 自己跟着变，不用手动点刷新；右上角的按钮仍然可以立刻刷一次。
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -68,12 +74,26 @@ fun NetworkScreen(
 
     LaunchedEffect(alias, tick) {
         busy = true
-        val list = c.cli.instances(all = false)
-        row = list.data.orEmpty().firstOrNull { it.name == alias }
-        val p = c.cli.networkPorts(alias)
-        ports = p.data.orEmpty()
-        note = if (!p.ok) p.error.orEmpty() else ""
-        busy = false
+        try {
+            val list = c.cli.instances(all = false)
+            row = list.data.orEmpty().firstOrNull { it.name == alias }
+            val p = c.cli.networkPorts(alias)
+            ports = p.data.orEmpty()
+            note = if (!p.ok) p.error.orEmpty() else ""
+        } catch (t: Throwable) {
+            // 探测过程任何一步出错都不能把页面钉死在 loading 上：显示错误，等下一轮自动重试。
+            note = t.message ?: t.javaClass.simpleName
+        } finally {
+            busy = false
+        }
+    }
+
+    // 实时：进入页面后每 3 秒自动刷一次，直到离开页面。
+    LaunchedEffect(alias) {
+        while (true) {
+            delay(3_000)
+            tick++
+        }
     }
 
     Scaffold(
@@ -81,14 +101,12 @@ fun NetworkScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.network_title) + " · " + alias) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    AnimatedIconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.common_back))
                     }
                 },
                 actions = {
-                    IconButton(onClick = { tick++ }, enabled = !busy) {
-                        Icon(Icons.Filled.Refresh, stringResource(R.string.network_refresh))
-                    }
+                    RefreshIconButton(spinning = busy, onClick = { tick++ }, stringResource(R.string.network_refresh))
                 },
             )
         },
@@ -126,7 +144,13 @@ fun NetworkScreen(
                 )
             }
 
-            MCard(title = stringResource(R.string.network_listening_title)) {
+            MCard(title = stringResource(R.string.network_listening_title), actions = {
+                Text(
+                    stringResource(R.string.network_listening_live),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }) {
                 if (note.isNotEmpty()) {
                     Text(note, style = MaterialTheme.typography.bodySmall)
                 } else if (ports.isEmpty() && !busy) {
@@ -167,7 +191,7 @@ fun NetworkScreen(
     }
 }
 
-/** 一条真实监听：端口 + 协议 + 绑定地址 + 「局域网能不能连上」。 */
+/** 一条真实监听：服务（进程）+ 协议/端口 + 绑定地址 + 「局域网能不能连上」。 */
 @Composable
 private fun PortRow(item: PortListen) {
     Row(
@@ -175,12 +199,12 @@ private fun PortRow(item: PortListen) {
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Mono(item.port.toString())
         Text(
-            item.proto,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            item.process.ifEmpty { "?" },
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
         )
+        Mono("${item.proto}:${item.port}")
         Text(
             item.bind,
             style = MaterialTheme.typography.bodySmall,

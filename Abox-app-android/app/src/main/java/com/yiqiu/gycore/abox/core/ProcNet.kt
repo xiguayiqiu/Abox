@@ -13,6 +13,8 @@ data class PortListen(
     val bind: String,
     /** 绑在全地址上（0.0.0.0 / :: / ::ffff:0.0.0.0）才算局域网可达；只绑 127.x 就不是。 */
     val lanReachable: Boolean,
+    /** 持有这个监听 socket 的进程名（comm），来自 `/proc/<pid>/comm`；查不到就为空。 */
+    val process: String = "",
 )
 
 object ProcNet {
@@ -26,7 +28,13 @@ object ProcNet {
      *    0: 0000...0000:4DEF 0000...:0000 0A ... 10197 0 225554 1 ...
      * # udp
      *   445: 00000000:AB61 00000000:0000 87 ... 1001 0 34977 2 ...
+     * # proc
+     *   225554 1234 sshd
+     *   2396282 1234 nginx
      * ```
+     *
+     * `# proc` 段是 `inode pid comm` 三列，由 shell 遍历每个进程的 fd 目录里的
+     * `socket:[inode]` 链接得到，用来把监听 socket 反查回持有它的进程（即服务名）。
      *
      * 为什么在 Kotlin 里解析而不是容器里 awk：容器里 `awk` 的实现随发行版变（busybox /
      * mawk / gawk 对 `-v` 与转义的处理不完全一致），而 `/proc/net/tcp` 的字段布局是内核
@@ -38,8 +46,29 @@ object ProcNet {
     fun parse(text: String): List<PortListen> {
         var proto = ""
         var me = -1
+        val inodeProc = HashMap<String, String>()
         val out = ArrayList<PortListen>()
         val seen = HashSet<String>()
+
+        // 第一遍只收 # proc 段：监听行比它先到，单循环里 inode→comm 映射还没填好，
+        // 等全部 proc 行读完再回头给监听行配对。
+        var inProc = false
+        for (raw in text.lineSequence()) {
+            val line = raw.trim()
+            if (line.startsWith("# ")) {
+                inProc = line.substring(2).trim() == "proc"
+                continue
+            }
+            if (!inProc) continue
+            // inode 十进制 ／ pid ／ comm（comm 里可能有空格，取前两列剩下的拼回）
+            val f = line.split(' ').filter { it.isNotEmpty() }
+            if (f.size >= 3) {
+                inodeProc[f[0]] = f.subList(2, f.size).joinToString(" ")
+            }
+        }
+
+        // 第二遍处理监听行
+        proto = ""
         for (raw in text.lineSequence()) {
             val line = raw.trim()
             if (line.isEmpty()) continue
@@ -52,7 +81,7 @@ object ProcNet {
                 continue
             }
             val f = line.split(' ').filter { it.isNotEmpty() }
-            if (f.size < 8 || proto.isEmpty()) continue
+            if (f.size < 10 || proto.isEmpty() || proto == "proc") continue
             val uid = f[7].toIntOrNull() ?: continue
             if (uid != 0 && uid != me) continue
             val st = f[3]
@@ -68,9 +97,118 @@ object ProcNet {
             val base = proto.substringBefore("6")
             val bind = describeBind(hexAddr)
             if (!seen.add("$base/$port/$bind")) continue
-            out.add(PortListen(base, port, bind, isWildcard(hexAddr)))
+            out.add(PortListen(base, port, bind, isWildcard(hexAddr), inodeProc[f[9]] ?: ""))
         }
         return out.sortedWith(compareBy({ it.proto }, { it.port }))
+    }
+
+    /**
+     * `ss -lntup` 输出的解析入口：命令输出以 `# ss me <uid>` 开头走这里，否则走 [parse]。
+     *
+     * 输入格式：
+     * ```
+     * # ss me 0
+     * Netid  State  Recv-Q Send-Q  Local Address:Port  Peer Address:Port  Process
+     * tcp    LISTEN 0      128     0.0.0.0:22          0.0.0.0:*  users:(("sshd",pid=6235,fd=6))
+     * tcp    LISTEN 0      511     *:80                *:*        users:(("apache2",pid=6233,fd=4))
+     * # uid
+     * 6235 0  0  0  0
+     * 6233 0  0  0  0
+     * ```
+     *
+     * ss 是整机的监听表（共享 netns），行里的 pid 在 `# uid` 段映射回 uid，
+     * 只留 uid 为 0 或 `# ss me` 那行（容器自己的）的行。
+     */
+    fun parseSs(text: String): List<PortListen> {
+        var me = -1
+        var inUid = false
+        val uidOf = HashMap<String, Int>()
+        val rows = ArrayList<SsRow>()
+        for (raw in text.lineSequence()) {
+            val line = raw.trim()
+            if (line.isEmpty()) continue
+            if (line.startsWith("# ")) {
+                val rest = line.substring(2).trim()
+                when {
+                    rest.startsWith("ss me ") -> me = rest.substring(6).trim().toIntOrNull() ?: -1
+                    rest == "uid" -> inUid = true
+                    else -> inUid = false
+                }
+                continue
+            }
+            if (inUid) {
+                val f = line.split(Regex("\\s+")).filter { it.isNotEmpty() }
+                if (f.size >= 2) uidOf[f[0]] = f[1].toIntOrNull() ?: -1
+                continue
+            }
+            if (line.startsWith("Netid")) continue // 表头
+            val f = line.split(Regex("\\s+")).filter { it.isNotEmpty() }
+            if (f.size < 6) continue
+            val ssRow = parseSsRow(f)
+            if (ssRow != null) rows += ssRow
+        }
+        val seen = HashSet<String>()
+        val out = ArrayList<PortListen>()
+        for (row in rows) {
+            // 行的任意一个 pid 命中容器 uid（root 或 me）才算容器的监听
+            val mine = row.pids.any { uidOf[it] == 0 || uidOf[it] == me }
+            if (!mine) continue
+            if (!seen.add("${row.proto}/${row.port}/${row.bind}")) continue
+            out.add(PortListen(row.proto, row.port, row.bind, row.lanReachable, row.process))
+        }
+        return out.sortedWith(compareBy({ it.proto }, { it.port }))
+    }
+
+    private data class SsRow(
+        val proto: String,
+        val port: Int,
+        val bind: String,
+        val lanReachable: Boolean,
+        val process: String,
+        val pids: List<String>,
+    )
+
+    /** 解析一行 ss 输出：Netid State RecvQ SendQ Local Peer [Process...] */
+    private fun parseSsRow(f: List<String>): SsRow? {
+        if (f.size < 5) return null
+        val netid = f[0].lowercase()
+        val state = f[1]
+        val proto = netid.substringBefore("6")
+        val local = f[4]
+        // 只留 tcp 的 LISTEN 与 udp 的 UNCONN（已绑定）
+        val listening = if (proto == "tcp") state == "LISTEN" else state == "UNCONN"
+        if (!listening) return null
+        val idx = local.lastIndexOf(':')
+        if (idx <= 0 || idx == local.length - 1) return null
+        val port = local.substring(idx + 1).toIntOrNull() ?: return null
+        if (port <= 0 || port > 65535) return null
+        var bind = local.substring(0, idx)
+        bind = bind.removePrefix("[").removeSuffix("]").substringBefore("%")
+        // ss 的 `*` 是 v6 双栈通配，归一成 0.0.0.0 与 /proc/net 路径显示一致
+        if (bind == "*") bind = "0.0.0.0"
+        val lan = isSsWildcard(bind)
+        // Process 列（f[6..]）形如 users:(("sshd",pid=6235,fd=6),...)
+        val procCol = if (f.size > 6) f.subList(6, f.size).joinToString(" ") else ""
+        val name = Regex("\\(\\(\"([^\"]+)\"").find(procCol)?.groupValues?.get(1) ?: ""
+        val pids = Regex("pid=(\\d+)").findAll(procCol).map { it.groupValues[1] }.toList()
+        return SsRow(proto, port, bind, lan, name, pids)
+    }
+
+    /** ss 的 Local 列：`0.0.0.0`、`::`、`*`（v4/v6 双栈通配）与 v4-mapped 全零算局域网可达。 */
+    private fun isSsWildcard(bind: String): Boolean = when (bind) {
+        "0.0.0.0", "::", "*" -> true
+        else -> bind.startsWith("::ffff:") && bind.endsWith("0.0.0.0")
+    }
+
+    /** 命令输出可能是 ss（`# ss me`）也可能是 /proc/net（`# me`），按首行标记分派。 */
+    fun parseAny(text: String): List<PortListen> {
+        for (raw in text.lineSequence()) {
+            val line = raw.trim()
+            if (line.startsWith("# ")) {
+                return if (line.substring(2).trim().startsWith("ss me ")) parseSs(text) else parse(text)
+            }
+        }
+        return parse(text)
     }
 
     /** 全地址绑定：IPv4 的 00000000、IPv6 全零、以及 v4-mapped 的后 12 位全零。 */

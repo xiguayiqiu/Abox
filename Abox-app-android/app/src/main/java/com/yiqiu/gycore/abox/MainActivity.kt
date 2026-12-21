@@ -49,7 +49,7 @@ class MainActivity : AppCompatActivity() {
                     container.logs.emit(SETTINGS_LOG_SESSION, kind, "${p.issue}: ${p.detail}")
                 }
             }
-            AboxTheme(themeMode = settings.theme) {
+            AboxTheme(themeMode = settings.theme, themeColor = settings.themeColor) {
                 // 升级上来的设备 welcomeDone 已经是 true，WelcomeActivity 根本不会再起，
                 // 这第一次提示只能在主界面兜住（判定与记账见 StoragePermPrompt）。
                 StoragePermPrompt(

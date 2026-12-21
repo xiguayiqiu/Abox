@@ -1,6 +1,6 @@
 package com.yiqiu.gycore.abox.ui.screens
 
-import androidx.compose.foundation.clickable
+import com.yiqiu.gycore.abox.ui.components.tapClick
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,7 +13,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -42,7 +42,7 @@ fun HelpScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             TopAppBar(
                 title = { Text(stringResource(R.string.help_title)) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    AnimatedIconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.common_back))
                     }
                 },
@@ -62,7 +62,7 @@ fun HelpScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             )
             HELP_TOPICS.forEach { item ->
                 MCard(
-                    modifier = Modifier.clickable {
+                    modifier = Modifier.tapClick {
                         ctx.startActivity(HelpDetailActivity.intent(ctx, item.q))
                     },
                 ) {

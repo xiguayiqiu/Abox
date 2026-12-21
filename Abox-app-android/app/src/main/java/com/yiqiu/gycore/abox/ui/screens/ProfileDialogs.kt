@@ -1,5 +1,10 @@
 package com.yiqiu.gycore.abox.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -14,15 +19,16 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import com.yiqiu.gycore.abox.ui.components.AnimatedButton
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedIconButton
+import com.yiqiu.gycore.abox.ui.components.fieldFeedback
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,9 +45,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.material3.OutlinedButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedOutlinedButton
 import com.yiqiu.gycore.abox.fonts.StoragePerm
 import com.yiqiu.gycore.abox.ui.components.Chip
+import com.yiqiu.gycore.abox.ui.theme.Motion
 import com.yiqiu.gycore.abox.R
 import com.yiqiu.gycore.abox.core.Paths
 import com.yiqiu.gycore.abox.core.SharePath
@@ -146,15 +153,22 @@ private fun PortsField(ports: List<Int>, onChange: (List<Int>) -> Unit) {
             placeholder = { Text(stringResource(R.string.containers_ports_ph)) },
             // 只在真的填错时才占一行：静态说明属于表单外的解释，帮助页才是要去的地方
             supportingText = {
-                error?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error)
+                var lastError by remember { mutableStateOf<String?>(null) }
+                if (error != null) lastError = error
+                AnimatedVisibility(
+                    visible = error != null,
+                    enter = fadeIn(Motion.transition()) + slideInVertically(Motion.transitionInt()) { -it / 3 },
+                    exit = fadeOut(Motion.transition()) + slideOutVertically(Motion.transitionInt()) { -it / 3 },
+                ) {
+                    lastError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
             },
             singleLine = true,
+            modifier = Modifier.fieldFeedback(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { commit(text) }),
             trailingIcon = {
-                TextButton(
+                AnimatedTextButton(
                     onClick = { commit(text) },
                     enabled = text.isNotBlank(),
                     contentPadding = PaddingValues(horizontal = 10.dp),
@@ -280,6 +294,7 @@ fun CreateProfileDialog(
                     onValueChange = { name = it },
                     label = { Text(stringResource(R.string.containers_f_alias)) },
                     singleLine = true,
+                    modifier = Modifier.fieldFeedback(),
                 )
                 SourceField(vm = vm, source = source, onPick = { browseOpen = true }, onChange = { source = it })
                 OutlinedTextField(
@@ -287,12 +302,14 @@ fun CreateProfileDialog(
                     onValueChange = { dns = it },
                     label = { Text(stringResource(R.string.containers_f_dns)) },
                     singleLine = true,
+                    modifier = Modifier.fieldFeedback(),
                 )
                 OutlinedTextField(
                     value = shell,
                     onValueChange = { shell = it },
                     label = { Text("shell") },
                     singleLine = true,
+                    modifier = Modifier.fieldFeedback(),
                 )
                 OutlinedTextField(
                     value = user,
@@ -300,6 +317,7 @@ fun CreateProfileDialog(
                     label = { Text(stringResource(R.string.containers_f_user)) },
                     placeholder = { Text(stringResource(R.string.containers_f_user_ph)) },
                     singleLine = true,
+                    modifier = Modifier.fieldFeedback(),
                 )
                 PortsField(ports = ports, onChange = { ports = it })
                 InitField(init = init, onChange = { init = it })
@@ -312,7 +330,7 @@ fun CreateProfileDialog(
             }
         },
         confirmButton = {
-            Button(
+            AnimatedButton(
                 enabled = !busy && name.isNotBlank() && source.isNotBlank(),
                 onClick = {
                     busy = true
@@ -345,7 +363,7 @@ fun CreateProfileDialog(
                 },
             ) { Text(stringResource(R.string.containers_create_profile)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.containers_cancel)) } },
+        dismissButton = { AnimatedTextButton(onClick = onDismiss) { Text(stringResource(R.string.containers_cancel)) } },
     )
 }
 
@@ -414,6 +432,7 @@ fun EditProfileDialog(
                     onValueChange = { name = it },
                     label = { Text(stringResource(R.string.containers_f_alias)) },
                     singleLine = true,
+                    modifier = Modifier.fieldFeedback(),
                 )
                 SourceField(vm = vm, source = source, onPick = { browseOpen = true }, onChange = { source = it })
                 OutlinedTextField(
@@ -421,12 +440,14 @@ fun EditProfileDialog(
                     onValueChange = { dns = it },
                     label = { Text(stringResource(R.string.containers_f_dns)) },
                     singleLine = true,
+                    modifier = Modifier.fieldFeedback(),
                 )
                 OutlinedTextField(
                     value = shell,
                     onValueChange = { shell = it },
                     label = { Text("shell") },
                     singleLine = true,
+                    modifier = Modifier.fieldFeedback(),
                 )
                 OutlinedTextField(
                     value = user,
@@ -434,6 +455,7 @@ fun EditProfileDialog(
                     label = { Text(stringResource(R.string.containers_f_user)) },
                     placeholder = { Text(stringResource(R.string.containers_f_user_ph)) },
                     singleLine = true,
+                    modifier = Modifier.fieldFeedback(),
                 )
                 PortsField(ports = ports, onChange = { ports = it })
                 InitField(init = init, onChange = { init = it })
@@ -446,7 +468,7 @@ fun EditProfileDialog(
             }
         },
         confirmButton = {
-            Button(
+            AnimatedButton(
                 enabled = !busy && name.isNotBlank() && source.isNotBlank(),
                 onClick = {
                     busy = true
@@ -480,7 +502,7 @@ fun EditProfileDialog(
                 },
             ) { Text(stringResource(R.string.containers_save_changes)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.containers_cancel)) } },
+        dismissButton = { AnimatedTextButton(onClick = onDismiss) { Text(stringResource(R.string.containers_cancel)) } },
     )
 }
 
@@ -499,11 +521,11 @@ private fun SourceField(
         singleLine = true,
         // 浏览走 su，能看到应用自己读不到的 /data
         trailingIcon = {
-            IconButton(onClick = onPick) {
+            AnimatedIconButton(onClick = onPick) {
                 Icon(painterResource(R.drawable.ic_folder), stringResource(R.string.containers_pick_source))
             }
         },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().fieldFeedback(),
     )
 }
 
@@ -522,7 +544,7 @@ private fun InitField(init: String, onChange: (String) -> Unit) {
         placeholder = { Text(stringResource(R.string.containers_f_init_ph)) },
         minLines = 2,
         maxLines = 6,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().fieldFeedback(),
     )
 }
 
@@ -592,21 +614,37 @@ private fun SharesField(
             placeholder = { Text(stringResource(R.string.containers_shares_ph)) },
             supportingText = {
                 // 错误红字优先；没有错误时把「已添加：完整路径」写在同一行位置
-                when {
-                    error != null -> Text(error!!, color = MaterialTheme.colorScheme.error)
-                    added != null -> Text(added!!, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                var lastMsg by remember { mutableStateOf<String?>(null) }
+                var lastErr by remember { mutableStateOf(false) }
+                val msg = error ?: added
+                if (msg != null) {
+                    lastMsg = msg
+                    lastErr = error != null
+                }
+                AnimatedVisibility(
+                    visible = msg != null,
+                    enter = fadeIn(Motion.transition()) + slideInVertically(Motion.transitionInt()) { -it / 3 },
+                    exit = fadeOut(Motion.transition()) + slideOutVertically(Motion.transitionInt()) { -it / 3 },
+                ) {
+                    lastMsg?.let {
+                        Text(
+                            it,
+                            color = if (lastErr) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().fieldFeedback(),
             trailingIcon = {
-                TextButton(onClick = { pickOpen = true }) {
+                AnimatedTextButton(onClick = { pickOpen = true }) {
                     Text(stringResource(R.string.containers_shares_pick_btn))
                 }
             },
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
+            AnimatedOutlinedButton(
                 onClick = { commit(text) },
                 enabled = text.isNotBlank(),
             ) { Text(stringResource(R.string.containers_shares_add)) }

@@ -133,6 +133,58 @@ class ProcNetTest {
         assertEquals(listOf(false, true, true), got.map { it.lanReachable })
     }
 
+    /** ss 输出样例：sshd 与 apache2 属于容器（root），netmgrd/putmethod 是 Android 的。 */
+    private val ssSample = """
+        # ss me 0
+        Netid  State      Recv-Q Send-Q Local Address:Port               Peer Address:Port             Process
+        tcp    LISTEN     0      128    0.0.0.0:22                  0.0.0.0:*                   users:(("sshd",pid=6235,fd=6))
+        tcp    LISTEN     0      511    *:80                       *:*                       users:(("apache2",pid=6239,fd=4),("apache2",pid=6233,fd=4))
+        tcp    LISTEN     0      128    [::]:22                    [::]:*                    users:(("sshd",pid=6235,fd=7))
+        udp    UNCONN     0      0      0.0.0.0:40983              0.0.0.0:*                 users:(("netmgrd",pid=1883,fd=156))
+        udp    UNCONN     0      0      0.0.0.0:1275               0.0.0.0:*                 users:(("putmethod.sogou",pid=4999,fd=325))
+        # uid
+        1883 1001    1001    1001    1001
+        4999 10178   10178   10178   10178
+        6235 0  0  0  0
+        6233 0  0  0  0
+        6239 33 33   33      33
+    """.trimIndent()
+
+    @Test
+    fun `ss 输出按 uid 只留容器监听并带回进程名`() {
+        val got = com.yiqiu.gycore.abox.core.ProcNet.parseSs(ssSample)
+        // netmgrd(1001) / putmethod(10178) 是 Android 的，被过滤；apache2 三个 pid 里 6233 是 root
+        assertEquals(listOf("tcp:22", "tcp:22", "tcp:80"), got.map { "${it.proto}:${it.port}" })
+        assertEquals(listOf("sshd", "sshd", "apache2"), got.map { it.process })
+        assertEquals(listOf("0.0.0.0", "::", "0.0.0.0"), got.map { it.bind })
+        assertEquals(listOf(true, true, true), got.map { it.lanReachable })
+    }
+
+    @Test
+    fun `parseAny 按首行标记分派到 ss 或 procnet`() {
+        val viaSs = com.yiqiu.gycore.abox.core.ProcNet.parseAny(ssSample)
+        assertEquals(listOf("tcp:22", "tcp:22", "tcp:80"), viaSs.map { "${it.proto}:${it.port}" })
+        val viaProc = com.yiqiu.gycore.abox.core.ProcNet.parseAny(sample)
+        assertEquals(listOf("tcp:22", "tcp:8000", "udp:8000"), viaProc.map { "${it.proto}:${it.port}" })
+    }
+
+    @Test
+    fun `uid 段用 tab 分隔也能识别容器监听`() {
+        // 真机里 sed 输出的 Uid 行是 "0\t0\t0\t0"（制表符），不是空格
+        val tabSample = """
+            # ss me 0
+            Netid  State  Recv-Q Send-Q Local Address:Port  Peer Address:Port  Process
+            tcp    LISTEN 0  128  0.0.0.0:22  0.0.0.0:*  users:(("sshd",pid=777,fd=6))
+            tcp    LISTEN 0  128  0.0.0.0:8080  0.0.0.0:*  users:(("netmgrd",pid=1883,fd=6))
+            # uid
+            777 0	0	0	0
+            1883 1001	1001	1001	1001
+        """.trimIndent()
+        val got = com.yiqiu.gycore.abox.core.ProcNet.parseSs(tabSample)
+        assertEquals(listOf("tcp:22"), got.map { "${it.proto}:${it.port}" })
+        assertEquals(listOf("sshd"), got.map { it.process })
+    }
+
     @Test
     fun `v6 全零地址算局域网可达`() {
         val one = com.yiqiu.gycore.abox.core.ProcNet.parse(

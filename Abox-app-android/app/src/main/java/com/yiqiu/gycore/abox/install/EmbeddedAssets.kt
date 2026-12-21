@@ -100,6 +100,23 @@ class EmbeddedAssets(private val context: Context) {
     /** 内置的 QEMU 运行时压缩包在不在包里。 */
     fun hasQemu(): Boolean = hasAsset(Paths.QEMU_ASSET)
 
+    /**
+     * 把内置资产直接写到 App 私有目录里的目标文件并加执行位。
+     *
+     * 应用 uid 对自己的数据目录可写，不需要 su。
+     * 写坏（资产缺失或写出 0 字节）返回 false，目标文件一并删掉。
+     */
+    fun writeTo(asset: String, dst: File): Boolean = runCatching {
+        dst.parentFile?.mkdirs()
+        context.assets.open(asset).use { input -> dst.outputStream().use { input.copyTo(it) } }
+        if (dst.length() == 0L) {
+            dst.delete()
+            return false
+        }
+        dst.setExecutable(true, false)
+        true
+    }.getOrDefault(false)
+
     /** 直接开一个资产流，给 runStreaming 那种「不整包读进内存」的落地方式用。 */
     fun openAsset(asset: String): java.io.InputStream? = runCatching { context.assets.open(asset) }.getOrNull()
 

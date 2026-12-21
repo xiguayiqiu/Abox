@@ -1,7 +1,7 @@
 package com.yiqiu.gycore.abox.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import com.yiqiu.gycore.abox.ui.components.tapClick
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,13 +17,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import com.yiqiu.gycore.abox.ui.components.AnimatedButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedIconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
 import androidx.compose.runtime.Composable
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.LaunchedEffect
@@ -118,7 +118,7 @@ fun CloudRepoDialog(vm: AboxViewModel, onDismiss: () -> Unit, onDownloaded: (Str
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (step > 1) {
-                    IconButton(onClick = {
+                    AnimatedIconButton(onClick = {
                         if (step == 2) {
                             step = 1
                             distro = ""
@@ -216,7 +216,7 @@ fun CloudRepoDialog(vm: AboxViewModel, onDismiss: () -> Unit, onDownloaded: (Str
         },
         confirmButton = {
             if (step == 3) {
-                Button(
+                AnimatedButton(
                     enabled = image != null && !downloading,
                     onClick = {
                         downloading = true
@@ -235,11 +235,11 @@ fun CloudRepoDialog(vm: AboxViewModel, onDismiss: () -> Unit, onDownloaded: (Str
                     },
                 ) { Text(stringResource(R.string.cloud_download_rootfs)) }
             } else {
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.cloud_close)) }
+                AnimatedTextButton(onClick = onDismiss) { Text(stringResource(R.string.cloud_close)) }
             }
         },
         dismissButton = {
-            if (step == 3) TextButton(onClick = onDismiss) { Text(stringResource(R.string.cloud_close)) }
+            if (step == 3) AnimatedTextButton(onClick = onDismiss) { Text(stringResource(R.string.cloud_close)) }
         },
     )
 }
@@ -253,7 +253,7 @@ private fun PickRow(label: String, badge: String?, onClick: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
+            .tapClick(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),

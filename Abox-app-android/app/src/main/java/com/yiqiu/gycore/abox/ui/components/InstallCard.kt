@@ -11,13 +11,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import com.yiqiu.gycore.abox.ui.components.AnimatedButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedOutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -92,7 +92,7 @@ fun InstallCard(vm: AboxViewModel, modifier: Modifier = Modifier) {
         Versions.cmp(s.aboxVersion, s.embeddedVersion) != 0
 
     MCard(modifier, title = stringResource(R.string.install_title), actions = {
-        TextButton(onClick = { scope.launch { refresh() } }, enabled = !loading) {
+        AnimatedTextButton(onClick = { scope.launch { refresh() } }, enabled = !loading) {
             if (loading) CircularProgressIndicator(Modifier.heightIn(14.dp), strokeWidth = 2.dp)
             else Text(stringResource(R.string.install_recheck))
         }
@@ -104,12 +104,15 @@ fun InstallCard(vm: AboxViewModel, modifier: Modifier = Modifier) {
         }
 
         if (!s.suOk) {
+            // 无 root：abox 需要 root 才能装（/data/local 落点与容器命名空间都要特权），
+            // 给出探测日志让用户自己确认 su 为什么不可用。
             Text(
-                stringResource(R.string.install_no_root, stringResource(R.string.install_su_unavailable_hint)),
-                color = MaterialTheme.colorScheme.error,
+                stringResource(R.string.install_root_required),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 8.dp),
             )
-            TextButton(onClick = { showProbe = !showProbe }) {
+            AnimatedTextButton(onClick = { showProbe = !showProbe }) {
                 Text(stringResource(if (showProbe) R.string.install_diagnostics_hide else R.string.install_diagnostics_show))
             }
         } else {
@@ -180,7 +183,7 @@ fun InstallCard(vm: AboxViewModel, modifier: Modifier = Modifier) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Button(
+            AnimatedButton(
                 onClick = {
                     busy = "install"
                     logSession = "install"
@@ -193,7 +196,8 @@ fun InstallCard(vm: AboxViewModel, modifier: Modifier = Modifier) {
                         refresh()
                     }
                 },
-                enabled = busy.isEmpty() && s.suOk && s.hasEmbedded,
+                // 无 root 装不了 abox：install() 内部会直接报失败
+                enabled = busy.isEmpty() && s.hasEmbedded,
             ) {
                 if (busy == "install") CircularProgressIndicator(Modifier.heightIn(16.dp), strokeWidth = 2.dp)
                 Text(
@@ -207,7 +211,7 @@ fun InstallCard(vm: AboxViewModel, modifier: Modifier = Modifier) {
                 )
             }
             if (installed) {
-                OutlinedButton(
+                AnimatedOutlinedButton(
                     onClick = {
                         busy = "cleanup"
                         logSession = "uninstall"
@@ -226,7 +230,7 @@ fun InstallCard(vm: AboxViewModel, modifier: Modifier = Modifier) {
                 ) { Text(stringResource(R.string.install_binary_remove), color = MaterialTheme.colorScheme.error) }
             }
             if (s.legacyModulePresent) {
-                OutlinedButton(
+                AnimatedOutlinedButton(
                     onClick = {
                         busy = "legacy"
                         logSession = "legacy"
@@ -251,7 +255,7 @@ fun InstallCard(vm: AboxViewModel, modifier: Modifier = Modifier) {
         // 安装日志单独一行：它挤在动作 Row 的末尾时，手机上会被前两个按钮压到
         // 只剩一个字的宽度，中文就竖着一列排下来（看着像渲染坏了）。
         if (logLines.isNotEmpty()) {
-            TextButton(
+            AnimatedTextButton(
                 onClick = { logOpen = true },
                 modifier = Modifier.padding(top = 4.dp),
             ) { Text(stringResource(R.string.install_log_title)) }
@@ -300,17 +304,17 @@ fun InstallCard(vm: AboxViewModel, modifier: Modifier = Modifier) {
             confirmButton = {
                 // 两个按钮都带取舍说明，横排会被挤出对话框；整宽竖排。
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
+                    AnimatedOutlinedButton(
                         onClick = { sendReboot("soft") },
                         enabled = !rebooting,
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text(stringResource(R.string.install_reboot_soft)) }
-                    Button(
+                    AnimatedButton(
                         onClick = { sendReboot("hard") },
                         enabled = !rebooting,
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text(stringResource(R.string.install_reboot_hard)) }
-                    TextButton(
+                    AnimatedTextButton(
                         onClick = { confirmReboot = false },
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text(stringResource(R.string.install_reboot_later)) }
@@ -366,9 +370,9 @@ private fun LogDialog(
                 }
             }
         },
-        confirmButton = { Button(onClick = onDismiss) { Text(stringResource(R.string.common_close)) } },
+        confirmButton = { AnimatedButton(onClick = onDismiss) { Text(stringResource(R.string.common_close)) } },
         dismissButton = {
-            if (!running) TextButton(onClick = onRetry) { Text(stringResource(R.string.common_retry)) }
+            if (!running) AnimatedTextButton(onClick = onRetry) { Text(stringResource(R.string.common_retry)) }
         },
     )
 }

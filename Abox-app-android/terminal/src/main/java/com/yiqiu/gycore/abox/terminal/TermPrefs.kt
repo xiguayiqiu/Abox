@@ -19,6 +19,14 @@ class TermPrefs(context: Context) {
         get() = sp.getString("theme", "dark") ?: "dark"
         set(v) = sp.edit().putString("theme", v).apply()
 
+    /**
+     * 终端预设配色方案 id（见 [TermPresets]）；空串 = 不套预设，用内置默认色板。
+     * 与 [theme] 独立：theme 管界面明暗，colorScheme 管终端色板，两者可任意组合。
+     */
+    var colorScheme: String
+        get() = sp.getString("color_scheme", "") ?: ""
+        set(v) = sp.edit().putString("color_scheme", v).apply()
+
     /** 字体族：monospace / sans / serif / 0xproto / jetbrains（内置 Nerd Font）或 `file:` 用户字体 */
     var fontFamily: String
         get() = sp.getString("font_family", "monospace") ?: "monospace"
@@ -134,6 +142,23 @@ class TermPrefs(context: Context) {
     var bell: String
         get() = sp.getString("bell", "vibrate") ?: "vibrate"
         set(v) = sp.edit().putString("bell", v).apply()
+
+    /**
+     * 响铃音量（sound 模式）：0-100 的强度档位。
+     * 与 [bellVibration] 分开存：两种模式各自记自己的强度，
+     * 切换模式后回到各自的档位，不会串。
+     */
+    var bellVolume: Int
+        get() = sp.getInt("bell_volume", 70).coerceIn(0, 100)
+        set(v) = sp.edit().putInt("bell_volume", v.coerceIn(0, 100)).apply()
+
+    /**
+     * 振动强度（vibrate 模式）：0-100 的强度档位，
+     * 终端响铃时按它换算 VibrationEffect 的振幅（1-255）。
+     */
+    var bellVibration: Int
+        get() = sp.getInt("bell_vibration", 60).coerceIn(0, 100)
+        set(v) = sp.edit().putInt("bell_vibration", v.coerceIn(0, 100)).apply()
 
     /** 滚动行上限（回滚缓冲）。 */
     var scrollback: Int

@@ -18,14 +18,14 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedIconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedOutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -72,7 +72,7 @@ fun AboutScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.about_title)) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    AnimatedIconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.common_back))
                     }
                 },
@@ -146,7 +146,7 @@ fun AboutScreen(
                 )
                 // 欢迎流程里写了协议说明与网络行为，装完就没地方回看；这里把它重新打开。
                 // 只清 welcomeDone，不清 agreedAt——同意是同意过的事实，重看一遍不该抹掉记录。
-                OutlinedButton(
+                AnimatedOutlinedButton(
                     onClick = onReopenWelcome,
                     modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
                 ) { Text(stringResource(R.string.settings_reopen_welcome)) }
@@ -192,7 +192,7 @@ private fun UpdateCard(updater: AppUpdater) {
     val mtIntent = remember(context) { mtManagerIntent(context) }
 
     MCard(title = stringResource(R.string.update_check_title), actions = {
-        OutlinedButton(
+        AnimatedOutlinedButton(
             onClick = {
                 checking = true
                 scope.launch {
@@ -219,7 +219,7 @@ private fun UpdateCard(updater: AppUpdater) {
                 )
             }
             if (i.hasUpdate) {
-                Button(
+                AnimatedButton(
                     enabled = !downloading,
                     onClick = {
                         downloading = true
@@ -284,13 +284,13 @@ private fun UpdateCard(updater: AppUpdater) {
             title = { Text(stringResource(R.string.update_mt_title)) },
             text = { Text(stringResource(R.string.update_mt_body, file.name)) },
             confirmButton = {
-                Button(onClick = { downloaded = null }) {
+                AnimatedButton(onClick = { downloaded = null }) {
                     Text(stringResource(R.string.update_mt_ok))
                 }
             },
             dismissButton = {
                 if (mtIntent != null) {
-                    TextButton(onClick = {
+                    AnimatedTextButton(onClick = {
                         downloaded = null
                         runCatching { context.startActivity(mtIntent) }
                     }) { Text(stringResource(R.string.update_mt_open)) }

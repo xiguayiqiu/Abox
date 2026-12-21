@@ -13,6 +13,12 @@
     <string name="terminal_settings_theme_dark">深色</string>
     <string name="terminal_settings_theme_light">浅色</string>
 
+    <!-- 预设主题：发行版色板。发行版名是品牌词，不翻译；默认卡片与提示文案在这里 -->
+    <string name="terminal_settings_preset_theme">预设主题</string>
+    <string name="terminal_settings_preset_default">默认</string>
+    <string name="terminal_settings_preset_matrix">黑客帝国</string>
+    <string name="terminal_settings_preset_foreground_hint">预设主题生效中：字体颜色由预设决定。</string>
+
     <!-- 终端字体颜色：独立入口，色环选择器（TerminalColorPickerDialog）里的文案都在这 -->
     <string name="terminal_settings_foreground_color">终端字体颜色</string>
     <string name="terminal_settings_foreground_color_default">默认</string>
@@ -69,6 +75,10 @@
     <string name="terminal_settings_bell_silent">静音</string>
     <string name="terminal_settings_bell_vibrate">振动</string>
     <string name="terminal_settings_bell_sound">声音</string>
+    <string name="terminal_settings_bell_volume">响铃音量</string>
+    <string name="terminal_settings_bell_volume_value">%1$d%%</string>
+    <string name="terminal_settings_bell_vibration">振动强度</string>
+    <string name="terminal_settings_bell_vibration_value">%1$d%%</string>
 
     <string name="terminal_settings_scrollback">滚动行上限</string>
     <string name="terminal_settings_scrollback_value">%1$d 行</string>

@@ -16,8 +16,9 @@ import (
 // VERSION 是 arun 自己的版本线，与 abox 同号但独立演进：
 // App 装进容器时会把它写进 <rootfs>/usr/local/bin/arun.version，用于判断要不要补装。
 // 0.2.0 起加入 systemd 模式（默认），runit 模式完整保留；
-// 0.2.1 修复 backoff 文案缺失（i18n）与 - 前缀/模板实例化等 systemd 单元解析问题。
-const VERSION = "0.2.1"
+// 0.2.1 修复 backoff 文案缺失（i18n）与 - 前缀/模板实例化等 systemd 单元解析问题；
+// 0.3   支持新服务的动态发现与 socket 按需拉起（runit + systemd）。
+const VERSION = "0.3"
 
 func main() {
 	if err := dispatch(os.Args[1:]); err != nil {

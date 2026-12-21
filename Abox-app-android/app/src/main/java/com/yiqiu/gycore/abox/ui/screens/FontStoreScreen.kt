@@ -20,17 +20,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import com.yiqiu.gycore.abox.ui.components.AnimatedButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedIconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -158,7 +158,7 @@ fun FontStoreScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             TopAppBar(
                 title = { Text(stringResource(R.string.font_store_title)) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    AnimatedIconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.common_back))
                     }
                 },
@@ -200,7 +200,7 @@ fun FontStoreScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                         )
                         // 缺权限时目录会被系统读成空的，不点出来用户只会以为功能坏了
                         if (!granted) {
-                            Button(
+                            AnimatedButton(
                                 onClick = { askStorage(context) },
                                 modifier = Modifier.padding(start = 10.dp),
                             ) { Text(stringResource(R.string.font_perm_grant)) }
@@ -263,12 +263,12 @@ fun FontStoreScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                             horizontalArrangement = Arrangement.End,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            TextButton(
+                            AnimatedTextButton(
                                 enabled = !row.downloading,
                                 onClick = { preview = row },
                                 contentPadding = PaddingValues(horizontal = 10.dp),
                             ) { Text(stringResource(R.string.font_preview)) }
-                            TextButton(
+                            AnimatedTextButton(
                                 enabled = !row.downloading,
                                 onClick = { start(row, applyAfter = false) },
                                 contentPadding = PaddingValues(horizontal = 10.dp),
@@ -422,17 +422,17 @@ private fun FontPreviewDialog(
             when {
                 // 缓存里那份不能直接当终端字体：偏好要指向字体目录，删文件才找得回来
                 usable && ready?.from == PreviewFrom.DIR ->
-                    Button(onClick = onUse) { Text(stringResource(R.string.font_use)) }
+                    AnimatedButton(onClick = onUse) { Text(stringResource(R.string.font_use)) }
 
                 usable ->
-                    Button(onClick = onDownloadAndUse) { Text(stringResource(R.string.font_download_and_use)) }
+                    AnimatedButton(onClick = onDownloadAndUse) { Text(stringResource(R.string.font_download_and_use)) }
 
-                else -> TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_close)) }
+                else -> AnimatedTextButton(onClick = onDismiss) { Text(stringResource(R.string.common_close)) }
             }
         },
         dismissButton = {
             if (ready != null && typeface != null) {
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_close)) }
+                AnimatedTextButton(onClick = onDismiss) { Text(stringResource(R.string.common_close)) }
             }
         },
     )

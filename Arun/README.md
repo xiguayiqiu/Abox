@@ -78,6 +78,10 @@ TERM 后等 TimeoutStopSec 升 SIGKILL；`restart` 等旧进程真正落地再�
 `enable` / `disable` 建删 `/etc/systemd/system/<target>.wants` 的 symlink；没有
 `[Install]` 段的单元按「已启用」处理（容器里没人去 enable，写了就是想跑）。
 
+**动态发现**：`arun init` 常驻期间每 3 秒重扫一遍单元目录，容器里后装的服务
+（`apt install ssh` 这种）不用重启容器、也不用重启 arun 就会被发现并纳入管理——
+新发现的 socket 直接握起监听，service 直接拉起；用户显式 `stop` 掉的旧单元不受影响。
+
 限制与 runit 模式一致：不设 `LISTEN_PID`（fork 之后才知道 pid），严格检查它的程序请用
 runit 模式的代理方式；`Accept=yes`（inetd 风格）暂不支持。
 
@@ -118,6 +122,9 @@ runit 模式在原有 `/etc/arun.d/<名字>/` 目录式定义之外，同时认*
 映射成环境变量）/ `timeout` 一并认；同名定义以 `/etc/arun.d` 为准。
 于是同一份二进制在 Void / Debian-runit 容器里能直接管理发行版自己的服务。
 `arun add` 在 runit 模式仍然写 `/etc/arun.d`。
+
+runit 模式同样有**动态发现**：常驻监督每 3 秒重扫一遍定义目录，后装的服务
+不用重启 arun 就会被纳入管理（按需拉起的新服务直接握起监听，普通服务直接拉起）。
 
 ## 文档：英文 man 页 + 中文纯文本
 

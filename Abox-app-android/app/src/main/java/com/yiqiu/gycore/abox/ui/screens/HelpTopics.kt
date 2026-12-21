@@ -47,6 +47,8 @@ val HELP_TOPICS = listOf(
     HelpTopic(R.string.help_item18_q, R.string.help_item18_a),
     HelpTopic(R.string.help_item19_q, R.string.help_item19_a),
     HelpTopic(R.string.help_item20_q, R.string.help_item20_a),
+    HelpTopic(R.string.help_item21_q, R.string.help_item21_a, R.string.help_item21_cmd),
+    HelpTopic(R.string.help_item22_q, R.string.help_item22_a, R.string.help_item22_cmd),
 )
 
 /** 按问题资源 id 找回条目；详情页的 Intent 带的就是它。 */

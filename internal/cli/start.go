@@ -188,6 +188,19 @@ func startInstance(name, source, mode string, shares []string, shell, user strin
 	if err := checkSource(source); err != nil {
 		return err
 	}
+	// 特权文件体检：非 root 解包或旧版解包剥掉 suid 位的 rootfs，容器里 sudo/su/passwd
+	// 会报 "must be owned by uid 0 and have the setuid bit set"。启动是唯一的自动修复时机，
+	// 修完就打印修了什么，没有可修的就静默。
+	if fixed := img.FixRootfsPrivileges(source); len(fixed) > 0 {
+		fmt.Printf("  权限修复   %s\n", strings.Join(fixed, ", "))
+	}
+	// nosuid 挂载下 setuid 提权是内核行为，chown/chmod 修不了：检测并明确提示，
+	// 否则用户只会看到 sudo 那句晦涩的 "effective uid is not 0"。
+	if fsNoSuid(source) {
+		fmt.Printf("  警告       %s 在 nosuid 挂载上：sudo/su/passwd 等 setuid 程序无法提权。\n", source)
+		fmt.Printf("             要 root 就用 abox exec / ssh root 登录（它们不依赖 setuid）；\n")
+		fmt.Printf("             或把 rootfs 移到未挂 nosuid 的文件系统（如 /data/local/Abox 之外的位置）。\n")
+	}
 	if owner, _ := sourceOwner(source); owner != "" && owner != name {
 		return fmt.Errorf("rootfs 目录 %s 已被实例 %q 使用（同一个目录不能被两个实例同时挂进去）；"+
 			"先 abox stop -n %s，或复制一份", source, owner, owner)

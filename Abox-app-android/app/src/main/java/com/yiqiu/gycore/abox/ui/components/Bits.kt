@@ -13,16 +13,27 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import com.yiqiu.gycore.abox.ui.components.AnimatedIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -102,13 +113,44 @@ fun PortChip(port: Int, onRemove: (() -> Unit)? = null, modifier: Modifier = Mod
         ) {
             Text(":$port", color = scheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             if (onRemove != null) {
-                TextButton(
+                AnimatedTextButton(
                     onClick = onRemove,
                     contentPadding = PaddingValues(0.dp),
                     modifier = Modifier.size(22.dp),
                 ) { Text("×", color = scheme.onSurfaceVariant, fontSize = 15.sp) }
             }
         }
+    }
+}
+
+/**
+ * 顶栏的刷新按钮：刷新进行中（[spinning]）图标连续旋转，给出手还在转的反馈。
+ *
+ * 服务页、网络页共用这一形状——两页的刷新都是「发起一次探测」而不是即时的本地操作，
+ * 没有旋转动画时点完看着像没反应。
+ */
+@Composable
+fun RefreshIconButton(spinning: Boolean, onClick: () -> Unit, contentDescription: String) {
+    val rotation = if (spinning) {
+        val infinite = rememberInfiniteTransition(label = "refresh")
+        val angle by infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 900, easing = LinearEasing),
+            ),
+            label = "refresh-rotation",
+        )
+        angle
+    } else {
+        0f
+    }
+    AnimatedIconButton(onClick = onClick, enabled = !spinning) {
+        Icon(
+            Icons.Filled.Refresh,
+            contentDescription,
+            modifier = Modifier.graphicsLayer { rotationZ = rotation },
+        )
     }
 }
 
@@ -267,7 +309,7 @@ fun Chip(text: String, onRemove: (() -> Unit)? = null, modifier: Modifier = Modi
         ) {
             Text(text, color = scheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             if (onRemove != null) {
-                TextButton(
+                AnimatedTextButton(
                     onClick = onRemove,
                     contentPadding = PaddingValues(0.dp),
                     modifier = Modifier.size(22.dp),

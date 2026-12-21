@@ -31,9 +31,9 @@ class DoctorActivity : AppCompatActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val container = (application as AboxApplication).container
-        val theme = container.settings.load().theme
+        val settings = container.settings.load()
         setContent {
-            AboxTheme(themeMode = theme) {
+            AboxTheme(themeMode = settings.theme, themeColor = settings.themeColor) {
                 var doctor by remember { mutableStateOf<DoctorResult?>(null) }
                 var check by remember { mutableStateOf<CheckResult?>(null) }
                 var error by remember { mutableStateOf<String?>(null) }

@@ -93,4 +93,7 @@ ls -l /usr/bin/sudo /usr/bin/su
 mount | grep nosuid
 # 直接以 root 进容器
 abox enter -n &lt;alias&gt; -u root</string>
+
+    <string name="help_item23_q">Why can VNC connect from this device but not from other devices?</string>
+    <string name="help_item23_a">By default VNC binds to the loopback interface (127.0.0.1) instead of 0.0.0.0, so only this device can reach it — other devices on the LAN cannot connect. The fix: start vncserver with `-localhost=no`, and add the VNC port in the container settings (port = 5900 + display number).</string>
 </resources>

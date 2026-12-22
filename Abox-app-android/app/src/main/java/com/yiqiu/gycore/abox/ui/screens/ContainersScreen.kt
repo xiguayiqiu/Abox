@@ -215,7 +215,14 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                                     modifier = Modifier.padding(top = 4.dp),
                                 )
                             }
-                            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            // running 时四个动作（停止/启动、终端、服务、网络）在窄屏
+                            // 放不进一行：Row 会把每个压到最小宽度，中文标签一字一行竖起来，
+                            // 最后一个「网络」甚至被挤出可视区域。与方案卡片同一个坑，用 FlowRow 换行。
+                            FlowRow(
+                                modifier = Modifier.padding(top = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
                                 if (row.state == "running") {
                                     AnimatedButton(
                                         onClick = {
@@ -251,6 +258,7 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                                                             else "${share.host}:${share.guest}"
                                                         },
                                                         ports = row.ports.joinToString(","),
+                                                        openNet = row.openNet,
                                                         init = row.init.joinToString("\n"),
                                                     ),
                                                 )

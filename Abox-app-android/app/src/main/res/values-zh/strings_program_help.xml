@@ -27,7 +27,7 @@
     <string name="prog_init_body">systemd 要当 PID 1，还要 /sys/fs/cgroup 与 dbus；ABox 刻意不做 PID namespace（Go 运行时在待激活的 PID 命名空间里建线程会 EINVAL），也没有 cgroup，起不来的。OpenRC 也不是 init，它是被 init 调用的服务执行器：在容器里能跑 rc-service，但它会去 mount -a、按 /etc/rc.conf 拉起一堆手机上根本不存在的守护进程，满屏 FAIL，而且进程挂了同样不管。要复用发行版的 /etc/init.d 生态才值得引入它，纯为「自启」引入只会更难查。</string>
 
     <string name="prog_edge_title">六、四条会咬人的边界</string>
-    <string name="prog_edge_body">1) 容器里不要出现 reboot / poweroff / telinit / systemctl poweroff——没有 PID namespace，容器内又是 root，这些打的是整机 init，直接把手机重启。2) 手机进入 suspend 时进程还在但网络与 CPU 停了，「常驻」需要 wakelock，ABox 不默认替你拿（那是电池）。3) 省略 --net 时容器只有 lo，自启的服务对外不可达；要局域网能连就用 --net 并 bind 0.0.0.0，-fd 只是声明不做映射。4) 自启只在启动那一刻执行一次，改完 abox 的自启脚本要 stop 再 start；服务本身改了用容器内的 arun restart 就够。</string>
+    <string name="prog_edge_body">1) 容器里不要出现 reboot / poweroff / telinit / systemctl poweroff——没有 PID namespace，容器内又是 root，这些打的是整机 init，直接把手机重启。2) 手机进入 suspend 时进程还在但网络与 CPU 停了，「常驻」需要 wakelock，ABox 不默认替你拿（那是电池）。3) 省略 --net 时容器只有 lo，自启的服务对外不可达；要局域网能连就用 --net 并 bind 0.0.0.0，再把端口加进 -fd——未声明的端口会被 iptables 拦掉。4) 自启只在启动那一刻执行一次，改完 abox 的自启脚本要 stop 再 start；服务本身改了用容器内的 arun restart 就够。</string>
 
     <string name="prog_stop_title">七、停止实例时会收掉它们吗</string>
     <string name="prog_stop_body">会。自启项本身就是 holder 派生的会话，abox stop 先按会话树收（同 session id 的后台作业一起），再由守护进程按挂载空间与 /proc/&lt;pid&gt;/root 归属扫尾，脚本里再 setsid / nohup 也跑不掉。arun 给每个服务单独 Setpgid，进程仍在同一个会话里，所以一起被收。真机验证过 exec 起的 setsid 任务、三个会话各带后台任务、以及 holder 被 kill -9 之后由守护进程补收这几种情况，停止后容器进程都是 0 个。</string>

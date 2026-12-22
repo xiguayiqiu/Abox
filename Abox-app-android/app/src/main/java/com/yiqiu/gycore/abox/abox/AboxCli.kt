@@ -128,6 +128,7 @@ class AboxCli(
             args.add("-fd")
             args.add(normalized)
         }
+        if (req.openNet) args.add("--open-net")
         return runText(120, args)
     }
 
@@ -479,6 +480,19 @@ class AboxCli(
         val out = (obj["stdout"] as? JsonPrimitive)?.content.orEmpty()
         if (out.isEmpty()) return Outcome.fail(tr[R.string.abox_procnet_missing])
         return Outcome.ok(ProcNet.parseAny(out))
+    }
+
+    /**
+     * 运行时切换「全局开放网络」（abox net --open / --closed），不用重启实例。
+     *
+     * open=true 时跳过端口拦截，局域网可访问容器里 bind 0.0.0.0 的全部端口；
+     * false 时恢复按 -fd 的拦截。选择写进 meta.json，下次启动沿用。
+     */
+    suspend fun netOpen(name: String, open: Boolean): Outcome<Unit> {
+        if (name.isEmpty()) return Outcome.fail(tr[R.string.abox_missing_alias])
+        val args = mutableListOf("net", "-n", name)
+        args.add(if (open) "--open" else "--closed")
+        return runText(120, args)
     }
 
     /** 在容器里跑一条 `arun …` 并解开 abox exec 的那层 JSON。 */

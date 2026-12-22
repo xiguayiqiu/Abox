@@ -118,8 +118,12 @@ type Meta struct {
 	Shares []Share  `json:"shares,omitempty"`
 	DNS    []string `json:"dns,omitempty"`
 	// Ports 是 -fd 声明的对外暴露端口。共享网络栈下容器与 Android 是同一个
-	// network namespace，所以这里只是声明与展示，不做映射也不下发任何防火墙规则。
+	// network namespace，启动时会据此下发 iptables 规则：只放行这些端口，
+	// 未声明的端口拒绝局域网访问（见 netfw 包）。
 	Ports []int `json:"ports,omitempty"`
+	// OpenNet 全局开放网络：为真时跳过 iptables 拦截，局域网可访问容器里
+	// bind 0.0.0.0 的全部端口（回到「声明只是展示」的旧行为）。只对共享网络有意义。
+	OpenNet bool `json:"open_net,omitempty"`
 	// Init 是 --exec 声明的自启命令，实例就绪后按顺序各起一个分离会话。
 	// 一条都没写时 holder 会退回去扫容器里的 /etc/abox.init.d。
 	Init []string `json:"init,omitempty"`

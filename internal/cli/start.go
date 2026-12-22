@@ -13,6 +13,7 @@ import (
 	"abox/internal/daemon"
 	"abox/internal/img"
 	"abox/internal/inst"
+	"abox/internal/netfw"
 	"abox/internal/passwd"
 
 	"github.com/spf13/cobra"
@@ -32,6 +33,7 @@ func newStartCmd() *cobra.Command {
 		fds       []string
 		initCmds  []string
 		noInit    bool
+		openNet   bool
 		waitFor   time.Duration
 	)
 	cmd := &cobra.Command{
@@ -52,8 +54,14 @@ runit / s6 的活，在自启脚本里写 exec runsvdir -P /etc/sv 就全有了�
 --no-init 全部跳过，用于把放了坏脚本的容器先起来再说。
 
 -fd 声明这个实例对外暴露哪些端口。共享网络栈（--net）时容器与 Android 是同一个
-network namespace，容器里的服务 bind 0.0.0.0:<端口> 就已经能被局域网直连，
-abox 不做映射、不下发任何防火墙规则；这个开关只负责记录与展示（status / -j）。`,
+network namespace，容器里的服务 bind 0.0.0.0:<端口> 就已经能被局域网直连。
+启动时 abox 会给实例下发 iptables 规则：只放行 -fd 声明的端口，未声明的端口
+拒绝局域网访问（本机访问与已建立的连接不受影响）；实例停止时规则一并回收。
+没有 -fd 时局域网访问全部拒绝，容器内服务要对外开放就加 -fd。
+
+--open-net 全局开放网络：跳过上面的拦截，局域网可访问容器里 bind 0.0.0.0 的
+全部端口（等同于旧的「声明只是展示」行为）。只对共享网络（--net）有意义，
+省略 --net 时不起作用。默认关闭——未声明端口的容器不被局域网访问。`,
 		Args: cobra.RangeArgs(0, 2),
 		Example: `  abox rootfs alpine.tar.gz /data/adb/abox/alpine-rootfs   # 先解一个 rootfs 目录
   abox start -r /data/adb/abox/alpine-rootfs -n alpine
@@ -62,6 +70,7 @@ abox 不做映射、不下发任何防火墙规则；这个开关只负责记录
   abox start -r /data/adb/abox/alpine-rootfs -n alpine bash # 指定交互 shell
   abox start -r /data/adb/abox/alpine-rootfs -n alpine -u nobody  # 会话默认用 nobody 跑
   abox start -r /data/adb/abox/alpine-rootfs -n alpine --net -fd 8080,3000  # 声明对外暴露的端口
+  abox start -r /data/adb/abox/alpine-rootfs -n alpine --net --open-net      # 全局开放：局域网可访问全部端口
   abox start -r /data/adb/abox/alpine-rootfs -n alpine -x 'runsvdir -P /etc/sv'  # 就绪后自动起程序`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			mode, err := netSpec(netRaw, cmd.Flags().Changed("net"))
@@ -97,7 +106,7 @@ abox 不做映射、不下发任何防火墙规则；这个开关只负责记录
 			if err != nil {
 				return err
 			}
-			return startInstance(name, source, mode, shares, shellArg, user, normalized, ports, init, noInit, waitFor)
+			return startInstance(name, source, mode, shares, shellArg, user, normalized, ports, init, noInit, openNet, waitFor)
 		},
 	}
 	cmd.Flags().StringVarP(&name, "name", "n", "", "运行别名（唯一标识，之后所有命令靠它找到实例）")
@@ -110,7 +119,9 @@ abox 不做映射、不下发任何防火墙规则；这个开关只负责记录
 	cmd.Flags().StringArrayVarP(&shares, "share", "s", nil,
 		"共享 Android 目录，可重复；支持 宿主路径 或 宿主路径:容器路径")
 	cmd.Flags().StringArrayVar(&fds, "fd", nil,
-		"声明对外暴露的端口（共享网络下容器 bind 0.0.0.0 即可直连），逗号分隔或重复传")
+		"声明对外开放的端口（局域网只放行这些，未声明的一律拒绝），逗号分隔或重复传")
+	cmd.Flags().BoolVar(&openNet, "open-net", false,
+		"全局开放网络：跳过端口拦截，局域网可访问容器里 bind 0.0.0.0 的全部端口（只对 --net 有意义）")
 	cmd.Flags().StringSliceVar(&dns, "dns", nil,
 		"容器用的上游 DNS，逗号分隔或重复传；默认按 114.114.114.114 / 223.5.5.5 / 网关 / 公共 DNS 顺序发现")
 	cmd.Flags().StringArrayVarP(&initCmds, "exec", "x", nil,
@@ -181,7 +192,7 @@ func normalizeDNS(in []string) ([]string, error) {
 	return out, nil
 }
 
-func startInstance(name, source, mode string, shares []string, shell, user string, dns []string, ports []int, init []string, noInit bool, waitFor time.Duration) error {
+func startInstance(name, source, mode string, shares []string, shell, user string, dns []string, ports []int, init []string, noInit bool, openNet bool, waitFor time.Duration) error {
 	if err := requireRoot(); err != nil {
 		return err
 	}
@@ -247,7 +258,7 @@ func startInstance(name, source, mode string, shares []string, shell, user strin
 	// rootfs 目录原地 chroot，不新建挂载点。
 	m := &inst.Meta{
 		Name: name, Image: source, Shell: shell, User: user, Net: mode,
-		Shares: parsed, DNS: dns, Ports: ports, Init: init, NoInit: noInit,
+		Shares: parsed, DNS: dns, Ports: ports, OpenNet: openNet, Init: init, NoInit: noInit,
 		Mount: source, State: inst.StateStarting, CreatedAt: time.Now(), Home: inst.Home(),
 	}
 	if err := m.Save(); err != nil {
@@ -276,6 +287,20 @@ func startInstance(name, source, mode string, shares []string, shell, user strin
 		m = running
 	}
 	printStarted(m)
+	// 共享网络栈下容器与 Android 是同一个 namespace，容器里 bind 0.0.0.0 的服务
+	// 天然对局域网开放。默认装防火墙：只放行 -fd 声明的端口，未声明的一律拒绝；
+	// --open-net 全局开放时跳过拦截，回到「声明只是展示」的旧行为。
+	// 失败只警告不阻断——拦不住只是退回「全暴露」的旧行为，容器本身还能用。
+	if m.Net == inst.NetShared {
+		if m.OpenNet {
+			fmt.Fprintf(os.Stderr, "abox: 全局开放网络：局域网可访问容器里 bind 0.0.0.0 的全部端口。\n")
+		} else if err := netfw.Install(m.Name, m.Ports); err != nil {
+			fmt.Fprintf(os.Stderr, "abox: 警告 未声明端口的局域网访问拦截未生效（%v）；\n"+
+				"       容器内 bind 0.0.0.0 的服务仍会被局域网直连。\n", err)
+		} else if len(m.Ports) == 0 {
+			fmt.Fprintf(os.Stderr, "abox: 已拦截局域网访问（未声明端口）；容器内服务要对外开放就加 -fd，或 --open-net 全局开放。\n")
+		}
+	}
 	return nil
 }
 
@@ -323,7 +348,7 @@ func printStarted(m *inst.Meta) {
 		fmt.Printf("  共享目录  %s\n", shareLine(m.Shares))
 	}
 	if len(m.Ports) > 0 {
-		fmt.Printf("  暴露端口  %s（容器内服务 bind 0.0.0.0 即可被局域网直连）\n", portLine(m.Ports))
+		fmt.Printf("  暴露端口  %s（局域网只放行这些端口）\n", portLine(m.Ports))
 	}
 	if line := initLine(m); line != "" {
 		fmt.Printf("  自启      %s\n", line)

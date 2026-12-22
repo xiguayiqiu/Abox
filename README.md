@@ -98,7 +98,7 @@ abox start -r alpine-rootfs -n alpine      # 显式指定 rootfs 目录
 abox start alpine-rootfs -n alpine -s /sdcard/Download            # 内部存储目录 → 容器 /storage
 abox start alpine-rootfs -n alpine -s /data/x:/mnt/x             # 其余宿主路径 → 同路径（可显式指定）
 abox start alpine-rootfs -n alpine -u nobody        # 会话默认用容器里的 nobody 跑（留空=root）
-abox start alpine-rootfs -n alpine -net -fd 8080,3000  # 声明对外暴露的端口（只记录，不做映射）
+abox start alpine-rootfs -n alpine -net -fd 8080,3000  # 声明对外开放的端口（局域网只放行这些）
 ```
 
 - 来源只有一个：解包好的 rootfs 目录（位置参数或 `-r`）。ext4 磁盘模式（`-i`）已连同实现整体移除。
@@ -117,10 +117,16 @@ abox start alpine-rootfs -n alpine -net -fd 8080,3000  # 声明对外暴露的�
   `/etc/profile`、`/etc/profile.d`、`~/.profile`，bash 另补 `~/.bashrc`），`abox exec`、
   `/etc/abox.init.d` 自启脚本和 arun 服务都在这份环境上跑；交互式 shell 自己读 profile/rc，
   不会重复加载。profile 改完要重启实例，非交互命令才会看到新变量。
-- `-fd 8080,3000` 声明这个实例对外暴露哪些端口。**共享网络栈时容器与 Android 是同一个
+- `-fd 8080,3000` 声明这个实例对外开放哪些端口。**共享网络栈时容器与 Android 是同一个
   network namespace**，容器里的服务 `bind 0.0.0.0:<端口>` 就已经能被局域网直连——
-  abox 不做端口映射、不下发任何防火墙规则，这个开关只负责记录（`meta.json`、`status`、`-j`）
-  与启动时提示。非法端口（非数字、越界、空项）在启动前就拒绝。
+  所以实例启动时 abox 会按 `-fd` 下发 iptables 规则：**局域网只放行声明的端口，未声明的
+  一律拒绝**（本机访问与已建立的连接不受影响），实例停止时规则一并回收；没有 `-fd` 时
+  局域网访问全部拒绝，要对外开放就把端口加进 `-fd`。非法端口（非数字、越界、空项）
+  在启动前就拒绝。
+- `--open-net` **全局开放网络**：跳过上面的拦截，局域网可访问容器里 `bind 0.0.0.0` 的
+  全部端口（等同于旧的「声明只是展示」行为）。只对 `--net` 有意义，省略 `--net` 时不起
+  作用。运行中切换用 `abox net -n <别名> --open / --closed`，立即生效、不用重启实例；
+  App 的容器「网络」页也有同一个开关。默认关闭——未声明端口的容器不被局域网访问。
 - 同一个 rootfs 目录同一时刻只能被一个实例使用。
 
 ### 窗口尺寸（vim 不错位的关键）
@@ -281,7 +287,8 @@ DNS 不用你操心：共享模式下如果容器里没有可用的 `nameserver`
 实测一加 9 Pro 与 10 Pro 都不可用——ROM 自带的 eBPF（`prog_oplus-netd_*`）只承认应用 socket
 的流量，容器 netns 出来的包连本机投递都被丢（宿主连自己那个 `10.99.0.2` 都 ping 不通）。
 这不是 abox 能改的事情，与其留一个「配置正确但一定不通」的模式，不如整条删掉。
-现在 abox **完全不碰转发**：不建 veth、不下发 iptables/nft 规则、不改 `ip_forward`。
+现在 abox **不碰转发**：不建 veth、不碰 NAT、不改 `ip_forward`；唯一下发的 iptables 规则是
+INPUT 链上按 `-fd` 的局域网放行/拦截（见「启动与来源」一节），实例停止时回收。
 老写法会被明确拒绝并给出上面两种替代：
 
 ```
@@ -413,8 +420,9 @@ abox vm disk format data.raw --label data                            # 格式化
 - **⚠️ 从 v0.3.2 起容器能直接接管一部分 Android 硬件，非必要不要用**：详见文首醒目标记——
   容器里的操作会把硬件留在 Android 系统不认识的坏状态（Wi-Fi 打不开、蓝牙连不上、网络掉线、
   USB 设备失效），重启 Android 才能恢复。日常跑容器别碰这些能力。
-- **没有端口转发**：`-fd` 只是声明。独立网络空间（省略 `--net`）里只有 `lo`，
-  没有 veth 可转发，容器端口对外不可达；要暴露服务请用 `--net` + `bind 0.0.0.0`，
+- **没有端口转发，只有放行名单**：共享网络下 `-fd` 是局域网放行名单（未声明端口被
+  iptables 拒绝），本机访问与已建立的连接不受影响。独立网络空间（省略 `--net`）里只有 `lo`，
+  没有 veth 可转发，容器端口对外不可达；要暴露服务请用 `--net` + `bind 0.0.0.0` + `-fd`，
   或 `adb forward`、ssh/frp 这类出站隧道。
 - **磁盘模式（ext4/loop）已连实现一起删除**：`abox img` 命令组、`abox start -i`、
   `internal/loopdev`、`internal/e2fs`（go:embed 的静态 e2fsprogs）全部下线，来源统一为

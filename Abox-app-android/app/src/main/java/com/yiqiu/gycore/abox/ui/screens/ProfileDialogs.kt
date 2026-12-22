@@ -29,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -78,6 +79,7 @@ private suspend fun saveProfile(
     name: String,
     source: String,
     net: Boolean,
+    openNet: Boolean,
     dns: String,
     shell: String,
     user: String,
@@ -102,6 +104,7 @@ private suspend fun saveProfile(
         name = name,
         source = unpacked.data ?: source,
         net = net,
+        openNet = openNet,
         shares = shares,
         dns = dns,
         shell = shell,
@@ -247,6 +250,7 @@ fun CreateProfileDialog(
     var name by remember { mutableStateOf("") }
     var source by remember { mutableStateOf(initialSource) }
     var net by remember { mutableStateOf(vm.settings.value.defaultNet) }
+    var openNet by remember { mutableStateOf(false) }
     var dns by remember { mutableStateOf(vm.settings.value.defaultDns) }
     var shell by remember { mutableStateOf("") }
     var user by remember { mutableStateOf("") }
@@ -326,6 +330,13 @@ fun CreateProfileDialog(
                     Checkbox(checked = net, onCheckedChange = { net = it })
                     Text(stringResource(R.string.containers_f_net_title))
                 }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AnimatedSwitch(checked = openNet, onCheckedChange = { openNet = it }, enabled = net)
+                    Text(
+                        stringResource(R.string.network_open_title),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
                 UnpackProgress(busy, unpackPercent, unpackLines, logScroll)
             }
         },
@@ -338,7 +349,7 @@ fun CreateProfileDialog(
                     unpackLines.clear()
                     scope.launch {
                         val res = saveProfile(
-                            vm = vm, name = name, source = source, net = net,
+                            vm = vm, name = name, source = source, net = net, openNet = openNet,
                             dns = dns, shell = shell, user = user,
                             ports = ports.joinToString(","), init = init, shares = shares,
                             onLine = { line ->
@@ -384,6 +395,7 @@ fun EditProfileDialog(
     var name by remember { mutableStateOf(original.name) }
     var source by remember { mutableStateOf(original.source) }
     var net by remember { mutableStateOf(original.net) }
+    var openNet by remember { mutableStateOf(original.openNet) }
     var dns by remember { mutableStateOf(original.dns) }
     var user by remember { mutableStateOf(original.user) }
     var shell by remember { mutableStateOf(original.shell) }
@@ -464,6 +476,13 @@ fun EditProfileDialog(
                     Checkbox(checked = net, onCheckedChange = { net = it })
                     Text(stringResource(R.string.containers_f_net_title))
                 }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AnimatedSwitch(checked = openNet, onCheckedChange = { openNet = it }, enabled = net)
+                    Text(
+                        stringResource(R.string.network_open_title),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
                 UnpackProgress(busy, unpackPercent, unpackLines, logScroll)
             }
         },
@@ -476,7 +495,7 @@ fun EditProfileDialog(
                     unpackLines.clear()
                     scope.launch {
                         val res = saveProfile(
-                            vm = vm, name = name.trim(), source = source, net = net,
+                            vm = vm, name = name.trim(), source = source, net = net, openNet = openNet,
                             dns = dns, shell = shell, user = user,
                             ports = ports.joinToString(","), init = init, shares = shares,
                             replacing = original.name,

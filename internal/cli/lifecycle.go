@@ -12,6 +12,7 @@ import (
 	"abox/internal/daemon"
 	"abox/internal/img"
 	"abox/internal/inst"
+	"abox/internal/netfw"
 
 	"github.com/spf13/cobra"
 )
@@ -69,6 +70,8 @@ func newStopCmd() *cobra.Command {
 
 // stopOne 停止单个实例。
 func stopOne(m *inst.Meta, waitFor time.Duration, forceKill, keep bool) error {
+	// 无论走哪条停止路径都要清掉实例的防火墙链，避免设备上留下没人认领的规则。
+	defer func() { _ = netfw.Remove(m.Name) }()
 	state := stateOf(m)
 	if state != "running" {
 		switch {

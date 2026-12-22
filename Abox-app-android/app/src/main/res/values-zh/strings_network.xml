@@ -7,8 +7,11 @@
     <string name="network_mode_title">网络模式</string>
     <string name="network_mode_shared">共享 Android 网络</string>
     <string name="network_mode_loopback">仅回环</string>
-    <string name="network_mode_shared_help">容器与 Android 是同一个 network namespace：容器里 bind 0.0.0.0 的服务就直接挂在这个地址上。abox 不做端口映射，也不下发任何防火墙规则。</string>
+    <string name="network_mode_shared_help">容器与 Android 是同一个 network namespace：容器里 bind 0.0.0.0 的服务就直接挂在这个地址上。abox 不做端口映射，但会按 --fd 下发 iptables 规则：未声明的端口拒绝局域网访问。</string>
     <string name="network_mode_loopback_help">这个实例省略了 --net，容器里只有 lo：任何端口都从局域网连不到。要对外可达，先停掉实例，勾上「共享 Android 网络」再启动。</string>
+    <string name="network_open_title">全局开放网络</string>
+    <string name="network_open_help">开启后跳过端口拦截，局域网可访问容器里 bind 0.0.0.0 的全部端口（等同于旧的「声明只是展示」行为）。关闭时只放行上方 --fd 声明的端口。切换立即生效，不需要重启实例。</string>
+    <string name="network_open_failed">切换全局开放网络失败</string>
     <string name="network_listening_title">容器进程正在监听的端口</string>
     <string name="network_listening_live">实时，每 3 秒刷新</string>
     <string name="network_listening_empty">容器里的进程还没有在监听任何端口——服务没起来，或者只连了外面。上面声明过的端口不代表真的通了。</string>
@@ -16,5 +19,5 @@
     <string name="network_reach_local">仅本机</string>
     <string name="network_declared_title">声明的端口（--fd）</string>
     <string name="network_declared_empty">没有声明端口</string>
-    <string name="network_declared_help">--fd 只是记录与展示，abox 不做映射；真正决定能不能连上的是上面的绑定地址。</string>
+    <string name="network_declared_help">--fd 是局域网放行名单：启动时 abox 只放行这些端口，未声明的一律拒绝。上面「正在监听」才是服务真的起来了。</string>
 </resources>

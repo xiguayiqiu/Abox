@@ -80,4 +80,7 @@ arun restart nginx.service
 
     <string name="help_item22_q">为什么容器里普通用户不能用 su / sudo 提权？</string>
     <string name="help_item22_a">两层原因。文件层：rootfs 解包时归档里的 setuid 位会被剥掉，/usr/bin/sudo、/usr/bin/su 不再是 setuid-root——sudo 于是报「must be owned by uid 0 and have the setuid bit set」。abox 启动时已经会修复这些已知的 setuid 二进制（chown root 并把位补回去），所以这一层通常自动就好了。挂载层：Android 把 /data 以 nosuid 挂载，就算有 setuid 位，内核 exec 时也会忽略——报「effective uid is not 0, is /usr/bin/sudo on a file system with the \'nosuid\' option set」。chown、chmod 都救不了，所有装在 /data 的 App 一样中招；容器 rootfs 也在 /data 下面，所以 su / sudo 同样被波及。\n\n可靠的办法不是修 su / sudo，而是直接以 root 身份进容器：\n- `abox enter -n &lt;别名&gt; -u root` 直接开 root 会话。\n- sshd 允许 root 登录的话，`ssh root@&lt;ip&gt;` 也行。\n\n容器本来就是类 chroot、默认以 root 跑、没有 uid 映射，su / sudo 在这里主要给脚本用——在 nosuid 的设备上它们没办法被修好。</string>
+
+    <string name="help_item23_q">为什么 VNC 自己可以连接但是其他设备无法连接？</string>
+    <string name="help_item23_a">默认状态下 VNC 绑定的是本地回环（127.0.0.1）而不是 0.0.0.0，所以局域网的其他设备连不上，只有本机能连。解决办法：启动 vncserver 时加 `-localhost=no`，另外在容器设置里把 VNC 端口加上（端口 = 5900 + display 号）。</string>
 </resources>

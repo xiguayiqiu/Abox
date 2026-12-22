@@ -13,6 +13,8 @@ import (
 //  1. 语言从环境变量认（ARUN_LANG > LC_ALL > LC_MESSAGES > LANGUAGE > LANG），
 //     容器里没有 Android 那套 per-app locale，LANG 是唯一的真相。ab 已把宿主的 LANG
 //     透传进会话环境（见 baseEnv），所以容器里的中文/英文跟宿主一致。
+//     C/POSIX 系列（含 C.UTF-8）是无翻译 locale，按 POSIX 语义出英文：容器默认
+//     locale 就是它，App 终端兜底的 LANG 也是它，不这么认的话英文容器永远出中文。
 //  2. **`-j` 的输出永远不含译文**：状态值、字段名、JSON 一律英文常量。
 //     App 与脚本消费的是它，本地化一改就把界面打挂是不负责任的。
 //  3. **写进服务日志文件的行永远是英文**（`[arun …] starting/exited/…`）：
@@ -213,22 +215,30 @@ var catalog = map[int][2]string{
 func setupLang() string {
 	for _, key := range []string{"ARUN_LANG", "LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG"} {
 		v := strings.TrimSpace(os.Getenv(key))
-		if v == "" || v == "C" || v == "POSIX" {
+		if v == "" {
 			continue
 		}
 		low := strings.ToLower(v)
 		switch {
+		case low == "c" || low == "posix" || strings.HasPrefix(low, "c.") || strings.HasPrefix(low, "posix."):
+			// C / POSIX 系列（含 C.UTF-8）是无翻译 locale：POSIX 规定 C locale 的
+			// 消息就是英文。容器默认就是它——Debian/Ubuntu 的 /etc/default/locale
+			// 常写成 C.UTF-8，App 终端会话兜底的 LANG 也是 C.UTF-8——按容器环境
+			// 该出英文，退回源语言中文反而像「语言写死了」。ARUN_LANG=zh 仍可显式压回。
+			curLang = langEn
 		case strings.HasPrefix(low, "en"):
 			curLang = langEn
 		case strings.HasPrefix(low, "zh"):
 			curLang = langZh
 		default:
-			continue // C.UTF-8 这类不算任何一种语言
+			continue // 别的语言 arun 没有译文，继续看下一级变量
 		}
 		return curLang
 	}
 	// 完全没有可用 locale 时（容器里 `env -i` 起的就是这样）用源语言，
 	// 而不是赌用户看得懂英文：这个项目的人和文档都是中文。
+	// 显式设回去：不依赖进程启动时的初始值，避免上一次调用留下的语言泄漏进来。
+	curLang = langZh
 	return curLang
 }
 

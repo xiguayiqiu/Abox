@@ -43,7 +43,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.yiqiu.gycore.abox.R
 import com.yiqiu.gycore.abox.NetworkActivity
@@ -89,7 +88,6 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
     var rows by remember { mutableStateOf<List<InstanceRow>>(emptyList()) }
     // 每次列表刷新时重新取一次：Wi-Fi 换了 IP，卡片上的地址也该跟着换
     val lan = remember(rows) { LanAddress.get() }
-    var showAll by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf("") }
     var createOpen by remember { mutableStateOf(false) }
     var cloudOpen by remember { mutableStateOf(false) }
@@ -108,14 +106,14 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
     val uiContext = LocalContext.current
 
     suspend fun refresh() {
-        val res = c.cli.instances(showAll)
+        val res = c.cli.instances()
         rows = res.data ?: emptyList()
         if (res.error != null) vm.setMessage(res.error)
         // 方案是本地 JSON，不碰设备；跟实例列表一起刷，删完才会立刻从界面消失
         profiles = withContext(Dispatchers.IO) { c.profiles.list() }
     }
 
-    LaunchedEffect(showAll) { refresh() }
+    LaunchedEffect(Unit) { refresh() }
     // 进容器页探一次 root：无 root 设备上容器页要能提示 abox 不可用
     LaunchedEffect(Unit) { vm.refreshRoot() }
 
@@ -156,11 +154,6 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                // 两个 tab 永远可点，当前所在的那个用主色标出来。
-                // 之前是「当前项 disabled 置灰」，用户读到的是「这个按钮坏了」——
-                // 启动实例之后想切回运行中列表，看见灰的就不敢点（就是这么报上来的）。
-                TabAnimatedButton(stringResource(R.string.containers_tab_active), selected = !showAll) { showAll = false }
-                TabAnimatedButton(stringResource(R.string.containers_tab_all), selected = showAll) { showAll = true }
                 Spacer(Modifier.weight(1f))
                 AnimatedIconButton(onClick = { cloudOpen = true }) {
                     Icon(painterResource(R.drawable.ic_cloud), contentDescription = stringResource(R.string.containers_cloud_repo))
@@ -477,23 +470,6 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                     ) { Text(stringResource(R.string.containers_cancel)) }
                 }
             },
-        )
-    }
-}
-
-/**
- * 列表过滤 tab：永远可点，当前项用主色 + 加粗标出来。
- *
- * 不用 `enabled = 当前项` 那种「把已选中的禁用掉」的写法：置灰在用户眼里就是坏了，
- * 而这里没有任何东西需要被禁用——切换本身是无害的。
- */
-@Composable
-private fun TabAnimatedButton(label: String, selected: Boolean, onClick: () -> Unit) {
-    AnimatedTextButton(onClick = onClick) {
-        Text(
-            label,
-            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
         )
     }
 }

@@ -478,9 +478,19 @@ Field names and state values are English and never localized.
 .BI --lang " zh\fI|\fIen"
 UI language; otherwise taken from ARUN_LANG, LC_ALL, LANGUAGE, LANG in that
 order.
-Unset or
+The
 .I C
-falls back to the source language, Chinese.
+and
+.I POSIX
+locale families (including
+.I C.UTF-8
+) are untranslated locales, so they map to English per POSIX semantics - that is
+also the default locale of most containers (Debian/Ubuntu's
+.I /etc/default/locale
+often says
+.IR "LANG=C.UTF-8" ),
+without this mapping an English container would always print Chinese.
+Unset or an unrecognized value falls back to the source language, Chinese.
 .PP
 The variable has to be exported: in sh and ash a bare
 .I LANG=en_US.UTF-8

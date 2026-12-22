@@ -228,12 +228,28 @@ exit 1
      * 接虚拟机串口控制台的命令：`abox vm console -n <别名>`。
      *
      * 与 [shellCommandFor] 同一条通道（su -c + 裸管道）：abox 那边只在 stdin 是终端时
-     * 才切原始模式，管道下照样把字节转给串口，Ctrl-] 脱离也照旧生效。
+     * 才切原始模式，管道下照样把字节转给控制台，Ctrl-] 脱离也照旧生效。
      * 探测不到 abox 时返回 null，让界面直接说明原因。
      */
     fun vmConsoleCommandFor(name: String): String? {
         val bin = resolveAbox() ?: return null
         return withAboxPath("${shellQuote(bin)} vm console -n ${shellQuote(name)}")
+    }
+
+    /**
+     * 把 App 终端网格尺寸实时推给虚拟机控制台：`abox vm resize` →
+     * QMP qom-set → QEMU 发 VIRTIO_CONSOLE_F_SIZE config 通知 →
+     * 客户机 virtio_console 驱动对 tty 发 TIOCSWINSZ → 前台进程组收到 SIGWINCH。
+     *
+     * 旧版 abox / 旧 QEMU 没有这条链路，会拿到非零退出——调用方不必特殊处理。
+     */
+    fun resizeVmConsole(name: String, cols: Int, rows: Int): Boolean {
+        if (cols <= 0 || rows <= 0) return false
+        val bin = resolveAbox() ?: return false
+        val cmd = "${shellQuote(bin)} vm resize -n ${shellQuote(name)}" +
+            " --cols $cols --rows $rows"
+        val (_, code) = runSuShell(cmd, timeoutSec = 10) ?: return false
+        return code == 0
     }
 
     /**

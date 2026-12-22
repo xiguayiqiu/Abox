@@ -42,7 +42,6 @@ import com.yiqiu.gycore.abox.ui.components.AnimatedSwitch
 import com.yiqiu.gycore.abox.ui.components.LanChip
 import com.yiqiu.gycore.abox.ui.components.MCard
 import com.yiqiu.gycore.abox.ui.components.Mono
-import com.yiqiu.gycore.abox.ui.components.PortChip
 import com.yiqiu.gycore.abox.ui.components.RefreshIconButton
 import com.yiqiu.gycore.abox.ui.components.StatusChip
 import com.yiqiu.gycore.abox.ui.components.Tone
@@ -50,15 +49,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * 一个容器的网络页：模式、局域网地址、容器进程真正在监听的端口、以及 --fd 声明的端口。
+ * 一个容器的网络页：模式、局域网地址、以及容器进程真正在监听的端口。
  *
- * 分成这三块是因为它们各自回答不同的问题：「有没有网」、「从哪儿能连上」、
- * 「现在真的有人连着」。`--fd` 那一栏既是声明也是局域网放行名单：启动时 abox
- * 会按它下发 iptables 规则，未声明的端口拒绝局域网访问——但别把它和真实监听
- * 放一栏，声明过不等于服务已经监听。
- *
- * 真实监听每 3 秒自动刷新（与 arun 的服务重扫同一节奏），服务起来/退出后端口列表
- * 自己跟着变，不用手动点刷新；右上角的按钮仍然可以立刻刷一次。
+ * 分成这几块是因为它们各自回答不同的问题：「有没有网」、「从哪儿能连上」、
+ * 「现在真的有人连着」。真实监听每 3 秒自动刷新（与 arun 的服务重扫同一节奏），
+ * 服务起来/退出后端口列表自己跟着变，不用手动点刷新；右上角的按钮仍然可以立刻刷一次。
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -140,12 +135,6 @@ fun NetworkScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Text(
-                    stringResource(if (shared) R.string.network_mode_shared_help else R.string.network_mode_loopback_help),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
             }
 
             // 全局开放网络：只对共享网络有意义。切换走 abox net（立即生效），
@@ -174,11 +163,6 @@ fun NetworkScreen(
                             },
                             enabled = !openBusy,
                         )
-                        Text(
-                            stringResource(R.string.network_open_help),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
                 }
             }
@@ -201,30 +185,6 @@ fun NetworkScreen(
                 } else {
                     ports.forEach { PortRow(it) }
                 }
-            }
-
-            val declared = row?.ports.orEmpty()
-            MCard(title = stringResource(R.string.network_declared_title)) {
-                if (declared.isEmpty()) {
-                    Text(
-                        stringResource(R.string.network_declared_empty),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        declared.forEach { PortChip(it) }
-                    }
-                }
-                Text(
-                    stringResource(R.string.network_declared_help),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
             }
         }
     }

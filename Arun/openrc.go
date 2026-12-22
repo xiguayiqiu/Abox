@@ -79,6 +79,7 @@ func runOpenrcInit(l Layout) error {
 		s.say(msg(kSkipPrefix, w))
 	}
 	go serveCtl(ln, s)
+	go s.rescanLoop() // 周期重扫：容器里后装的服务不用重启 arun 也会被发现（与 runit/systemd 一致）
 
 	sigs := make(chan os.Signal, 4)
 	signal.Notify(sigs, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
@@ -121,6 +122,54 @@ func (s *openrcSupervisor) Reload() []string {
 	s.order = names
 	s.mu.Unlock()
 	return warn
+}
+
+// reloadNew 是周期扫描专用：只把新出现的脚本纳入管理，不重扫现有服务。
+//
+// OpenRC 不存期望态、状态永远按脚本实时问，Reload 本来也只做「新增 + 更新解析字段」，
+// 不会替用户收回任何决定——但周期扫描只补新增，避免反复刷同一批加载警告。
+// 返回新纳入的服务名。
+func (s *openrcSupervisor) reloadNew() (fresh []string, warn []string) {
+	svcs := loadOpenrcServices(s.layout)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	names := make([]string, 0, len(svcs))
+	for _, svc := range svcs {
+		names = append(names, svc.name)
+		if p, ok := s.procs[svc.name]; ok {
+			// 已纳入：脚本可能被改过（pidfile=/command= 变了），就地更新解析结果
+			p.path, p.pidFile, p.command = svc.path, svc.pidFile, svc.command
+			continue
+		}
+		s.procs[svc.name] = svc
+		fresh = append(fresh, svc.name)
+	}
+	s.order = names
+	return fresh, nil
+}
+
+// rescanLoop 周期性重扫 /etc/init.d：容器里后装的服务（如 apk add openssh）不用重启
+// arun 就会被发现并纳入管理。没有新服务时静默，不重复刷加载警告。
+func (s *openrcSupervisor) rescanLoop() {
+	tick := time.NewTicker(rescanInterval)
+	defer tick.Stop()
+	for {
+		select {
+		case <-s.done:
+			return
+		case <-tick.C:
+			fresh, warn := s.reloadNew()
+			if len(fresh) == 0 {
+				continue
+			}
+			for _, w := range warn {
+				s.say(msg(kSkipPrefix, w))
+			}
+			for _, n := range fresh {
+				s.say(msg(kNewService, n))
+			}
+		}
+	}
 }
 
 // loadOpenrcServices 扫 /etc/init.d：可执行、非目录、非框架脚本都算服务。

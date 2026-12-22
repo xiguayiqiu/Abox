@@ -32,10 +32,13 @@ func TestSetupLang(t *testing.T) {
 	}{
 		{map[string]string{"LANG": "en_US.UTF-8"}, langEn},
 		{map[string]string{"LANG": "zh_CN.UTF-8"}, langZh},
-		{map[string]string{"LANG": "C"}, langZh},                          // 没 locale 时用源语言
-		{map[string]string{"LANG": "C.UTF-8"}, langZh},                    // 同上，不能被 "C" 前缀骗走
+		{map[string]string{"LANG": "C"}, langEn},                          // C/POSIX 是无翻译 locale，POSIX 语义就是英文
+		{map[string]string{"LANG": "POSIX"}, langEn},                      // 同上
+		{map[string]string{"LANG": "C.UTF-8"}, langEn},                    // 容器默认（Debian/Ubuntu 与 App 终端兜底）该出英文
+		{map[string]string{"LANG": "ja_JP.UTF-8"}, langZh},                // 没有译文的语言回落到源语言
 		{map[string]string{"LC_ALL": "en_GB", "LANG": "zh_CN"}, langEn},   // LC_ALL 压过 LANG
 		{map[string]string{"ARUN_LANG": "en", "LC_ALL": "zh_CN"}, langEn}, // 显式开关最高
+		{map[string]string{"ARUN_LANG": "zh", "LANG": "C.UTF-8"}, langZh}, // 显式中文压过 C.UTF-8
 	} {
 		for _, k := range []string{"ARUN_LANG", "LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG"} {
 			t.Setenv(k, "")

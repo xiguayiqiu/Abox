@@ -44,8 +44,8 @@ class TerminalActivity : AppCompatActivity() {
         const val EXTRA_SESSION = "session"
 
         /**
-         * 虚拟机串口控制台模式：给了这个 extra 就不接容器会话，
-         * 直接跑 `abox vm console -n <别名>`（会话条、尺寸同步一并关掉）。
+         * 虚拟机控制台模式：给了这个 extra 就不接容器会话，
+         * 直接跑 `abox vm console -n <别名>`（会话条不显示，终端尺寸实时推给客户机）。
          */
         const val EXTRA_VM_CONSOLE = "vm_console"
 
@@ -63,7 +63,7 @@ class TerminalActivity : AppCompatActivity() {
     private var session: PipeTerminalSession? = null
     private var instanceName = ""
     private var sessionNo = 0
-    /** 非空 = 串口控制台模式（`abox vm console -n <名字>`），此时没有会话可管。 */
+    /** 非空 = 虚拟机控制台模式（`abox vm console -n <名字>`），此时没有会话可管。 */
     private var consoleVm = ""
     private lateinit var sessionStrip: LinearLayout
     private lateinit var drawer: androidx.drawerlayout.widget.DrawerLayout
@@ -713,7 +713,7 @@ class TerminalActivity : AppCompatActivity() {
         statusText.text = getString(R.string.connecting)
         val size = terminalView.preferredWindowSize()
         val cmd = if (consoleVm.isNotEmpty()) {
-            // 串口控制台没有窗口尺寸的概念（客户机看到的就是 80x24 的 ttyS0），所以不带 cols/rows
+            // 虚拟机控制台（virtio-console）：尺寸在连接后实时推，建会话不用带
             AboxEnv.vmConsoleCommandFor(consoleVm)
         } else {
             AboxEnv.shellCommandFor(instanceName, sessionNo, cols = size[0], rows = size[1])
@@ -740,9 +740,15 @@ class TerminalActivity : AppCompatActivity() {
         }
         session = s
         currentAlive = true
-        lastSentSize = size[0] to size[1]
+        if (consoleVm.isEmpty()) {
+            lastSentSize = size[0] to size[1]
+        }
         terminalView.attachSession(s)
         terminalView.requestFocus()
+        // 虚拟机控制台：连接即把首帧网格告诉客户机，vim 第一帧就按正确尺寸排版
+        if (consoleVm.isNotEmpty()) {
+            syncWinsize(force = true)
+        }
     }
 
     private fun reconnect() {
@@ -942,8 +948,18 @@ class TerminalActivity : AppCompatActivity() {
     private fun syncWinsize(force: Boolean) {
         val s = session ?: return
         if (!s.isRunning) return
-        // 串口控制台是 80x24 的 ttyS0，`abox resize` 管的是容器里的会话 PTY，与它无关
-        if (consoleVm.isNotEmpty()) return
+        if (consoleVm.isNotEmpty()) {
+            // 虚拟机控制台（virtio-console）：App 网格就是客户机网格，实时推过去。
+            // 旧版 abox/QEMU 没有这条链路，命令失败只是尺寸不跟随，不影响控制台本身。
+            val emu = s.emulator ?: return
+            val cols = emu.mColumns
+            val rows = emu.mRows
+            if (cols <= 0 || rows <= 0) return
+            if (cols to rows == lastSentSize) return
+            lastSentSize = cols to rows
+            Thread { AboxEnv.resizeVmConsole(consoleVm, cols, rows) }.start()
+            return
+        }
         if (!force) pendingResize?.let { main.removeCallbacks(it) }
         val r = Runnable {
             pendingResize = null

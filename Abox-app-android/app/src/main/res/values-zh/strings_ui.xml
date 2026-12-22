@@ -99,8 +99,6 @@
     <string name="status_stop_all_failed">停止全部实例失败</string>
 
     <!-- ==================== containers ==================== -->
-    <string name="containers_tab_active">活动</string>
-    <string name="containers_tab_all">全部</string>
     <string name="containers_cloud_repo">云仓库</string>
     <string name="containers_refresh">刷新</string>
     <string name="containers_empty_title">还没有容器实例</string>

@@ -88,6 +88,14 @@ public final class TerminalView extends View {
      */
     private boolean mHasVideoBackground;
 
+    /**
+     * 固定网格（串口控制台用）：客户机的 ttyS0 没有窗口尺寸概念、永远是 80x24，
+     * 终端网格要是跟着屏幕走，vim 按 80 列排版就会在 App 的列宽上画错。
+     * 锁成同一个尺寸后两边的网格就对齐了。0 = 不锁定，跟随屏幕。
+     */
+    private int mFixedColumns;
+    private int mFixedRows;
+
     public TerminalViewClient mClient;
 
     private TextSelectionCursorController mTextSelectionCursorController;
@@ -1088,15 +1096,45 @@ public final class TerminalView extends View {
         updateSize();
     }
 
-    /** Check if the terminal size in rows and columns should be updated. */
+    /**
+     * 锁死终端网格为指定行列：串口控制台模式调用，让 App 网格与客户机 ttyS0 的
+     * 80x24 对齐（客户机串口没有窗口尺寸概念，尺寸永远是固定的那一个）。
+     * 传 0 取消锁定、恢复跟随屏幕。
+     */
+    public void setFixedGrid(int columns, int rows) {
+        mFixedColumns = columns;
+        mFixedRows = rows;
+        updateSize();
+    }
+
     public void updateSize() {
         int viewWidth = getWidth();
         int viewHeight = getHeight();
         if (viewWidth == 0 || viewHeight == 0 || mTermSession == null) return;
 
-        // Set to 80 and 24 if you want to enable vttest.
-        int newColumns = Math.max(4, (int) (viewWidth / mRenderer.mFontWidth));
-        int newRows = Math.max(4, (viewHeight - mRenderer.mFontLineSpacingAndAscent) / mRenderer.mFontLineSpacing);
+        // 固定网格：串口控制台锁 80x24 与客户机 ttyS0 对齐；否则按屏幕宽度算列数。
+        int newColumns;
+        int newRows;
+        if (mFixedColumns > 0 && mFixedRows > 0) {
+            // 窄屏上 80 列按用户字号会超出宽度被裁剪（vim 画的内容右侧看不见），
+            // 这里按视口反推字号、只缩小不放大，保证整张 80x24 网格都可见：
+            // 横屏基本保持用户字号，竖屏自动缩小。
+            float widthScale = viewWidth / (mFixedColumns * mRenderer.mFontWidth);
+            float heightScale = viewHeight / (mFixedRows * mRenderer.mFontLineSpacing);
+            float scale = Math.min(widthScale, heightScale);
+            if (scale < 1f) {
+                int newPx = Math.max(6, (int) (mRenderer.mTextSize * scale));
+                if (newPx != mRenderer.mTextSize) {
+                    mRenderer = new TerminalRenderer(newPx, mRenderer.mTypeface);
+                    invalidate();
+                }
+            }
+            newColumns = mFixedColumns;
+            newRows = mFixedRows;
+        } else {
+            newColumns = Math.max(4, (int) (viewWidth / mRenderer.mFontWidth));
+            newRows = Math.max(4, (viewHeight - mRenderer.mFontLineSpacingAndAscent) / mRenderer.mFontLineSpacing);
+        }
 
         if (mEmulator == null || (newColumns != mEmulator.mColumns || newRows != mEmulator.mRows)) {
             mTermSession.updateSize(newColumns, newRows, (int) mRenderer.getFontWidth(), mRenderer.getFontLineSpacing());

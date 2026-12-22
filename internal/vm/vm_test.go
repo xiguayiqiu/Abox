@@ -108,12 +108,15 @@ func TestBuildArgsHeadlessAndUserNet(t *testing.T) {
 		Arch: ArchX86_64, Accel: AccelTCG, MemMB: 1024, CPUs: 2,
 		Ports: []PortMap{{Host: 2222, Guest: 22, Proto: "tcp"}},
 	}
-	args := strings.Join(BuildArgs(m, "/run/c.sock", "/run/q.sock"), " ")
+	args := strings.Join(BuildArgs(m, "/run/c.sock", "/run/r.sock", "/run/q.sock"), " ")
 
 	for _, must := range []string{
 		"-display none", "-vga none", "-monitor none",
-		"-chardev socket,id=con0,path=/run/c.sock,server=on,wait=off",
 		"-serial chardev:con0",
+		"-chardev socket,id=con0,path=/run/c.sock,server=on,wait=off",
+		"-chardev socket,id=con1,path=/run/r.sock,server=on,wait=off",
+		"-device virtio-serial-pci,id=vser0",
+		"-device virtconsole,chardev=con1,name=org.qemu.console.0",
 		"-qmp unix:/run/q.sock,server=on,wait=off",
 		"-netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22",
 		"-device virtio-net-pci,netdev=net0,romfile=",
@@ -140,7 +143,7 @@ func TestBuildArgsLANAndAArch64(t *testing.T) {
 		Kernel: "/data/vm/Image", Initrd: "/data/vm/initrd", Append: "console=ttyAMA0",
 		DataDir: "/data/local/abox/qemu/share/qemu",
 	}
-	args := strings.Join(BuildArgs(m, "/run/c.sock", "/run/q.sock"), " ")
+	args := strings.Join(BuildArgs(m, "/run/c.sock", "/run/r.sock", "/run/q.sock"), " ")
 
 	for _, must := range []string{
 		"-machine virt", "-accel tcg,thread=multi", "-cpu cortex-a57",
@@ -154,7 +157,7 @@ func TestBuildArgsLANAndAArch64(t *testing.T) {
 	}
 	// KVM 下 CPU 直接用宿主，aarch64 也不再需要多线程 TCG。
 	m.Accel = AccelKVM
-	args = strings.Join(BuildArgs(m, "/run/c.sock", "/run/q.sock"), " ")
+	args = strings.Join(BuildArgs(m, "/run/c.sock", "/run/r.sock", "/run/q.sock"), " ")
 	if !strings.Contains(args, "-cpu host") || strings.Contains(args, "thread=multi") {
 		t.Errorf("KVM 参数不对：%s", args)
 	}
@@ -167,17 +170,17 @@ func TestBuildArgsVNCDisplayAndInput(t *testing.T) {
 				Name: "desktop", Image: "/data/vm/desktop.qcow2", Format: "qcow2",
 				Arch: arch, Accel: AccelTCG, MemMB: 2048, CPUs: 2, VNC: true,
 			}
-			args := strings.Join(BuildArgs(m, "/c.sock", "/q.sock"), " ")
+			args := strings.Join(BuildArgs(m, "/c.sock", "/r.sock", "/q.sock"), " ")
 			for _, must := range []string{
-				"-vnc 127.0.0.1:0", "-device qemu-xhci",
+				"-vnc 0.0.0.0:0", "-device qemu-xhci",
 				"-device usb-kbd", "-device usb-tablet",
 			} {
 				if !strings.Contains(args, must) {
 					t.Errorf("VNC 参数里缺 %q\n实际：%s", must, args)
 				}
 			}
-			if arch == ArchAArch64 && !strings.Contains(args, "-device ramfb") {
-				t.Errorf("aarch64 VNC 应使用固件阶段可见的 ramfb：%s", args)
+			if arch == ArchAArch64 && !strings.Contains(args, "-device virtio-gpu-pci") {
+				t.Errorf("aarch64 VNC 应使用 virtio-gpu（ramfb 内核无驱动，GRUB 之后画面会卡死）：%s", args)
 			}
 			if arch == ArchX86_64 && !strings.Contains(args, "-vga std") {
 				t.Errorf("x86_64 VNC 应保留标准 VGA：%s", args)
@@ -193,7 +196,7 @@ func TestBuildArgsISO(t *testing.T) {
 		Arch: ArchX86_64, Accel: AccelTCG, MemMB: 2048, CPUs: 2,
 		ISO: "/data/iso/debian-12.iso",
 	}
-	args := strings.Join(BuildArgs(m, "/c.sock", "/q.sock"), " ")
+	args := strings.Join(BuildArgs(m, "/c.sock", "/r.sock", "/q.sock"), " ")
 	for _, must := range []string{
 		"-cdrom /data/iso/debian-12.iso",
 		"-boot order=d",
@@ -206,7 +209,7 @@ func TestBuildArgsISO(t *testing.T) {
 
 	// aarch64 virt 没有 IDE，光驱走 USB 存储（edk2 带 USB 驱动）。
 	m.Arch = ArchAArch64
-	args = strings.Join(BuildArgs(m, "/c.sock", "/q.sock"), " ")
+	args = strings.Join(BuildArgs(m, "/c.sock", "/r.sock", "/q.sock"), " ")
 	for _, must := range []string{
 		"-device qemu-xhci",
 		"-drive file=/data/iso/debian-12.iso,if=none,id=cd0,media=cdrom,readonly=on",
@@ -228,7 +231,7 @@ func TestBuildArgsDevices(t *testing.T) {
 		Machine: "pc", NIC: "e1000", Sound: "hda", Share: dir, Tablet: true,
 		Ports: []PortMap{{Host: 2222, Guest: 22, Proto: "tcp"}},
 	}
-	args := strings.Join(BuildArgs(m, "/c.sock", "/q.sock"), " ")
+	args := strings.Join(BuildArgs(m, "/c.sock", "/r.sock", "/q.sock"), " ")
 	for _, must := range []string{
 		"-machine pc",
 		"-device e1000,netdev=net0,romfile=",
@@ -243,7 +246,7 @@ func TestBuildArgsDevices(t *testing.T) {
 
 	// 明确不要网卡时不能留默认 e1000e（运行时没带它的 option ROM）。
 	m.NIC = "none"
-	args = strings.Join(BuildArgs(m, "/c.sock", "/q.sock"), " ")
+	args = strings.Join(BuildArgs(m, "/c.sock", "/r.sock", "/q.sock"), " ")
 	if !strings.Contains(args, "-nic none") || strings.Contains(args, "netdev=net0") {
 		t.Errorf("网卡 none 参数不对：%s", args)
 	}
@@ -334,13 +337,13 @@ func TestBuildArgsBIOS(t *testing.T) {
 		Name: "arm", Image: "/i.qcow2", Format: "qcow2", Arch: ArchAArch64,
 		Accel: AccelTCG, MemMB: 1024, CPUs: 2, BIOS: "/q/qemu/share/qemu/edk2-aarch64-code.fd",
 	}
-	args := strings.Join(BuildArgs(m, "/c.sock", "/q.sock"), " ")
+	args := strings.Join(BuildArgs(m, "/c.sock", "/r.sock", "/q.sock"), " ")
 	if !strings.Contains(args, "-bios /q/qemu/share/qemu/edk2-aarch64-code.fd") {
 		t.Errorf("aarch64 应挂 UEFI 固件：%s", args)
 	}
 	// 直接内核引导时不需要固件
 	m.Kernel = "/i/Image"
-	args = strings.Join(BuildArgs(m, "/c.sock", "/q.sock"), " ")
+	args = strings.Join(BuildArgs(m, "/c.sock", "/r.sock", "/q.sock"), " ")
 	if strings.Contains(args, "-bios") {
 		t.Errorf("直接内核引导不该再挂 -bios：%s", args)
 	}

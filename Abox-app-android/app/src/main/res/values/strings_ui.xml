@@ -98,8 +98,6 @@
     <string name="status_stop_all_failed">Failed to stop all instances</string>
 
     <!-- ==================== containers ==================== -->
-    <string name="containers_tab_active">Active</string>
-    <string name="containers_tab_all">All</string>
     <string name="containers_cloud_repo">Cloud repo</string>
     <string name="containers_refresh">Refresh</string>
     <string name="containers_empty_title">No container instances yet</string>

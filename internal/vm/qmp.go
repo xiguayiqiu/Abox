@@ -84,6 +84,45 @@ func (q *QMP) Close() error {
 	return q.conn.Close()
 }
 
+// ResizeConsole 把终端网格尺寸经 QMP 推给 virtio-console（hvc0）。
+//
+// QEMU 侧（abox 补丁）给 virtio-serial 加了 console-cols/console-rows 两个
+// QOM 属性：设置后触发 VIRTIO_CONSOLE_F_SIZE 的 config 通知，客户机的
+// virtio_console 驱动读新尺寸、对 tty 发 TIOCSWINSZ，vim 等程序收到 SIGWINCH
+// 按新网格重绘。对象路径与 BuildArgs 里 -device virtio-serial-pci,id=vser0
+// 对应；属性别名到了 PCI 包装对象上，直接设置 /machine/peripheral/vser0 即可。
+func ResizeConsole(name string, cols, rows int) error {
+	m, err := Load(name)
+	if err != nil {
+		return err
+	}
+	if !m.Running() {
+		return fmt.Errorf("虚拟机 %s 没有在运行（abox vm ps 看状态）", name)
+	}
+	qmp, err := QMPSock(name)
+	if err != nil {
+		return err
+	}
+	c, err := DialQMP(qmp, 5*time.Second)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+
+	const path = "/machine/peripheral/vser0"
+	if _, err := c.Execute("qom-set", map[string]any{
+		"path": path, "property": "console-cols", "value": cols,
+	}); err != nil {
+		return fmt.Errorf("设置控制台列数失败: %w", err)
+	}
+	if _, err := c.Execute("qom-set", map[string]any{
+		"path": path, "property": "console-rows", "value": rows,
+	}); err != nil {
+		return fmt.Errorf("设置控制台行数失败: %w", err)
+	}
+	return nil
+}
+
 // Status 是 query-status 的结果里我们关心的部分。
 type Status struct {
 	Running bool   `json:"running"`

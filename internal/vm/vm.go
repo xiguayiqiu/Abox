@@ -129,6 +129,9 @@ func socketPath(name, file string) (string, error) {
 // ConsoleSock 是串口控制台的 socket：abox vm console 接的就是它。
 func ConsoleSock(name string) (string, error) { return socketPath(name, "console.sock") }
 
+// ResizeSock 是 virtio-console（hvc0）的 socket：App 终端 resize 走它，平时不接。
+func ResizeSock(name string) (string, error) { return socketPath(name, "resize.sock") }
+
 // QMPSock 是 QMP 控制 socket：状态查询与关机走它。
 func QMPSock(name string) (string, error) { return socketPath(name, "qmp.sock") }
 

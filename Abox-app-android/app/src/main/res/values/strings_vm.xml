@@ -13,12 +13,10 @@
 
     <!-- Runtime card -->
     <string name="vm_runtime_title">QEMU runtime</string>
-    <string name="vm_runtime_version">Version: %1$s</string>
-    <string name="vm_runtime_arches">Guest targets: %1$s</string>
-    <string name="vm_runtime_kvm">Hardware acceleration: KVM</string>
-    <string name="vm_runtime_tcg">Hardware acceleration: TCG</string>
-    <string name="vm_runtime_virtfs_on">Folder sharing: supported (virtio-9p)</string>
-    <string name="vm_runtime_virtfs_off">Folder sharing: unsupported (reinstall runtime)</string>
+    <string name="vm_runtime_kvm">KVM</string>
+    <string name="vm_runtime_tcg">TCG</string>
+    <string name="vm_runtime_virtfs_on">9p sharing</string>
+    <string name="vm_runtime_virtfs_off">No 9p sharing</string>
     <string name="vm_runtime_missing">No QEMU runtime on this device: %1$s</string>
     <string name="vm_runtime_install">Install QEMU runtime</string>
     <string name="vm_runtime_reinstall">Reinstall runtime</string>
@@ -119,12 +117,21 @@
     <string name="vm_delete_title">Delete %1$s</string>
     <string name="vm_delete_body">Stops the VM and removes its registration and seed disk. The image file is kept.</string>
     <string name="vm_delete_confirm">Delete</string>
-    <string name="vm_desktop">Desktop</string>
     <string name="vm_vnc_switch">VNC desktop</string>
+    <string name="vm_beta_label">Beta</string>
     <string name="vm_create_btn">Create</string>
     <string name="vm_creating">Creating…</string>
     <string name="vm_tab_all">All</string>
     <string name="vm_tab_running">Running</string>
+    <!-- 导入 qcow2 磁盘 -->
+    <string name="vm_import">Import</string>
+    <string name="vm_import_title">Import qcow2 disk</string>
+    <string name="vm_import_source">Source file</string>
+    <string name="vm_import_name">VM alias</string>
+    <string name="vm_import_btn">Import</string>
+    <string name="vm_importing">Importing…</string>
+    <string name="vm_import_target_exists">A VM named %1$s already exists (its disk would be overwritten). Use a different alias.</string>
+    <string name="vm_import_copy_failed">Copying the disk failed: %1$s</string>
     <string name="vm_delete_full">Delete registration + image</string>
     <string name="vm_delete_record">Delete registration only (keep image)</string>
     <string name="vm_delete_in_use">The image is still used by VM %1$s</string>

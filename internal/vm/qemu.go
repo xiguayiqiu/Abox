@@ -283,7 +283,7 @@ func machineOf(m *Meta) string {
 // 纯函数：不给它进程也不给文件，测试里可以直接断言每一条参数。
 // 默认无 GUI：显示后端、默认显示器、默认 monitor 全部关掉，唯一的交互面是
 // 串口 socket（abox vm console 接它）；开了 VNC 才挂显示和输入设备。
-func BuildArgs(m *Meta, consoleSock, qmpSock string) []string {
+func BuildArgs(m *Meta, consoleSock, resizeSock, qmpSock string) []string {
 	// aarch64 的 TCG 支持多线程翻译（x86_64 的 TCG 不支持），能明显快一截。
 	accel := m.Accel
 	if accel == AccelTCG && m.Arch == ArchAArch64 {
@@ -307,22 +307,22 @@ func BuildArgs(m *Meta, consoleSock, qmpSock string) []string {
 
 	if m.VNC {
 		// VNC 是显示后端，不能再加 -display none；显卡按架构选：
-		// x86_64 用标准 VGA（文本模式就能看到 SeaBIOS/登录提示），
-		// aarch64 用 ramfb，让 UEFI 固件阶段也有活动帧缓冲（virtio-gpu 要等客户机驱动加载）。
+		// x86_64 用标准 VGA（文本模式就能看到 SeaBIOS/登录提示）。
+		// aarch64 用 virtio-gpu：ramfb 只在固件阶段（GRUB）有活动帧缓冲，
+		// 内核没有 ramfb 驱动，GRUB 之后 framebuffer 就死了，VNC 卡死在启动画面。
+		// virtio-gpu 内核有驱动（DRM_VIRTIO_GPU），initramfs 也带 virtio-gpu.ko，
+		// 内核起来后 VNC 就能显示启动日志与登录提示。
 		if m.Arch == ArchAArch64 {
-			args = append(args, "-device", "ramfb")
+			args = append(args, "-device", "virtio-gpu-pci")
 		} else {
 			args = append(args, "-vga", "std")
 		}
 		// ARM virt 没有默认键盘；显式挂 USB 键盘，并让 VNC 指针使用绝对坐标设备。
 		addUSB()
 		args = append(args, "-device", "usb-kbd")
-		bind := "127.0.0.1"
-		if m.LAN {
-			// 局域网可访问时 VNC 也绑 0.0.0.0（没有密码，仅限可信网络）
-			bind = "0.0.0.0"
-		}
-		args = append(args, "-vnc", fmt.Sprintf("%s:%d", bind, m.VNCDisplay))
+		// VNC 直接绑 0.0.0.0：开了 VNC 就整个局域网可访问（没有密码，仅限可信网络），
+		// 不再依赖 --lan。App 的虚拟机卡片会直接显示 IP:端口 供外部 VNC 客户端连接。
+		args = append(args, "-vnc", fmt.Sprintf("0.0.0.0:%d", m.VNCDisplay))
 	} else {
 		// 无 GUI：连显卡一起关掉，就不依赖 vgabios-*.bin。
 		args = append(args, "-display", "none", "-vga", "none")
@@ -333,10 +333,20 @@ func BuildArgs(m *Meta, consoleSock, qmpSock string) []string {
 		diskBootIndex = 1
 	}
 	// bootindex 是设备选项而不是 drive 选项：磁盘用显式 virtio-blk-pci 挂上。
+	// 控制台分两条通道：
+	//   1. 8250/PL011 串口（x86 的 ttyS0、aarch64 的 ttyAMA0）接 consoleSock：
+	//      这是所有云镜像（Alpine/Debian 等）grub 与内核默认的 console，登录靠它；
+	//      上一轮把这条换成 virtio-console 后 ttyAMA0 镜像的 grub 直接报
+	//      "terminal 'serial' isn't found"、内核输出无处可去，VNC 卡在启动画面。
+	//   2. virtio-console（hvc0）接 resizeSock：只有尺寸通道（VIRTIO_CONSOLE_F_SIZE），
+	//      供 App 终端 resize 用；镜像显式配 console=hvc0 时才看得到它的输出。
 	args = append(args,
 		"-monitor", "none",
 		"-chardev", "socket,id=con0,path="+consoleSock+",server=on,wait=off",
 		"-serial", "chardev:con0",
+		"-chardev", "socket,id=con1,path="+resizeSock+",server=on,wait=off",
+		"-device", "virtio-serial-pci,id=vser0",
+		"-device", "virtconsole,chardev=con1,name=org.qemu.console.0",
 		"-qmp", "unix:"+qmpSock+",server=on,wait=off",
 		"-drive", "file="+m.Image+",if=none,id=disk0,format="+m.Format+",cache=writeback",
 		"-device", "virtio-blk-pci,drive=disk0,bootindex="+strconv.Itoa(diskBootIndex),
@@ -451,6 +461,10 @@ func Start(m *Meta, rt *Runtime, wait time.Duration) error {
 	if err != nil {
 		return err
 	}
+	resize, err := ResizeSock(m.Name)
+	if err != nil {
+		return err
+	}
 	qmp, err := QMPSock(m.Name)
 	if err != nil {
 		return err
@@ -459,7 +473,7 @@ func Start(m *Meta, rt *Runtime, wait time.Duration) error {
 		return err
 	}
 	// 上一次留下的 socket 会让 QEMU 拒绝启动（地址已占用），先清掉。
-	for _, p := range []string{console, qmp} {
+	for _, p := range []string{console, resize, qmp} {
 		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
@@ -473,7 +487,7 @@ func Start(m *Meta, rt *Runtime, wait time.Duration) error {
 	}
 	defer logFile.Close()
 
-	cmd := exec.Command(bin, BuildArgs(m, console, qmp)...)
+	cmd := exec.Command(bin, BuildArgs(m, console, resize, qmp)...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Stdin = nil
 	cmd.Stdout = logFile

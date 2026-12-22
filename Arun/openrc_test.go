@@ -145,6 +145,44 @@ func TestOpenrcEnableDisable(t *testing.T) {
 	}
 }
 
+// openrc 模式周期重扫：后装的 /etc/init.d 脚本会被动态纳入管理（与 runit/systemd 一致），
+// 已有服务不受影响，没有新服务时静默。
+func TestOpenrcRescanDiscoversNewService(t *testing.T) {
+	root := t.TempDir()
+	l := newLayout(root)
+	state := filepath.Join(root, "state")
+	writeOpenrcScript(t, l, "sshd", state)
+	s := newOpenrcSupervisor(l, os.Stderr)
+	if warn := s.Reload(); len(warn) != 0 {
+		t.Fatalf("不该有警告: %v", warn)
+	}
+	if _, ok := s.Get("sshd"); !ok {
+		t.Fatal("初始该有 sshd")
+	}
+	if _, ok := s.Get("newsvc"); ok {
+		t.Fatal("新服务不该提前存在")
+	}
+	// 后装的脚本：周期扫描只把它纳入，不碰已有服务
+	writeOpenrcScript(t, l, "newsvc", state)
+	fresh, warn := s.reloadNew()
+	if len(warn) != 0 {
+		t.Fatalf("不该有警告: %v", warn)
+	}
+	if len(fresh) != 1 || fresh[0] != "newsvc" {
+		t.Fatalf("该只报新增 newsvc: %v", fresh)
+	}
+	if _, ok := s.Get("newsvc"); !ok {
+		t.Error("newsvc 没被纳入管理")
+	}
+	if _, ok := s.Get("sshd"); !ok {
+		t.Error("已有服务不该被丢掉")
+	}
+	// 再扫一次：没有新服务，fresh 应为空
+	if fresh, _ := s.reloadNew(); len(fresh) != 0 {
+		t.Errorf("没有新服务时不该报新增: %v", fresh)
+	}
+}
+
 // openrc add 生成原生初始化脚本 + conf.d 环境文件，映射 systemd 风格的参数。
 func TestOpenrcAddWritesScript(t *testing.T) {
 	root := t.TempDir()

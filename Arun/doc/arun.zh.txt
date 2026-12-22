@@ -67,7 +67,9 @@ arun 补的就是这一层。它是容器的一部分，跟着 rootfs 走，abox
                  也认环境变量 ARUN_MODE。
   -j             机器可读 JSON。字段名与状态值恒为英文，不受界面语言影响。
   --lang zh|en   界面语言；否则按 ARUN_LANG、LC_ALL、LC_MESSAGES、LANGUAGE、LANG
-                 依次认。没设、或设成 C/POSIX 时回落到源语言（中文）。
+                 依次认。C/POSIX 系列（含 C.UTF-8）是无翻译 locale，按 POSIX 语义出
+                 英文——容器默认就是它，不这么认的话英文容器里永远出中文；没设或
+                 认不出的值才回落到源语言（中文）。
 
 语言变量必须「导出」才有效（真机实测）：
   LANG=en_US.UTF-8; arun ls      ← 中文。sh/ash 里裸赋值只是 shell 局部变量，子进程看不到

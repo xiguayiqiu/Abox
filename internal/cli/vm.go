@@ -47,6 +47,7 @@ func newVMCmd() *cobra.Command {
 		newVMPsCmd(),
 		newVMStatusCmd(),
 		newVMConsoleCmd(),
+		newVMResizeCmd(),
 		newVMSeedCmd(),
 		newVMEditCmd(),
 		newVMDiskCmd(),
@@ -233,6 +234,13 @@ func newVMStartCmd() *cobra.Command {
 			}
 			kvm := vm.KVM()
 			host := vm.HostArch()
+			// 旧登记里记着导入/创建时定下的架构：镜像文件名探测不出来时沿用登记值，
+			// 否则 alpine.qcow2 这种无架构标识的镜像会被 fallback 成 x86_64，
+			// aarch64 镜像用 x86_64 模拟器跑就会卡在启动画面。
+			oldArch := ""
+			if old, lerr := vm.Load(name); lerr == nil {
+				oldArch = old.Arch
+			}
 			chosen := arch
 			if chosen == "" || chosen == "auto" {
 				// 安装 ISO 的架构说了算：aarch64 的 ISO 挂进 x86_64 客户机只会起不来。
@@ -241,7 +249,12 @@ func newVMStartCmd() *cobra.Command {
 					chosen = vm.DetectArch(iso, "")
 				}
 				if chosen == "" {
-					chosen = vm.DetectArch(abs, defaultArch(rt, kvm, host))
+					fallback := defaultArch(rt, kvm, host)
+					// 探测不出来、但登记里已经有架构时，用登记值而不是宿主的默认值
+					if oldArch == vm.ArchX86_64 || oldArch == vm.ArchAArch64 {
+						fallback = oldArch
+					}
+					chosen = vm.DetectArch(abs, fallback)
 				}
 			}
 			if chosen != vm.ArchX86_64 && chosen != vm.ArchAArch64 {
@@ -372,7 +385,7 @@ func newVMStartCmd() *cobra.Command {
 				fmt.Printf("  种子盘   %s（cloud-init 第一次开机设置 root 密码）\n", seed)
 			}
 			if vnc {
-				fmt.Printf("  VNC      127.0.0.1:%d（App 的「桌面」直接打开）\n", 5900+display)
+				fmt.Printf("  VNC      0.0.0.0:%d（局域网全局可访问，App 卡片显示 IP:端口）\n", 5900+display)
 			}
 			if len(parsed) > 0 {
 				bind := "127.0.0.1"
@@ -661,10 +674,10 @@ func newVMConsoleCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "console -n <别名>",
 		Short: "接虚拟机的串口控制台",
-		Long: `把当前终端接到虚拟机的串口（ttyS0）上，行为与 virsh console 一致。
+		Long: `把当前终端接到虚拟机的串口控制台（8250/PL011，客户机里的 ttyS0/ttyAMA0）上，行为与 virsh console 一致。
 
 Ctrl-] 脱离控制台回到 abox，虚拟机继续跑；Ctrl-C 会原样送给虚拟机。
-同一时刻只有一个客户端能占用串口。`,
+同一时刻只有一个客户端能占用控制台。终端网格尺寸由 abox vm resize 实时推送（virtio-console 的尺寸通道）。`,
 		Args:    cobra.NoArgs,
 		Example: `  abox vm console -n alpine`,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -675,6 +688,38 @@ Ctrl-] 脱离控制台回到 abox，虚拟机继续跑；Ctrl-C 会原样送给�
 		},
 	}
 	cmd.Flags().StringVarP(&name, "name", "n", "", "虚拟机别名")
+	return cmd
+}
+
+// newVMResizeCmd 把终端网格尺寸实时推给虚拟机的控制台。
+func newVMResizeCmd() *cobra.Command {
+	var (
+		name string
+		cols int
+		rows int
+	)
+	cmd := &cobra.Command{
+		Use:   "resize -n <别名> --cols N --rows M",
+		Short: "调整虚拟机控制台的终端网格尺寸",
+		Long: `把 App 终端的网格尺寸实时告诉虚拟机（virtio-console 的 VIRTIO_CONSOLE_F_SIZE）。
+
+客户机的 virtio_console 驱动收到新尺寸后对 tty 发 TIOCSWINSZ，
+前台进程组收到 SIGWINCH，vim 等程序按新网格重绘——转屏、键盘弹出不再错位。`,
+		Args:    cobra.NoArgs,
+		Example: `  abox vm resize -n alpine --cols 80 --rows 24`,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if name == "" {
+				return fmt.Errorf("必须用 -n 指定别名")
+			}
+			if cols < 1 || rows < 1 {
+				return fmt.Errorf("--cols 与 --rows 至少要 1")
+			}
+			return vm.ResizeConsole(name, cols, rows)
+		},
+	}
+	cmd.Flags().StringVarP(&name, "name", "n", "", "虚拟机别名")
+	cmd.Flags().IntVar(&cols, "cols", 0, "终端列数")
+	cmd.Flags().IntVar(&rows, "rows", 0, "终端行数")
 	return cmd
 }
 

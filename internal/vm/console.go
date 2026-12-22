@@ -17,11 +17,12 @@ import (
 // 所以本地退出另设一个键：终端里按 Ctrl-] 回到 abox，客户机不受影响。
 const detachKey = 0x1d
 
-// AttachConsole 把当前终端接到虚拟机的串口控制台上。
+// AttachConsole 把当前终端接到虚拟机的串口控制台上（8250/PL011，客户机里的 ttyS0/ttyAMA0）。
 //
-// 只有一个客户端能占用这条串口：QEMU 的 chardev socket 是单连接的，
-// 第二个 abox vm console 会一直等到前一个断开。串口没有窗口尺寸的概念，
-// 客户机看到的就是 80x24 的 ttyS0。
+// 只有一个客户端能占用这条通道：QEMU 的 chardev socket 是单连接的，
+// 第二个 abox vm console 会一直等到前一个断开。终端网格尺寸由
+// abox vm resize 实时推送（virtio-console 的 VIRTIO_CONSOLE_F_SIZE），
+// 客户机收到后发 SIGWINCH。
 func AttachConsole(name string) error {
 	m, err := Load(name)
 	if err != nil {

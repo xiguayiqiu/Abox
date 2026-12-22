@@ -44,7 +44,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -68,7 +67,6 @@ import com.yiqiu.gycore.abox.ui.components.PathPickerDialog
 import com.yiqiu.gycore.abox.ui.components.StatusChip
 import com.yiqiu.gycore.abox.ui.components.Tone
 import com.yiqiu.gycore.abox.ui.components.dialogStayOpen
-import com.yiqiu.gycore.abox.vnc.VncActivity
 import kotlinx.coroutines.launch
 
 /**
@@ -85,7 +83,6 @@ fun VmsScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
     val loading by vm.vmLoading.collectAsState()
     val busy by vm.vmBusy.collectAsState()
     val scope = rememberCoroutineScope()
-    val ctx = LocalContext.current
 
     var showAll by remember { mutableStateOf(true) }
     var createOpen by remember { mutableStateOf(false) }
@@ -93,6 +90,7 @@ fun VmsScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
     var editing by remember { mutableStateOf<VmRow?>(null) }
     var deleting by remember { mutableStateOf<VmRow?>(null) }
     var diskOpen by remember { mutableStateOf(false) }
+    var importOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         vm.refreshVms(showAll)
@@ -110,6 +108,9 @@ fun VmsScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                 Spacer(Modifier.weight(1f))
                 AnimatedIconButton(onClick = { diskOpen = true }) {
                     Icon(painterResource(R.drawable.ic_disk), contentDescription = stringResource(R.string.vm_disk))
+                }
+                AnimatedIconButton(onClick = { importOpen = true }) {
+                    Icon(painterResource(R.drawable.ic_import), contentDescription = stringResource(R.string.vm_import))
                 }
                 AnimatedIconButton(onClick = {
                     scope.launch {
@@ -179,9 +180,6 @@ fun VmsScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                             onDetails = { details = row },
                             onEdit = { editing = row },
                             onDelete = { deleting = row },
-                            onDesktop = {
-                                ctx.startActivity(VncActivity.intent(ctx, "127.0.0.1", row.vncPort, row.name))
-                            },
                         )
                     }
                 }
@@ -227,6 +225,19 @@ fun VmsScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
 
     if (diskOpen) {
         DiskToolsDialog(vm = vm, onDismiss = { diskOpen = false })
+    }
+
+    if (importOpen) {
+        ImportVmDialog(
+            vm = vm,
+            onDismiss = { importOpen = false },
+            onDone = {
+                importOpen = false
+                // 导入即注册一个已停止的方案：切到「全部」让新条目立刻可见
+                showAll = true
+                scope.launch { vm.refreshVms(true) }
+            },
+        )
     }
 
     deleting?.let { row ->
@@ -307,7 +318,6 @@ private fun VmCard(
     onDetails: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
-    onDesktop: () -> Unit,
 ) {
     MCard {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -359,10 +369,18 @@ private fun VmCard(
                 Mono(row.ports.joinToString("  ") { "$lanIp:${it.host}" })
             }
         }
-        if (row.vnc && row.lan) {
-            val lanIp = remember(row.lan) { LanAddress.get() }
+        if (row.vnc) {
+            // VNC 直接绑 0.0.0.0（局域网全局可访问）：卡片上显示本机 IP:端口，
+            // 外部任意 VNC 客户端都能连。功能还在测试阶段，标注测试徽章。
+            val lanIp = remember { LanAddress.get() }
             if (lanIp.isNotEmpty() && row.vncPort > 0) {
-                Mono("$lanIp:${row.vncPort}")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Mono("$lanIp:${row.vncPort}")
+                    StatusChip(stringResource(R.string.vm_beta_label), Tone.STALE)
+                }
             }
         }
         if (row.lastError.isNotEmpty()) {
@@ -384,12 +402,6 @@ private fun VmCard(
             }
             AnimatedTextButton(onClick = onConsole, enabled = !busy && row.state == "running") {
                 Text(stringResource(R.string.vm_console))
-            }
-            if (row.vnc) {
-                AnimatedTextButton(
-                    onClick = onDesktop,
-                    enabled = !busy && row.state == "running" && row.vncPort > 0,
-                ) { Text(stringResource(R.string.vm_desktop)) }
             }
             AnimatedTextButton(onClick = onDetails) { Text(stringResource(R.string.vm_details)) }
             AnimatedTextButton(onClick = onEdit, enabled = !busy) { Text(stringResource(R.string.vm_edit)) }
@@ -671,6 +683,7 @@ private fun CreateVmDialog(vm: AboxViewModel, onDismiss: () -> Unit, onDone: () 
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.padding(start = 8.dp),
                         )
+                        StatusChip(stringResource(R.string.vm_beta_label), Tone.STALE)
                     }
                     if (error.isNotEmpty()) {
                         Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -794,8 +807,8 @@ private fun parsePorts(text: String): ParsedPorts {
 }
 
 @Composable
-private fun TabLink(label: String, selected: Boolean, onClick: () -> Unit) {
-    AnimatedTextButton(onClick = onClick) {
+private fun TabLink(label: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+    AnimatedTextButton(onClick = onClick, enabled = enabled) {
         Text(
             label,
             color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1006,6 +1019,7 @@ private fun EditVmDialog(vm: AboxViewModel, row: VmRow, onDismiss: () -> Unit, o
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.padding(start = 8.dp),
                         )
+                        StatusChip(stringResource(R.string.vm_beta_label), Tone.STALE)
                     }
                     if (error.isNotEmpty()) {
                         Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -1242,6 +1256,98 @@ private fun DiskToolsDialog(vm: AboxViewModel, onDismiss: () -> Unit) {
             onPick = {
                 if (pickerTarget == "resize-file") resizeFile = it else formatFile = it
                 pickerTarget = ""
+            },
+        )
+    }
+}
+
+/** 导入 qcow2 磁盘：把手机上的镜像复制进 Images 目录并注册为虚拟机方案。 */
+@Composable
+private fun ImportVmDialog(vm: AboxViewModel, onDismiss: () -> Unit, onDone: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var name by remember { mutableStateOf("") }
+    var source by remember { mutableStateOf("") }
+    var arch by remember { mutableStateOf("auto") }
+    var pickerOpen by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+
+    Dialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.6f).imePadding(),
+            shape = MaterialTheme.shapes.extraLarge,
+            tonalElevation = 6.dp,
+        ) {
+            Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.vm_import_title), style = MaterialTheme.typography.titleLarge)
+                Column(
+                    Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = source,
+                        onValueChange = { source = it },
+                        label = { Text(stringResource(R.string.vm_import_source)) },
+                        singleLine = true,
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth().fieldFeedback(),
+                    )
+                    AnimatedTextButton(onClick = { pickerOpen = true }, enabled = !busy) {
+                        Text(stringResource(R.string.vm_pick_image))
+                    }
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text(stringResource(R.string.vm_import_name)) },
+                        singleLine = true,
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth().fieldFeedback(),
+                    )
+                    Text(stringResource(R.string.vm_field_arch), style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("auto", "x86_64", "aarch64").forEach { a ->
+                            TabLink(
+                                if (a == "auto") stringResource(R.string.vm_arch_auto) else a,
+                                selected = arch == a,
+                                enabled = !busy,
+                            ) { arch = a }
+                        }
+                    }
+                    if (error.isNotEmpty()) {
+                        Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    AnimatedTextButton(onClick = onDismiss, enabled = !busy) { Text(stringResource(R.string.vm_cancel)) }
+                    AnimatedButton(
+                        enabled = !busy,
+                        onClick = {
+                            error = ""
+                            busy = true
+                            scope.launch {
+                                val res = vm.container.cli.vmImport(source.trim(), name.trim(), arch)
+                                busy = false
+                                if (res.ok) onDone() else error = res.error ?: ""
+                            }
+                        },
+                    ) { Text(stringResource(if (busy) R.string.vm_importing else R.string.vm_import_btn)) }
+                }
+            }
+        }
+    }
+
+    if (pickerOpen) {
+        PathPickerDialog(
+            vm = vm,
+            startPath = source,
+            title = stringResource(R.string.vm_import_source),
+            onDismiss = { pickerOpen = false },
+            onPick = {
+                source = it
+                pickerOpen = false
             },
         )
     }

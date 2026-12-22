@@ -254,11 +254,11 @@ class AboxViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * 打开虚拟机的串口控制台：`abox vm console -n <别名>`。
+     * 打开虚拟机的控制台（virtio-console / hvc0）：`abox vm console -n <别名>`。
      *
      * 走的是内置终端**同一条**路径（TerminalActivity 起 `su -c …` 的裸管道会话），
      * 只是命令换成 vm console——终端模块按 EXTRA_VM_CONSOLE 切命令，
-     * 不另起一套界面。
+     * 不另起一套界面。终端网格尺寸由 TerminalActivity 实时经 `abox vm resize` 推给客户机。
      */
     fun openVmConsole(name: String) {
         val ctx = getApplication<Application>()

@@ -1,0 +1,13 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- 导入：向下箭头进托盘（Material download 图标形状，托盘与箭头分开不重叠） -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M12,3v10.55l-3.6,-3.6L7,11.4L12,16.4l5,-5l-1.4,-1.4l-3.6,3.6V3z" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M4,20h16v-2H4z" />
+</vector>

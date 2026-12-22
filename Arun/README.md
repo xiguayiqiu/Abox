@@ -104,6 +104,10 @@ start-stop-daemon / supervise-daemon 拉起并自我监督（自动再拉由脚�
 pid 从脚本声明的 `pidfile=` 读。`arun init` 不抢跑（OpenRC 按 runlevel 开机），
 `arun shutdown` 只退出管理接口、不停服务。
 
+openrc 模式同样有**动态发现**：常驻监督每 3 秒重扫一遍 `/etc/init.d`，后装的服务
+（`apk add ssh` 这种）不用重启 arun 就会被纳入管理（发现即出现在 `arun ls`，
+可 `arun start` 拉起；不自动启动，开机仍归 OpenRC 的 runlevel 管）。
+
 `arun add` 在 openrc 模式把 systemd 风格的参数映射成原生脚本：
 
 | systemd 概念 | openrc 映射 |
@@ -237,7 +241,9 @@ Abox App 在创建容器时会自动写这三样（`Installer.installArun`）：
    子进程根本看不到（真机实测：裸赋值出中文、`export` 或行内前缀出英文）。
    abox 侧会把调用方的这一组变量透传进会话（`internal/environ`），所以在 Android 上
    `export LC_ALL=en_US.UTF-8 && abox -n x exec='arun ls'` 也是英文；
-   `C` / `POSIX` / 认不出的值都回落到源语言（中文）。也支持 `--lang`。
+   `C` / `POSIX` 系列（含 `C.UTF-8`）是无翻译 locale，按 POSIX 语义出英文——容器默认
+   就是它（Debian/Ubuntu 的 `/etc/default/locale` 常写 `C.UTF-8`），不这么认的话
+   英文容器里永远出中文；认不出的值才回落到源语言（中文）。也支持 `--lang`。
 2. **`-j` 的输出永远不含译文**：字段名与状态值恒为英文。App 与脚本消费的是它。
 3. **写进服务日志文件的行永远是英文**（`[arun …] started/exited/…`）：日志会被不同
    语言的终端回看、被 grep 与告警脚本匹配，把译文落盘等于把日志格式绑死在某个 locale 上。

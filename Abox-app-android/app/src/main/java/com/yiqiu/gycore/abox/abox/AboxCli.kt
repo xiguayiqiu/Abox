@@ -341,6 +341,58 @@ class AboxCli(
     }
 
     /**
+     * 导入一张 qcow2 磁盘：把手机上的源文件复制到 Images 目录，再注册成虚拟机方案。
+     *
+     * 源文件保持只读不动，复制到 <Images>/<别名>.qcow2；同名镜像已存在时拒绝覆盖
+     * （那可能是别台虚拟机正在用的盘）。复制失败要清掉半截目标，注册失败同样清理，
+     * 别在 Images 目录留下孤儿镜像。
+     *
+     * arch 是注册方案的客户机架构：auto 让 abox 从镜像文件名认（认不出就落宿主架构
+     * 或 x86_64），文件里没有架构标识的镜像（如 disk.qcow2）就可能猜错，所以表单上
+     * 提供手动指定。
+     */
+    suspend fun vmImport(source: String, name: String, arch: String = "auto"): Outcome<Unit> {
+        if (name.isEmpty()) return Outcome.fail(tr[R.string.abox_missing_alias])
+        if (!validVmName(name)) return Outcome.fail(tr[R.string.vm_name_invalid, name])
+        if (arch !in VM_ARCHES) return Outcome.fail(tr[R.string.vm_arch_invalid, arch])
+        if (!source.startsWith("/")) return Outcome.fail(tr[R.string.vm_image_not_absolute, source])
+        val probe = shell.run("[ -f ${Paths.quote(source)} ] && echo FILE || echo MISSING", 15)
+        if (probe.failure != null || !probe.stdout.contains("FILE")) {
+            return Outcome.fail(tr[R.string.vm_image_not_file, source])
+        }
+        val target = "${Paths.IMAGES_ROOT}/${name}.qcow2"
+        val tprobe = shell.run("[ -e ${Paths.quote(target)} ] && echo EXISTS || echo OK", 15)
+        if (tprobe.stdout.contains("EXISTS")) {
+            return Outcome.fail(tr[R.string.vm_import_target_exists, name])
+        }
+        // 先拷成 .import 再 mv：复制被中断时不会留下一个被 vm 当成镜像的残骸
+        val tmp = "$target.import"
+        val cp = shell.run(
+            "mkdir -p ${Paths.IMAGES_ROOT} && cp -a ${Paths.quote(source)} ${Paths.quote(tmp)} && mv ${Paths.quote(tmp)} ${Paths.quote(target)}",
+            30 * 60,
+        )
+        if (!cp.ok) {
+            shell.run("rm -f ${Paths.quote(tmp)}", 15)
+            return Outcome.fail(tr[R.string.vm_import_copy_failed, cp.stderr.trim().ifEmpty { cp.stdout.trim() }])
+        }
+        val res = vmCreate(
+            VmStartRequest(
+                name = name,
+                image = target,
+                arch = arch,
+                memMB = 1024,
+                cpus = 2,
+                tablet = true,
+            ),
+        )
+        if (!res.ok) {
+            // 注册失败：镜像格式不对（vm create 会检测）或别名冲突，清掉刚复制的文件
+            shell.run("rm -f ${Paths.quote(target)}", 15)
+        }
+        return res
+    }
+
+    /**
      * 停止一台虚拟机。默认保留登记（已停止列表里一键再启动）；
      * forget=true 时连登记、种子盘与日志一起删掉，镜像文件不动。
      */

@@ -326,7 +326,8 @@ abox vm edit -n debian --clear-iso
 abox vm start -n debian -i /data/local/Abox/Images/debian.qcow2 -p 2222:22
 
 # 4) 用起来
-abox vm console -n debian        # 串口控制台（Ctrl-] 脱离）
+abox vm console -n debian        # 虚拟机控制台（hvc0，Ctrl-] 脱离；终端尺寸实时同步）
+abox vm resize -n debian --cols 80 --rows 24   # 手动把终端网格推给客户机
 ssh -p 2222 root@<手机IP>        # 端口映射：宿主 2222 → 虚拟机 22
 abox vm ps | abox vm status -n debian
 ```
@@ -429,7 +430,8 @@ abox vm disk format data.raw --label data                            # 格式化
   rootfs 目录（`abox rootfs` 解压）。原因：部分原厂 ROM 让 userspace 新建的 loop 全部 I/O 失败，
   磁盘方式在这些机器上无解，而目录模式不依赖 loop、通用性最好（少掉的内置工具也让
   Android 二进制从 13MB 降到 6.4MB）。
-- **虚拟机没有本地 GUI**：宿主上没有图形窗口，交互面是串口控制台（`abox vm console`）与
+- **虚拟机没有本地 GUI**：宿主上没有图形窗口，交互面是虚拟机控制台（`abox vm console`，
+  走 virtio-console / hvc0，终端网格尺寸实时同步客户机）与
   按需打开的 VNC（`--vnc`，App 自带客户端；挂安装 ISO 时自动开启）。
   手机内核没有 KVM 时是全模拟（TCG），x86_64 客户机会明显慢；aarch64 客户机在支持
   `/dev/kvm` 的内核上能接近原生，但多数 Android 内核没有 KVM（`abox vm env` 会给出结论）。
@@ -460,7 +462,8 @@ abox vm start -n <别名> -i <镜像> [--iso <安装盘>] [-p 宿主:客户机[:
     [--mem MB] [--cpu N] [--arch auto|x86_64|aarch64] [--root-password P] [--ssh-key 公钥]
     [--machine ...] [--nic ...] [--sound ...] [--share <目录>] [--tablet[=false]]
 abox vm ps [-a] [-j] | abox vm status -n <别名> [-j] | abox vm stop -n <别名> [--force] [--forget] [--delete-image]
-abox vm console -n <别名>             # 串口控制台（Ctrl-] 脱离）
+abox vm console -n <别名>             # 虚拟机控制台（hvc0，Ctrl-] 脱离）
+abox vm resize -n <别名> --cols N --rows M   # 把终端网格实时推给客户机（SIGWINCH 重绘）
 abox vm seed -o <iso> --hostname <名> --root-password <密码> [--ssh-key 公钥]   # cloud-init 种子盘
 abox vm edit -n <别名> [--mem MB] [--cpu N] [--arch ...] [--image ...] [--iso ...] [--clear-iso] [-p 宿主:客户机]... [--clear-ports] [--lan[=false]] [--vnc[=false]]
     [--machine ...] [--nic ...] [--sound ...] [--share <目录>|--clear-share] [--tablet[=false]]

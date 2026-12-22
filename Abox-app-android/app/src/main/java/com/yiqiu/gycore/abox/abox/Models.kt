@@ -169,9 +169,9 @@ data class VmRow(
     val ports: List<VmPort> = emptyList(),
     /** 为真时映射端口绑 0.0.0.0（局域网可访问），否则只绑 127.0.0.1。 */
     val lan: Boolean = false,
-    /** 是否开了 VNC 桌面。 */
+    /** 是否开了 VNC 桌面（绑 0.0.0.0，局域网全局可访问）。 */
     val vnc: Boolean = false,
-    /** VNC 端口（127.0.0.1），没开时为 0。 */
+    /** VNC 端口（5900+display），没开时为 0；局域网用 IP:端口 连接。 */
     @SerialName("vnc_port") val vncPort: Int = 0,
     /** 芯片组：q35 / pc / virt（空 = 架构默认）。 */
     val machine: String = "",
@@ -211,7 +211,7 @@ data class VmStartRequest(
     val ports: List<VmPort> = emptyList(),
     /** true = 映射端口绑 0.0.0.0（局域网可访问）。默认 false，只绑 127.0.0.1。 */
     val lan: Boolean = false,
-    /** true = 开 VNC 桌面（App 的「桌面」直接连 127.0.0.1:5900+N）。 */
+    /** true = 开 VNC 桌面（绑 0.0.0.0，局域网任意客户端可用 IP:端口 连接）。 */
     val vnc: Boolean = false,
     /** 设备模拟：空/auto 用默认；取值与 Go 侧 Normalize* 一致。 */
     val machine: String = "auto",

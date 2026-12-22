@@ -1,7 +1,6 @@
 package com.yiqiu.gycore.abox.ui.screens
 
 import android.content.Intent
-import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,18 +8,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.imeNestedScroll
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.ExperimentalComposeUiApi
 import com.yiqiu.gycore.abox.ui.components.AnimatedButton
 import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
 import androidx.compose.material3.MaterialTheme
@@ -30,7 +25,6 @@ import com.yiqiu.gycore.abox.ui.components.fieldFeedback
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,7 +52,7 @@ import kotlinx.coroutines.launch
  * 语言用系统的 per-app locales（真相在 AppCompatDelegate，不在设置文件里），
  * 所以这里只负责「切换」，不做二次持久化。
  */
-@OptIn(ExperimentalLayoutApi::class, ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
     val settings by vm.settings.collectAsState()
@@ -67,17 +61,11 @@ fun SettingsScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
     var suResult by remember { mutableStateOf("") }
     val scrollState = rememberScrollState()
 
-    // 调试：确认 insets 是否到达 Compose、scrollState 行为（键盘弹出时应打印变化）
-    val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
-    LaunchedEffect(imeBottom) {
-        Log.d("AboxIme", "ime bottom=$imeBottom scroll=${scrollState.value} max=${scrollState.maxValue}")
-    }
-
     Column(
-        // imeNestedScroll 必须在 verticalScroll 外层（先写）：它通过嵌套滚动机制
-        // 把 IME insets 转化为对内部 scrollable 的滚动请求，键盘弹出时把聚焦输入框
-        // 滚进收缩后的视口。若写在 verticalScroll 内层（后写），insets 无法驱动滚动。
-        modifier.fillMaxSize().imeNestedScroll().verticalScroll(scrollState).padding(16.dp),
+        // imePadding 放在 verticalScroll 外层：键盘弹出时整个滚动区收缩，
+        // 聚焦的输入框被推到键盘上方；不用 imeNestedScroll——它会把滚动手势
+        // 反向作用到 IME（滚动到边界会弹键盘/收键盘），设置页的滚动不该控制键盘。
+        modifier.fillMaxSize().imePadding().verticalScroll(scrollState).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         MCard(title = stringResource(R.string.settings_group_look)) {

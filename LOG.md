@@ -7,7 +7,7 @@ App 的 `+pN`（如 `0.3+p1`）只是 App 自己的修订号，不参与 abox �
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 ---
-# 2026-12-22 v0.3.8（App 0.3.2+p3）
+# 2026-12-22（Abox v0.3.8\ App 0.3.2+p3）
 
 ### 变更
 - **局域网只放行 `-fd` 声明的端口**：共享网络栈（`--net`）下容器与 Android 是同一个

@@ -120,6 +120,29 @@ fun QemuRuntimeCard(vm: AboxViewModel, modifier: Modifier = Modifier) {
                 if (e.virtfs) Tone.RUNNING else Tone.FAIL,
             )
         }
+        e.pkvmAvf?.let { avf ->
+            Row(
+                Modifier.fillMaxWidth().padding(top = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(R.string.vm_runtime_pkvm_avf),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                StatusChip(
+                    stringResource(
+                        if (avf.supported) R.string.vm_runtime_pkvm_supported
+                        else R.string.vm_runtime_pkvm_unsupported
+                    ),
+                    if (avf.supported) Tone.RUNNING else Tone.STALE,
+                )
+            }
+            if (avf.detail.isNotEmpty()) {
+                Mono(avf.detail, Modifier.padding(top = 3.dp).alpha(0.6f))
+            }
+        }
         Mono(e.root, Modifier.padding(top = 8.dp).alpha(0.6f))
         // 卸载是破坏性操作：先确认再执行。有虚拟机在跑时禁用——
         // 运行时的进程已加载进内存，删目录不影响它们，但卸载后新虚拟机起不来。

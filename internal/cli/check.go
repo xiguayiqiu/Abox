@@ -9,6 +9,7 @@ import (
 	"abox/internal/daemon"
 	"abox/internal/img"
 	"abox/internal/inst"
+	"abox/internal/vm"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/sys/unix"
@@ -82,6 +83,12 @@ type checkVerdict struct {
 	Notes    []checkItem `json:"notes,omitempty"`
 	// Degraded 说明「能跑但少了一层隔离」，例如内核没编 CONFIG_IPC_NS。
 	Degraded string `json:"degraded,omitempty"`
+	// Namespaces 是全部 Linux 内核命名空间的探测与需求分类（需要 / 可忽略 / 不需要）。
+	Namespaces []daemon.NSStatus `json:"namespaces,omitempty"`
+	// CgroupIsolation 是基于 cgroup 归属 + seccomp user_notif 的进程隔离探测结果。
+	CgroupIsolation *daemon.CgroupIsolationStatus `json:"cgroup_isolation,omitempty"`
+	// PKVMAVF 是设备对 Android pKVM + AVF 虚拟化能力的探测结果。
+	PKVMAVF *vm.PKVMAVFStatus `json:"pkvm_avf,omitempty"`
 }
 
 // facts 是判定用的原始结论，全部来自系统探测。
@@ -92,6 +99,10 @@ type facts struct {
 	homeOK   bool
 	homeInfo string
 	homeFix  string
+	// isolation 是 cgroup + seccomp user_notif 进程隔离探测结果；nil 表示没探测。
+	isolation *daemon.CgroupIsolationStatus
+	// pkvmAVF 是 Android pKVM + AVF 能力探测结果；nil 表示没探测。
+	pkvmAVF *vm.PKVMAVFStatus
 }
 
 // sourceCheck 是对 -r 指定来源的判断结果。
@@ -120,6 +131,10 @@ func collectFacts() facts {
 		f.nsOK[st.Key] = st.OK
 	}
 	f.homeOK, f.homeInfo, f.homeFix = probeHome(inst.Home())
+	iso := daemon.ProbeCgroupIsolation()
+	f.isolation = &iso
+	avf := vm.ProbePKVMAVF()
+	f.pkvmAVF = &avf
 	return f
 }
 
@@ -138,6 +153,15 @@ func checkGivenSource(source string) sourceCheck {
 // decide 把事实折算成结论。纯函数，便于单测各种「缺一样东西」的组合。
 func decide(f facts, sc sourceCheck) *checkVerdict {
 	v := &checkVerdict{Version: Version, Home: inst.Home()}
+	v.Namespaces = namespaceStatuses(f)
+	if f.isolation != nil {
+		iso := *f.isolation
+		v.CgroupIsolation = &iso
+	}
+	if f.pkvmAVF != nil {
+		avf := *f.pkvmAVF
+		v.PKVMAVF = &avf
+	}
 	add := func(it checkItem) {
 		if it.OK {
 			it.Fix = ""
@@ -152,7 +176,7 @@ func decide(f facts, sc sourceCheck) *checkVerdict {
 		Fix:  "start / stop 需要 root：Android 上 su（Magisk/APatch/KernelSU），PC 上 sudo"})
 
 	// 非 root 时 unshare 一律被拒，不该把它说成「内核没编命名空间」。
-	nsInfo, nsFix := nsReport(f, mountOK, netOK)
+	nsInfo, nsFix := nsReport(f, v.Namespaces)
 	add(checkItem{Name: "命名空间", OK: mountOK, Info: nsInfo, Fix: nsFix, Scope: "all"})
 
 	add(checkItem{Name: "状态目录", OK: f.homeOK, Info: f.homeInfo, Fix: f.homeFix, Scope: "all"})
@@ -182,16 +206,41 @@ func decide(f facts, sc sourceCheck) *checkVerdict {
 	v.Runnable = len(v.Sources) > 0 && len(v.Network) > 0
 	if v.Runnable {
 		v.Suggest = suggestCommand(v, sc)
-		// ipc/uts 缺失不影响可用性，但必须说出来：用户要知道容器少了一层隔离。
+		// ipc/uts/cgroup 缺失不影响可用性，但必须说出来：用户要知道容器少了一层隔离。
 		var soft []string
-		for _, k := range []string{"ipc", "uts"} {
+		for _, k := range []string{"ipc", "uts", "cgroup"} {
 			if !f.nsOK[k] {
 				soft = append(soft, k)
 			}
 		}
+		var degraded []string
 		if len(soft) > 0 {
-			v.Degraded = "内核不提供 " + strings.Join(soft, "/") +
-				" 命名空间：启动时自动退让，容器与 Android 共享对应的部分，其余隔离照常"
+			degraded = append(degraded, "内核不提供 "+strings.Join(soft, "/")+
+				" 命名空间：启动时自动退让，容器与 Android 共享对应的部分，其余隔离照常")
+		}
+		// 进程隔离分两种退让，别混成一句「未启用」：
+		//   - 设备不支持：跨 cgroup 的拦截整体退让；
+		//   - 设备支持但这条路径用不上（继承了外来 seccomp 链）：实例里那层拦截不会生效。
+		if iso := v.CgroupIsolation; iso != nil {
+			switch {
+			case iso.Ready && iso.InheritedSeccomp:
+				degraded = append(degraded, "进程隔离：设备支持（cgroup + seccomp user_notif），"+
+					"但当前进程继承了 Android 应用级 seccomp 过滤器链，这条路径启动的实例不启用拦截层"+
+					"（跨 cgroup 的 kill/ptrace 等不会被拦截）；从 adb / root 终端 / 开机服务启动才有")
+			case !iso.Ready && iso.ContinueProbe == "blocked":
+				degraded = append(degraded, "进程隔离未能确认：CONTINUE 探针被 SIGSYS 打断"+
+					"（多半是继承了 Android 应用级 seccomp 过滤器链），设备能力未知；"+
+					"跨 cgroup 的 kill/ptrace 等不会被拦截")
+			case !iso.Ready:
+				msg := "进程隔离未启用：保持原有行为，跨 cgroup 的 kill/ptrace 等不会被拦截"
+				if iso.Detail != "" {
+					msg += "（" + iso.Detail + "）"
+				}
+				degraded = append(degraded, msg)
+			}
+		}
+		if len(degraded) > 0 {
+			v.Degraded = strings.Join(degraded, "；")
 		}
 		return v
 	}
@@ -220,39 +269,72 @@ func rootInfo(f facts) string {
 	return out
 }
 
-// nsReport 说明命名空间探测结果；非 root 时不给「内核没编」这种误导性建议。
-func nsReport(f facts, mountOK, netOK bool) (string, string) {
-	var good, bad []string
-	var info string
-	for _, k := range []string{"mount", "net", "ipc", "uts"} {
-		if f.nsOK[k] {
-			good = append(good, k)
+// namespaceStatuses 把探测到的可用性套到完整分类表上——
+// 缺项也照样列出，App 与 check 输出才能说清「需要/可忽略/不需要」各是什么情况。
+func namespaceStatuses(f facts) []daemon.NSStatus {
+	list := daemon.NamespaceCatalog()
+	for i := range list {
+		list[i].OK = f.nsOK[list[i].Key]
+		if !list[i].OK && !f.rootOK {
+			list[i].Err = "operation not permitted（非 root 下探测被拒）"
+		}
+	}
+	return list
+}
+
+// nsReport 说明全部内核命名空间的支持情况与需求分类。
+// 非 root 时不给「内核没编」这种误导性建议。
+func nsReport(f facts, namespaces []daemon.NSStatus) (string, string) {
+	if len(namespaces) == 0 {
+		return "无法探测命名空间", "先 su 或 sudo，再重新判断命名空间"
+	}
+	var needBad, ignBad, unusedBad []string
+	okCount := 0
+	for _, st := range namespaces {
+		if st.OK {
+			okCount++
 			continue
 		}
-		bad = append(bad, k)
+		switch st.Need {
+		case daemon.NSNeedRequired:
+			needBad = append(needBad, st.Key)
+		case daemon.NSNeedIgnorable:
+			ignBad = append(ignBad, st.Key)
+		default:
+			unusedBad = append(unusedBad, st.Key)
+		}
 	}
-	switch {
-	case len(bad) == 0:
-		info = "mount/net/ipc/uts 全部可用"
-	case len(good) == 0:
-		info = "全部不可用：" + strings.Join(bad, "/")
-	default:
-		info = "可用 " + strings.Join(good, "/") + "；不可用 " + strings.Join(bad, "/")
+	var info string
+	if okCount == len(namespaces) {
+		info = fmt.Sprintf("Linux 内核命名空间全部支持（最佳情况）：%d/%d 可用",
+			okCount, len(namespaces))
+	} else {
+		info = fmt.Sprintf("内核空间支持 %d/%d：%s，%s，%s",
+			okCount, len(namespaces),
+			nsCatText("需要", needBad), nsCatText("可忽略", ignBad), nsCatText("不需要", unusedBad))
 	}
 	if !f.rootOK {
 		return info + "（非 root 下探测一律被拒，结果不代表内核能力）",
 			"先 su 或 sudo，再重新判断命名空间"
 	}
 	switch {
-	case !mountOK:
+	case contains(needBad, "mount"):
 		return info, "没有挂载命名空间就不能安全 chroot：确认已进 root 域；" +
 			"仍失败说明内核没编 CONFIG_NAMESPACES 或被 SELinux 策略拒绝，看 abox doctor"
-	case !netOK:
+	case contains(ignBad, "net"):
 		return info, "网络命名空间不可用（多半是 CONFIG_NET_NS）：只能用共享 Android 网络 abox start ... -net"
-	case len(bad) > 0:
+	case len(ignBad) > 0:
 		return info + "（缺少项 abox 会自动退让，只少掉对应隔离）", ""
 	}
 	return info, ""
+}
+
+// nsCatText 把一类命名空间的缺失压成短句。
+func nsCatText(label string, bad []string) string {
+	if len(bad) == 0 {
+		return label + "全可用"
+	}
+	return label + "缺 " + strings.Join(bad, "/")
 }
 
 func netModeNote(f facts, netOK, sharedOK bool) string {
@@ -412,6 +494,44 @@ func printCheck(v *checkVerdict) {
 		fmt.Println(line)
 		if !it.OK && it.Fix != "" {
 			fmt.Printf("         %s\n", paint("dim", "-> "+it.Fix))
+		}
+	}
+	if iso := v.CgroupIsolation; iso != nil {
+		switch {
+		case iso.Ready && iso.InheritedSeccomp:
+			// 设备能做，这条路径用不上：说「设备支持 + 路径受限」，别写「未启用」。
+			fmt.Printf("  %s %s 设备支持（cgroup（%s）+ seccomp user_notif）；"+
+				"但当前进程继承了 seccomp 过滤器链，这条路径启动的实例不启用拦截层"+
+				"（从 adb / root 终端 / 开机服务启动才有）\n",
+				paintMark("warn", "WARN"), paint("bold", padTo("进程隔离", 10)), iso.Path)
+		case iso.Ready:
+			fmt.Printf("  %s %s cgroup（%s）+ seccomp user_notif：跨 cgroup 的 kill/ptrace 等已拦截\n",
+				paintMark("ok", " OK "), paint("bold", padTo("进程隔离", 10)), iso.Path)
+		default:
+			// 探针被打断 ≠ 设备不支持：这两种结论对用户的意义完全不同。
+			info := "未启用（保持原有行为）"
+			if iso.ContinueProbe == "blocked" {
+				info = "未能确认（保持原有行为）"
+			}
+			if iso.Detail != "" {
+				info += "：" + iso.Detail
+			}
+			fmt.Printf("  %s %s %s\n",
+				paintMark("warn", "WARN"), paint("bold", padTo("进程隔离", 10)), info)
+		}
+	}
+	if avf := v.PKVMAVF; avf != nil {
+		if avf.Supported {
+			fmt.Printf("  %s %s %s\n",
+				paintMark("ok", " OK "), paint("bold", padTo("pKVM+AVF", 10)), avf.Detail)
+		} else {
+			info := "不支持"
+			if avf.Detail != "" {
+				info += "：" + avf.Detail
+			}
+			info += "（Android 虚拟化能力，不影响容器使用）"
+			fmt.Printf("  %s %s %s\n",
+				paintMark("info", "INFO"), paint("bold", padTo("pKVM+AVF", 10)), info)
 		}
 	}
 	fmt.Println()

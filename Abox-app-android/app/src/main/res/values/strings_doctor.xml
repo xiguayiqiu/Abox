@@ -25,6 +25,43 @@
     <string name="doctor_level_ignorable">Ignorable</string>
     <string name="doctor_level_missing">Missing</string>
 
+    <!-- Kernel space (Linux namespaces) card: required / ignorable / not needed. -->
+    <string name="doctor_ns_title">Kernel namespaces (Linux)</string>
+    <string name="doctor_ns_summary">Support</string>
+    <string name="doctor_ns_all_ok">All %1$d supported (best case)</string>
+    <string name="doctor_ns_partial">%1$d/%2$d supported</string>
+    <string name="doctor_ns_available">Available</string>
+    <string name="doctor_ns_unavailable">Unavailable</string>
+    <string name="doctor_need_required">Required</string>
+    <string name="doctor_need_ignorable">Ignorable</string>
+    <string name="doctor_need_unused">Not needed</string>
+
+    <!-- Process isolation card: cgroup + seccomp user_notif. -->
+    <string name="doctor_iso_title">Process isolation (cgroup + seccomp user_notif)</string>
+    <string name="doctor_iso_state">Status</string>
+    <string name="doctor_iso_ready">Enabled: cross-cgroup kill/ptrace etc. blocked</string>
+    <string name="doctor_iso_supported">Device supports it: cross-cgroup kill/ptrace etc. will be blocked</string>
+    <string name="doctor_iso_unverified">Unverified: the probe was interrupted, device capability unknown</string>
+    <string name="doctor_iso_continue_unknown">Unverified</string>
+    <string name="doctor_iso_fallback">Disabled: legacy behavior, startup unaffected</string>
+    <string name="doctor_iso_cgroup">cgroup membership</string>
+    <string name="doctor_iso_user_notif">seccomp user_notif</string>
+    <string name="doctor_iso_path">Startup path</string>
+    <string name="doctor_iso_path_clean">Clean origin · guard active</string>
+    <string name="doctor_iso_path_inherited">App (su) · inherited seccomp chain, guard inactive</string>
+    <string name="doctor_check_degraded">Fallback: %1$s</string>
+
+    <!-- pKVM + AVF card: Android protected VM capability -->
+    <string name="doctor_pkvm_title">pKVM + AVF (Android virtualization)</string>
+    <string name="doctor_pkvm_state">Support</string>
+    <string name="doctor_pkvm_supported">Supported: pKVM + AVF available</string>
+    <string name="doctor_pkvm_unsupported">Unsupported: pKVM or AVF unavailable</string>
+    <string name="doctor_pkvm_avf">AVF framework (com.android.virt)</string>
+    <string name="doctor_pkvm_kvm">/dev/kvm</string>
+    <string name="doctor_pkvm_vm">Hypervisor VM (boot)</string>
+    <string name="doctor_pkvm_protected_vm">Protected VM (boot)</string>
+    <string name="doctor_pkvm_hypervisor">Virtualization backend</string>
+
     <!-- 1=reason -->
     <string name="doctor_error">Check did not run: %1$s</string>
 </resources>

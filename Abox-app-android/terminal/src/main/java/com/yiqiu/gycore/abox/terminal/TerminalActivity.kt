@@ -44,6 +44,12 @@ class TerminalActivity : AppCompatActivity() {
         const val EXTRA_SESSION = "session"
 
         /**
+         * 本地 shell 模式：不接容器会话，直接在 Android 上跑一个 shell
+         * （有 root 进 root shell，没有就普通 shell）。无实例时的兜底入口。
+         */
+        const val EXTRA_LOCAL = "local_shell"
+
+        /**
          * 虚拟机控制台模式：给了这个 extra 就不接容器会话，
          * 直接跑 `abox vm console -n <别名>`（会话条不显示，终端尺寸实时推给客户机）。
          */
@@ -60,9 +66,17 @@ class TerminalActivity : AppCompatActivity() {
     private lateinit var terminalView: TerminalView
     private lateinit var titleText: TextView
     private lateinit var statusText: TextView
-    private var session: PipeTerminalSession? = null
+    private var session: TerminalSession? = null
     private var instanceName = ""
     private var sessionNo = 0
+    /** 本地 shell 模式（无实例兜底）：不接容器会话，直接跑 Android shell。 */
+    private var localShell = false
+    /** 本地 shell 当前是否 root 模式（root 走 su，普通走 /system/bin/sh）。 */
+    private var localRoot = false
+    /** 本地 shell 是否首次决定过默认模式（有 su 默认 root，没有默认普通）。 */
+    private var localRootDecided = false
+    /** 本地 shell 模式下是否探测到可用的 su：没有就不显示切换入口。 */
+    private var localSuAvailable = false
     /** 非空 = 虚拟机控制台模式（`abox vm console -n <名字>`），此时没有会话可管。 */
     private var consoleVm = ""
     private lateinit var sessionStrip: LinearLayout
@@ -157,7 +171,13 @@ class TerminalActivity : AppCompatActivity() {
         }
 
         override fun onTitleChanged(changedSession: TerminalSession) {
-            changedSession.title?.let { titleText.text = "$instanceName · $it" }
+            if (changedSession !== session) return
+            val t = changedSession.title ?: return
+            titleText.text = if (localShell) {
+                "${getString(R.string.local_shell_title)} · ${localModeLabel()} · $t"
+            } else {
+                "$instanceName · $t"
+            }
         }
 
         override fun onSessionFinished(finishedSession: TerminalSession) {
@@ -318,6 +338,7 @@ class TerminalActivity : AppCompatActivity() {
 
         instanceName = intent.getStringExtra(EXTRA_NAME).orEmpty()
         consoleVm = intent.getStringExtra(EXTRA_VM_CONSOLE).orEmpty()
+        localShell = intent.getBooleanExtra(EXTRA_LOCAL, false)
         // 没给明确会话号（-1）就回到这个实例上次用的那台；快捷方式与深链会给出明确的号
         sessionNo = intent.getIntExtra(EXTRA_SESSION, -1).let {
             if (it >= 0) it else if (consoleVm.isNotEmpty()) 0 else prefs.lastSession(instanceName)
@@ -358,7 +379,7 @@ class TerminalActivity : AppCompatActivity() {
         }
         drawerInstance.setOnClickListener { showInstances() }
         drawerNew.setOnClickListener {
-            switchTo(nextFreeSession())
+            if (localShell) toggleLocalShell() else switchTo(nextFreeSession())
             setSessionDrawer(false)
         }
         findViewById<View>(R.id.btn_sessions).setOnClickListener { toggleSessionDrawer() }
@@ -370,10 +391,10 @@ class TerminalActivity : AppCompatActivity() {
         terminalView.setTerminalViewClient(bridge)
         applyAppearance()
 
-        titleText.text = if (consoleVm.isNotEmpty()) {
-            getString(R.string.vm_console_title, consoleVm)
-        } else {
-            getString(R.string.session_title, instanceName, sessionNo)
+        titleText.text = when {
+            consoleVm.isNotEmpty() -> getString(R.string.vm_console_title, consoleVm)
+            localShell -> getString(R.string.local_shell_title)
+            else -> getString(R.string.session_title, instanceName, sessionNo)
         }
         findViewById<View>(R.id.term_header).padTopForStatusBars()
         keyRows = findViewById(R.id.key_rows)
@@ -705,6 +726,10 @@ class TerminalActivity : AppCompatActivity() {
     }
 
     private fun startSession() {
+        if (localShell) {
+            startLocalShell()
+            return
+        }
         val su = AboxEnv.resolveSu()
         if (su == null) {
             statusText.text = getString(R.string.no_root)
@@ -751,6 +776,72 @@ class TerminalActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 本地 shell（不接容器会话，纯 App 功能）：
+     * - 没有 root → 普通 shell（/system/bin/sh，直接跑，不需要 su）
+     * - 有 root → 默认 root shell（su），侧边栏里可切回普通 shell
+     *
+     * 用 TerminalSession（JNI 真 PTY）而不是 PipeTerminalSession 裸管道：
+     * App 自己开一对 PTY，slave 给 shell、master 交给终端模拟器。这样无论 root 还是
+     * 普通用户 shell 都判定为交互终端，提示符、输入回显、Ctrl-C、\r\n 全都有；
+     * 也不依赖 abox 二进制或 /dev/ptmx 的 root 权限。
+     */
+    private fun startLocalShell() {
+        val su = AboxEnv.resolveSu()
+        localSuAvailable = su != null
+        if (!localRootDecided) {
+            localRoot = su != null // 有 root 默认进 root shell
+            localRootDecided = true
+        }
+        // 选了 root 但探测不到 su（授权被收回之类）：退回普通 shell，别让终端空着
+        if (localRoot && su == null) localRoot = false
+        val shellPath = if (localRoot && su != null) su else "/system/bin/sh"
+        val shellArgs = if (localRoot && su != null) emptyArray() else arrayOf("-l")
+        updateLocalTitle()
+        statusText.text = getString(R.string.connecting)
+        // TerminalSession 把 env 原样交给子进程，不带默认环境；补全终端与 PATH。
+        val env = arrayOf(
+            "TERM=xterm-256color",
+            "LANG=C.UTF-8",
+            "PATH=/system/bin:/system/xbin:/data/adb/ap/bin:/data/adb/ksu/bin:/debug_ramdisk:/sbin:/data/local/abox/bin",
+            "HOME=/data/local/tmp",
+        )
+        val s = TerminalSession(
+            shellPath, null, shellArgs, env, prefs.scrollback, bridge,
+        )
+        s.setCustomScheme(TermPresets.propsOf(prefs.colorScheme) ?: TermPresets.defaultProps())
+        if (prefs.colorScheme.isEmpty()) {
+            s.setCustomForeground(prefs.foregroundColor)
+        }
+        session = s
+        currentAlive = true
+        terminalView.attachSession(s)
+        terminalView.requestFocus()
+        rebuildSessionBar()
+    }
+
+    private fun localModeLabel(): String =
+        getString(if (localRoot) R.string.local_shell_root else R.string.local_shell_user)
+
+    private fun updateLocalTitle() {
+        titleText.text = "${getString(R.string.local_shell_title)} · ${localModeLabel()}"
+    }
+
+    /** 本地 shell：在 root 与普通 shell 之间来回切；没有 su 只能留在普通 shell。 */
+    private fun toggleLocalShell() {
+        if (!localShell) return
+        if (!localRoot && !localSuAvailable) {
+            toast(getString(R.string.local_shell_no_root))
+            return
+        }
+        localRoot = !localRoot
+        session?.finishIfRunning()
+        session = null
+        currentAlive = false
+        startLocalShell()
+        refreshSessions()
+    }
+
     private fun reconnect() {
         session?.finishIfRunning()
         session = null
@@ -787,7 +878,8 @@ class TerminalActivity : AppCompatActivity() {
     /** 拉一次会话列表。su 调用是阻塞的，放线程里做，回来只重排会话条。 */
     private fun refreshSessions() {
         // 串口控制台模式没有 abox 会话可列（`abox sessions -n` 问的是容器）
-        if (consoleVm.isNotEmpty()) return
+        // 本地 shell 不接容器，也没有会话列表可拉
+        if (consoleVm.isNotEmpty() || localShell) return
         if (sessionsLoading) return
         sessionsLoading = true
         Thread {
@@ -811,6 +903,18 @@ class TerminalActivity : AppCompatActivity() {
      */
     private fun rebuildSessionBar() {
         sessionStrip.removeAllViews()
+        if (localShell) {
+            // 本地 shell 没有会话概念：抽屉里只留模式显示与 root/普通切换
+            drawerInstance.text =
+                "${getString(R.string.local_shell_title)} · ${localModeLabel()} ▾"
+            drawerNew.visibility = if (localSuAvailable) View.VISIBLE else View.GONE
+            drawerNew.text = getString(
+                if (localRoot) R.string.local_shell_switch_user
+                else R.string.local_shell_switch_root
+            )
+            return
+        }
+        drawerNew.visibility = View.VISIBLE
         drawerInstance.text = "$instanceName ▾"
         drawerNew.text = getString(R.string.sessions_new)
         for (id in (liveSessions.map { it.id }.filter { it !in pendingKill } +
@@ -833,6 +937,10 @@ class TerminalActivity : AppCompatActivity() {
     /** 连别的容器：只列运行中的，已停止的连不上就别占位置。 */
     private fun showInstances() {
         if (consoleVm.isNotEmpty()) return
+        if (localShell) {
+            toggleLocalShell()
+            return
+        }
         Thread {
             val names = runCatching { AboxEnv.runningInstances() }.getOrNull()
             main.post {
@@ -948,6 +1056,7 @@ class TerminalActivity : AppCompatActivity() {
     private fun syncWinsize(force: Boolean) {
         val s = session ?: return
         if (!s.isRunning) return
+        if (localShell) return
         if (consoleVm.isNotEmpty()) {
             // 虚拟机控制台（virtio-console）：App 网格就是客户机网格，实时推过去。
             // 旧版 abox/QEMU 没有这条链路，命令失败只是尺寸不跟随，不影响控制台本身。

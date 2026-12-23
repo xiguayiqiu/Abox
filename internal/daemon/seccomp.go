@@ -82,6 +82,11 @@ func parseSeccompStatus(status string) (mode, filters int) {
 // 这时再 prctl(PR_SET_SECCOMP) 会把 mode 切回 FILTER，连带把那条继承链一起激活，
 // 容器里 glibc 的程序（bash/dash/coreutils）一启动就踩到应用白名单外的 syscall 被 SIGSYS 杀掉。
 // 所以只在自己是「干净起点」时安装：adb/root 终端、开机服务这类没有继承链的启动路径。
+func hasInheritedSeccomp() bool {
+	_, filters, err := seccompStatus()
+	return err == nil && filters > 0
+}
+
 func installSeccompBlacklist() error {
 	if _, filters, err := seccompStatus(); err == nil && filters > 0 {
 		// 已继承过滤器链：不再装黑名单。原因是 App 用 `su -c` 拉起 abox 时，Android 应用级

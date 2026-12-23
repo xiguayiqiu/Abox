@@ -31,6 +31,13 @@ func TestCompatLegacyOps(t *testing.T) {
 			[]string{"exec", "-n", "ub", "--", "cat /etc/os-release | head"}},
 		// 已经是规范写法时不动
 		{[]string{"exec", "-n", "ub", "--", "ls", "-la"}, []string{"exec", "-n", "ub", "--", "ls", "-la"}},
+		// start 也能写在最后：`abox -n 别名 [开关...] start [目录]`
+		{[]string{"-n", "debian", "-r", "/data/local/Abox/Rootfs/debian/", "--net", "start"},
+			[]string{"start", "-n", "debian", "-r", "/data/local/Abox/Rootfs/debian/", "--net"}},
+		{[]string{"-n", "debian", "-net", "start", "-fd", "8080"},
+			[]string{"start", "-n", "debian", "--net", "--fd", "8080"}},
+		{[]string{"-n", "debian", "start", "/data/rootfs", "--net"},
+			[]string{"start", "-n", "debian", "/data/rootfs", "--net"}},
 	}
 	for _, c := range cases {
 		got := compat(c.in)

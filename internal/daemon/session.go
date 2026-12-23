@@ -50,6 +50,8 @@ type sessionSpec struct {
 	// LogFile 非空时把 stdout/stderr 另抄一份到这个宿主路径：自启会话没有客户端连着，
 	// 光靠内存里的回放缓冲，停一次实例就什么都没留下了。
 	LogFile string
+	// guardFD 非 0 时把该 fd 作为进程隔离通知通道传给 __entry（只在 holder 启用 cgroup 隔离时设置）。
+	guardFD int
 }
 
 // session 是容器内一个运行中的进程，stdio 由 holder 转发给若干客户端。
@@ -144,6 +146,9 @@ func (h *holder) entryArgs(spec sessionSpec) []string {
 			args = append(args, "--env", kv)
 		}
 	}
+	if spec.guardFD > 0 {
+		args = append(args, "--guard-fd", strconv.Itoa(spec.guardFD))
+	}
 	args = append(args, "--")
 	return append(args, spec.Argv...)
 }
@@ -231,9 +236,36 @@ func (s *session) start(spec sessionSpec) error {
 		}
 		s.logf = f
 	}
+	// cgroup 可用时给会话入口一条通知通道：__entry 装 user_notif 过滤器后把
+	// listener fd 交给 holder，之后跨 cgroup 的进程操作由 holder 判定。
+	var guardChild *os.File
+	if s.h.cgIdentity != nil {
+		fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_SEQPACKET|unix.SOCK_CLOEXEC, 0)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "abox holder(%s): 创建进程隔离通道失败，会话退回原有行为: %v\n", s.h.name, err)
+		} else {
+			guardChild = os.NewFile(uintptr(fds[1]), "abox-guard")
+			go s.h.collectGuardLink(fds[0], s.id)
+			spec.guardFD = 3 // cmd.ExtraFiles 的第一个 fd 固定是 3
+		}
+	}
+	defer func() {
+		if guardChild != nil {
+			_ = guardChild.Close()
+		}
+	}()
+	closeGuardChild := func() {
+		if guardChild != nil {
+			_ = guardChild.Close()
+			guardChild = nil
+		}
+	}
 	args := s.h.entryArgs(spec)
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Env = s.h.baseEnv(spec)
+	if guardChild != nil {
+		cmd.ExtraFiles = []*os.File{guardChild}
+	}
 	// 关键：子进程由 holder 克隆出来，天然继承容器的一整套 namespace。
 
 	if spec.Tty {
@@ -247,6 +279,7 @@ func (s *session) start(spec sessionSpec) error {
 			p.Close()
 			return err
 		}
+		closeGuardChild()
 		s.pid = cmd.Process.Pid
 		cmd.Process.Release()
 		_ = p.CloseSlave()
@@ -277,6 +310,7 @@ func (s *session) start(spec sessionSpec) error {
 		errW.Close()
 		return err
 	}
+	closeGuardChild()
 	s.pid = cmd.Process.Pid
 	s.inW, s.outR, s.errR = inW, outR, errR
 	cmd.Process.Release()

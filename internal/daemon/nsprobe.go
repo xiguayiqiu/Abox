@@ -22,6 +22,8 @@ type nsAttempt struct {
 // nsAttempts 按隔离性从强到弱列出可尝试的组合。
 //
 // 挂载空间是底线：少了它，容器里的 tmpfs/proc/bind 会直接挂到 Android 自己头上。
+// cgroup 视图隔离有就启用、没有就退让：完整组合放第一档，后面逐级降级，
+// 即使 cgroup 被拒也还能保留 uts/ipc 的组合。
 // 网络空间不退让——needNet（无网络模式）时只有带 CLONE_NEWNET 的那一档算数：
 // 「出不去」和「能出去」是两种不同的承诺，不能偷偷降级成共享网络。
 func nsAttempts(needNet bool) []nsAttempt {
@@ -33,10 +35,15 @@ func nsAttempts(needNet bool) []nsAttempt {
 	} else {
 		suffix = "+net"
 	}
+	cg := uintptr(unix.CLONE_NEWCGROUP)
 	return []nsAttempt{
-		{ns | unix.CLONE_NEWUTS | unix.CLONE_NEWIPC | net, "mount+uts+ipc" + suffix, true},
-		{ns | unix.CLONE_NEWIPC | net, "mount+ipc" + suffix, false},
+		{ns | unix.CLONE_NEWUTS | unix.CLONE_NEWIPC | cg | net, "mount+uts+ipc+cgroup" + suffix, true},
+		{ns | unix.CLONE_NEWIPC | cg | net, "mount+ipc+cgroup" + suffix, false},
+		{ns | unix.CLONE_NEWUTS | cg | net, "mount+uts+cgroup" + suffix, false},
+		{ns | unix.CLONE_NEWUTS | unix.CLONE_NEWIPC | net, "mount+uts+ipc" + suffix, false},
+		{ns | cg | net, "mount+cgroup" + suffix, false},
 		{ns | unix.CLONE_NEWUTS | net, "mount+uts" + suffix, false},
+		{ns | unix.CLONE_NEWIPC | net, "mount+ipc" + suffix, false},
 		{ns | net, "mount" + suffix, false},
 	}
 }
@@ -54,6 +61,8 @@ func refineAttempts(ats []nsAttempt, bad []nsItem) []nsAttempt {
 			drop |= unix.CLONE_NEWIPC
 		case "uts":
 			drop |= unix.CLONE_NEWUTS
+		case "cgroup":
+			drop |= unix.CLONE_NEWCGROUP
 		case "net":
 			drop |= unix.CLONE_NEWNET
 		case "mount":
@@ -64,30 +73,62 @@ func refineAttempts(ats []nsAttempt, bad []nsItem) []nsAttempt {
 		return ats // 单项都能建：可能是「一起申请被拒」，继续按阶梯降级
 	}
 	var out []nsAttempt
+	seen := map[uintptr]bool{}
 	for _, a := range ats {
-		if a.flags&drop != 0 {
+		if a.flags&drop != 0 || seen[a.flags] {
 			continue
 		}
+		seen[a.flags] = true
 		a.full = false // 被探测收窄出来的组合，一律算退让
 		out = append(out, a)
 	}
 	return out
 }
 
-// nsItem 是单个命名空间的探测项。
+// 命名空间对 abox 的三种需求档位：用户一眼能看出缺了哪项要紧、哪项能忽略、哪项根本不用。
+//
+//   - required  需要：缺了 abox 无法安全运行（只有 mount）
+//   - ignorable 可忽略：缺了只少掉某种网络模式或一层隔离，启动时自动退让；
+//     cgroup 视图隔离属于「有就启用、没有就退让」的那一档
+//   - unused    不需要：Linux 内核提供，但 abox 刻意不用（PID/user/time）
+const (
+	NSNeedRequired  = "required"
+	NSNeedIgnorable = "ignorable"
+	NSNeedUnused    = "unused"
+)
+
+// NSNeedText 把需求档位翻成 CLI 直接给人看的中文标签。
+func NSNeedText(need string) string {
+	switch need {
+	case NSNeedRequired:
+		return "需要"
+	case NSNeedIgnorable:
+		return "可忽略"
+	case NSNeedUnused:
+		return "不需要"
+	}
+	return need
+}
+
+// nsItem 是单个命名空间的探测项与分类。
 type nsItem struct {
 	label string
 	flag  uintptr
 	// 这个空间对 abox 意味着什么，出错时直接写给用户看。
 	meaning string
 	key     string
+	need    string
 }
 
 var nsItems = []nsItem{
-	{"mount（CLONE_NEWNS）", unix.CLONE_NEWNS, "容器里的挂载不会漏回 Android", "mount"},
-	{"net（CLONE_NEWNET）", unix.CLONE_NEWNET, "网络隔离与独立网卡", "net"},
-	{"ipc（CLONE_NEWIPC）", unix.CLONE_NEWIPC, "共享内存与信号量隔离", "ipc"},
-	{"uts（CLONE_NEWUTS）", unix.CLONE_NEWUTS, "独立主机名", "uts"},
+	{"mount（CLONE_NEWNS）", unix.CLONE_NEWNS, "容器里的挂载不会漏回 Android", "mount", NSNeedRequired},
+	{"net（CLONE_NEWNET）", unix.CLONE_NEWNET, "无网络模式（仅 lo）与独立网卡", "net", NSNeedIgnorable},
+	{"ipc（CLONE_NEWIPC）", unix.CLONE_NEWIPC, "共享内存与信号量隔离", "ipc", NSNeedIgnorable},
+	{"uts（CLONE_NEWUTS）", unix.CLONE_NEWUTS, "独立主机名", "uts", NSNeedIgnorable},
+	{"pid（CLONE_NEWPID）", unix.CLONE_NEWPID, "独立进程视图（abox 刻意不做）", "pid", NSNeedUnused},
+	{"user（CLONE_NEWUSER）", unix.CLONE_NEWUSER, "用户 ID 映射（容器里就是 root，不做）", "user", NSNeedUnused},
+	{"cgroup（CLONE_NEWCGROUP）", unix.CLONE_NEWCGROUP, "cgroup 视图隔离：进程归属与内存/CPU 限额的前提，有就启用、缺了自动退让", "cgroup", NSNeedIgnorable},
+	{"time（CLONE_NEWTIME）", unix.CLONE_NEWTIME, "独立时钟偏移（abox 不用）", "time", NSNeedUnused},
 }
 
 // NSStatus 是单个命名空间的探测结果。
@@ -95,8 +136,21 @@ type NSStatus struct {
 	Key     string `json:"key"`
 	Label   string `json:"label"`
 	Meaning string `json:"meaning"`
-	OK      bool   `json:"ok"`
-	Err     string `json:"err,omitempty"`
+	// Need 是需求分类：required / ignorable / unused。
+	Need string `json:"need"`
+	OK   bool   `json:"ok"`
+	Err  string `json:"err,omitempty"`
+}
+
+// NamespaceCatalog 返回全部 Linux 命名空间的静态分类（不含探测结果）。
+func NamespaceCatalog() []NSStatus {
+	out := make([]NSStatus, 0, len(nsItems))
+	for _, it := range nsItems {
+		out = append(out, NSStatus{
+			Key: it.key, Label: it.label, Meaning: it.meaning, Need: it.need,
+		})
+	}
+	return out
 }
 
 // ProbeNamespaces 逐项确认这台机器允许 abox 新建哪些命名空间。
@@ -106,7 +160,7 @@ type NSStatus struct {
 func ProbeNamespaces() []NSStatus {
 	out := make([]NSStatus, 0, len(nsItems))
 	for _, it := range nsItems {
-		st := NSStatus{Key: it.key, Label: it.label, Meaning: it.meaning}
+		st := NSStatus{Key: it.key, Label: it.label, Meaning: it.meaning, Need: it.need}
 		err := execUnshared(it.flag)
 		st.OK = err == nil
 		if err != nil {
@@ -117,11 +171,23 @@ func ProbeNamespaces() []NSStatus {
 	return out
 }
 
-// refused 返回哪些命名空间单独申请时被拒（全部能建时返回空）。
+// refused 返回启动真正会依赖的命名空间里哪些被拒（全部能建时返回空）。
+//
+// PID/user/time 不属于启动阶梯：它们探测失败也不能报成「启动不了」。
+// cgroup 属于可退让的隔离层，失败时收窄组合即可。
 func refused() []nsItem {
+	return refusedFrom(ProbeNamespaces())
+}
+
+// refusedFrom 从一份探测结果里筛出影响 holder 启动的失败项。
+func refusedFrom(list []NSStatus) []nsItem {
 	var bad []nsItem
-	for _, st := range ProbeNamespaces() {
-		if !st.OK {
+	for _, st := range list {
+		if st.OK {
+			continue
+		}
+		switch st.Key {
+		case "mount", "net", "ipc", "uts", "cgroup":
 			bad = append(bad, nsItem{label: st.Label, key: st.Key})
 		}
 	}
@@ -201,7 +267,7 @@ func nsAdvice(m *inst.Meta, bad []nsItem) string {
 	default:
 		b.WriteString("  单项都能建、一起建不行：先按最小组合试一次，确认不是某个组合被策略拒绝：\n")
 		b.WriteString(fmt.Sprintf("    abox start -r %s -n %s -net\n", m.Image, m.Name))
-		b.WriteString("  abox 已经在内部试过更小的组合（退让 uts/ipc）仍失败，所以停在这里。\n")
+		b.WriteString("  abox 已经在内部试过更小的组合（退让 uts/ipc/cgroup）仍失败，所以停在这里。\n")
 	}
 	b.WriteString("  完整诊断：abox doctor -r " + m.Image)
 	return b.String()
@@ -229,7 +295,10 @@ func missingOf(flags uintptr) string {
 	if flags&unix.CLONE_NEWIPC == 0 {
 		miss = append(miss, "IPC 隔离")
 	}
-	return strings.Join(miss, "与")
+	if flags&unix.CLONE_NEWCGROUP == 0 {
+		miss = append(miss, "cgroup 视图隔离")
+	}
+	return strings.Join(miss, "、")
 }
 
 func labelsOf(bad []nsItem) string {

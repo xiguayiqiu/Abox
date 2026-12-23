@@ -11,6 +11,7 @@ import (
 //	abox -n 别名 exec=命令 [参数...]   ->  exec -n 别名 [abox开关] -- 命令 参数...
 //	abox -n 别名 enter|shell [会话号]  ->  enter|shell [会话号] -n 别名
 //	abox -n 别名 sessions [开关]       ->  sessions -n 别名 [开关]
+//	abox -n 别名 [开关...] start [目录] ->  start [目录] -n 别名 [开关...]
 //	abox start -r 目录 -n 别名 -net     -> ... --net        （裸写=共享 Android 网络）
 //
 // pflag 不支持单横线的长开关名（`-net` 会被当成 -n -e -t 组合），
@@ -41,8 +42,8 @@ var subcommands = map[string]bool{
 	"start": true, "stop": true,
 	"ps": true, "status": true, "exec": true, "enter": true, "shell": true,
 	"sessions": true, "sess": true, "resize": true,
-	"net": true,
-	"vm": true,
+	"net":  true,
+	"vm":   true,
 	"help": true, "version": true, "completion": true, "doctor": true,
 	"check": true,
 }
@@ -69,7 +70,7 @@ func legacyInstanceOp(args []string) ([]string, bool) {
 			break
 		}
 		switch a {
-		case "exec", "enter", "shell", "sessions", "sess":
+		case "exec", "enter", "shell", "sessions", "sess", "start":
 			opIdx, op = i, a
 		}
 		if op != "" {
@@ -87,6 +88,12 @@ func legacyInstanceOp(args []string) ([]string, bool) {
 	var cmdArgs []string
 
 	switch op {
+	case "start":
+		// start 的 rootfs 目录可以是 -r 或操作后的位置参数，开关在操作前后都行：
+		// `abox -n 别名 [开关...] start [目录]` 是 Android 终端里最自然的写法。
+		flags = normalizeFlags(flags)
+		flags = append(flags, normalizeFlags(tail)...)
+		return append([]string{"start"}, flags...), true
 	case "enter", "sessions", "sess":
 		// 这几个操作后面的开关仍属于 abox
 		flags = append(flags, normalizeFlags(tail)...)

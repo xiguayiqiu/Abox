@@ -159,6 +159,8 @@
     <string name="containers_lan_label">LAN</string>
     <string name="containers_lan_loopback">Loopback only (lo): the ports inside the container are not reachable from the LAN</string>
     <string name="containers_lan_none">No LAN address (Wi-Fi off?)</string>
+    <string name="containers_iso_on">Isolated</string>
+    <string name="containers_iso_off">Legacy</string>
     <string name="containers_install_arun">Install arun</string>
     <string name="containers_arun_failed">Failed to install arun</string>
     <string name="services_title">Services</string>

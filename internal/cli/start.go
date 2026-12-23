@@ -25,7 +25,7 @@ func newStartCmd() *cobra.Command {
 	var (
 		name      string
 		rootfsDir string
-		netRaw    string
+		netVal    netValue
 		shares    []string
 		shell     string
 		user      string
@@ -73,9 +73,9 @@ network namespace，容器里的服务 bind 0.0.0.0:<端口> 就已经能被局�
   abox start -r /data/adb/abox/alpine-rootfs -n alpine --net --open-net      # 全局开放：局域网可访问全部端口
   abox start -r /data/adb/abox/alpine-rootfs -n alpine -x 'runsvdir -P /etc/sv'  # 就绪后自动起程序`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			mode, err := netSpec(netRaw, cmd.Flags().Changed("net"))
-			if err != nil {
-				return err
+			mode := netDefaultWhenAbsent
+			if cmd.Flags().Changed("net") {
+				mode = netVal.mode
 			}
 			if name == "" {
 				return errors.New("必须用 -n 指定运行别名，例如 abox start -r <rootfs 目录> -n alpine")
@@ -113,9 +113,9 @@ network namespace，容器里的服务 bind 0.0.0.0:<端口> 就已经能被局�
 	cmd.Flags().StringVarP(&rootfsDir, "rootfs", "r", "", "rootfs 目录路径，直接用它启动（也可作为位置参数）")
 	cmd.Flags().StringVar(&shell, "shell", "", "容器内交互 shell，如 bash / zsh / /bin/bash")
 	cmd.Flags().StringVarP(&user, "user", "u", "", "容器内默认用户，如 nobody；留空就是 root")
-	cmd.Flags().StringVar(&netRaw, "net", "",
+	cmd.Flags().Var(&netVal, "net",
 		"网络模式：省略=只有 lo（出不去）；裸写=共享 Android 网络栈")
-	cmd.Flags().Lookup("net").NoOptDefVal = "share"
+	cmd.Flags().Lookup("net").NoOptDefVal = "true"
 	cmd.Flags().StringArrayVarP(&shares, "share", "s", nil,
 		"共享 Android 目录，可重复；支持 宿主路径 或 宿主路径:容器路径")
 	cmd.Flags().StringArrayVar(&fds, "fd", nil,
@@ -356,6 +356,10 @@ func printStarted(m *inst.Meta) {
 	fmt.Printf("  会话进程  pid=%d  日志 %s\n", m.HolderPid, inst.Dir(m.Name))
 	if m.DegradeNote != "" {
 		fmt.Printf("  退让      %s\n", m.DegradeNote)
+	}
+	// 进程隔离状态：起没起、为什么没起，启动这一刻就说清楚，别等人去翻日志。
+	if iso := inst.LoadIsolation(m.Name); iso != nil {
+		fmt.Printf("  进程隔离  %s\n", isolationLine(iso))
 	}
 	fmt.Println()
 	fmt.Printf("  abox -n %s enter         # 进 shell 提示符\n", m.Name)

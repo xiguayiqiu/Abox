@@ -206,6 +206,57 @@ func Dir(name string) string { return filepath.Join(InstancesDir(), name) }
 // MetaPath 返回元数据文件路径。
 func MetaPath(name string) string { return filepath.Join(Dir(name), "meta.json") }
 
+// Isolation 是实例的进程隔离状态：实例 cgroup 落在哪、跨 cgroup 的拦截层有没有装上。
+//
+// 单独存一份而不是塞进 meta.json：结果只有 holder 启动后才知道，
+// 而 meta.json 由守护进程与 CLI 共同写，混在一起容易两边互相覆盖。
+// 状态文件放在实例目录里，谁都能读，App 也拿得到。
+type Isolation struct {
+	// Cgroup 是实例 cgroup 的全局路径；空表示没建起来。
+	Cgroup string `json:"cgroup,omitempty"`
+	// Guard 为真表示跨 cgroup 的进程操作拦截层已经装上。
+	Guard bool `json:"guard"`
+	// Reason 是没装上（或退让）时的原因，一句话。
+	Reason string `json:"reason,omitempty"`
+	// CPUQuota 是 CFS 时间配额生效时的 quota（微秒）；空表示没生效。
+	CPUQuota int64 `json:"cpu_quota,omitempty"`
+	// CPUCpuset 是 cpuset 限核集合的实际取值（如 "0-6"）；空表示没限。
+	CPUCpuset string `json:"cpu_cpuset,omitempty"`
+	// CPUUclamp 是 uclamp 单任务封顶的实际取值（如 "90%"）；空表示没设。
+	// 它封的是 CPU capacity（核选择/频率），不是 CPU 时间配额。
+	CPUUclamp string `json:"cpu_uclamp,omitempty"`
+	// CPULimitNote 说明 CPU 限额整体没生效时的原因。
+	CPULimitNote string `json:"cpu_limit_note,omitempty"`
+}
+
+// IsolationPath 返回进程隔离状态文件的位置。
+func IsolationPath(name string) string { return filepath.Join(Dir(name), "isolation.json") }
+
+// SaveIsolation 落盘实例的进程隔离状态。
+func SaveIsolation(name string, iso *Isolation) error {
+	b, err := json.Marshal(iso)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(IsolationPath(name), b, 0o644)
+}
+
+// LoadIsolation 读回实例的进程隔离状态。
+//
+// 文件不在或读不出来都返回 nil：老版本实例没有这个文件，
+// 那是「没记录」，不是「记录了没起来」。
+func LoadIsolation(name string) *Isolation {
+	b, err := os.ReadFile(IsolationPath(name))
+	if err != nil {
+		return nil
+	}
+	var iso Isolation
+	if err := json.Unmarshal(b, &iso); err != nil {
+		return nil
+	}
+	return &iso
+}
+
 // SocketPath 返回实例内部 socket 路径，并检查 Linux 的路径长度限制。
 func SocketPath(name, file string) (string, error) {
 	p := filepath.Join(Dir(name), file)

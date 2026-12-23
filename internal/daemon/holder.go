@@ -52,6 +52,10 @@ type holderOpts struct {
 	Self   string
 	Shares []inst.Share
 	Init   initSpec
+	// CgroupBase 是 holder 自己所在的 cgroup（全局路径，相对 /sys/fs/cgroup）。
+	// 由守护进程算好传进来：holder 在 cgroup 命名空间里读到的是相对路径，
+	// 算不出全局路径，也就没法在它下面建退路组。
+	CgroupBase string
 }
 
 // initSpec 是守护进程交给 holder 的自启意图。
@@ -94,6 +98,7 @@ func RunHolder(args []string) error {
 		shares:   opts.Shares,
 		self:     opts.Self,
 		init:     opts.Init,
+		cgBase:   opts.CgroupBase,
 		sessions: make(map[string]*session),
 		reaper:   newReaper(),
 	}
@@ -121,9 +126,22 @@ type holder struct {
 	bootEnv  []string
 	pamEnv   []string
 	envShell string
-	// 资源限额组的落点（cgroup v2 memory / v1 cpuctl），shutdown 时尝试清理
+	// 资源限额与进程归组的落点（cgroup v2 memory / v1 cpuctl / cpuset），shutdown 时清理
 	cgMemoryDir string
 	cgCPUDir    string
+	cgCPUSetDir string
+	cgUclampDir string
+	// cpuSetApplied / uclampApplied 是实际写进 cgroup 的 CPU 限额值。
+	// 写进 isolation.json，CLI 与 App 都能直接看到限额到底生效没有。
+	cpuSetApplied string
+	uclampApplied string
+	// cpuQuotaApplied 是生效的 CFS 时间配额（微秒）。
+	cpuQuotaApplied int64
+	// cgBase 是 holder 自己所在的 cgroup（全局路径，相对 /sys/fs/cgroup）。
+	// 首选父目录建不了组时的退路：在它下面建组、迁入一定被允许。
+	cgBase string
+	// cgIdentity 是本实例 cgroup 的归属行；nil 表示 cgroup 不可用，进程隔离整体退让。
+	cgIdentity *cgroupIdentity
 
 	ln       net.Listener
 	mu       sync.Mutex
@@ -153,9 +171,11 @@ func (h *holder) serve() error {
 	if err := h.prepareFS(); err != nil {
 		return fmt.Errorf("准备容器文件系统失败: %w", err)
 	}
-	// 先限额，再交给会话入口做 seccomp：后面的登录环境抓取与所有会话都继承这些约束。
+	// 先限额/归组，再交给会话入口做 seccomp：后面的登录环境抓取与所有会话都继承这些约束。
 	h.setupCgroups()
 	h.hardenHolder()
+	// 用真实 user_notif 探针确认内核支持 CONTINUE；不通过就清掉 cgIdentity
+	h.prepareProcessGuard()
 	// 标准 Linux 的登录环境在 init/PAM 之后才成立；这里没有 init，就在容器就绪后
 	// 用登录 shell 抓一次，供 exec 与自启使用。抓不到只记日志，不影响启动。
 	h.loadBootEnv()
@@ -647,6 +667,8 @@ func parseHolderArgs(args []string) (holderOpts, error) {
 			if err := json.Unmarshal([]byte(val), &o.Init); err != nil {
 				return o, fmt.Errorf("解析自启配置失败: %w", err)
 			}
+		case "--cgroup-base":
+			o.CgroupBase = val
 		}
 	}
 	if o.Rootfs == "" || o.Sock == "" {

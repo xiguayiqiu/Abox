@@ -15,6 +15,7 @@ import (
 	"abox/internal/inst"
 	"abox/internal/mnt"
 	"abox/internal/netcfg"
+	"abox/internal/vm"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/sys/unix"
@@ -61,6 +62,8 @@ type check struct {
 	Name  string `json:"name"`
 	Info  string `json:"info,omitempty"`
 	Fix   string `json:"fix,omitempty"`
+	// Need 是内核命名空间检查项的需求分类：required / ignorable / unused。
+	Need string `json:"need,omitempty"`
 }
 
 // doctorReport 是完整自检结果。
@@ -69,6 +72,12 @@ type doctorReport struct {
 	Checks  []check `json:"checks"`
 	Fail    int     `json:"fail"`
 	Warn    int     `json:"warn"`
+	// Namespaces 是全部 Linux 内核命名空间的探测与需求分类（结构化和 App 共用）。
+	Namespaces []daemon.NSStatus `json:"namespaces,omitempty"`
+	// CgroupIsolation 是基于 cgroup 归属 + seccomp user_notif 的进程隔离探测结果。
+	CgroupIsolation *daemon.CgroupIsolationStatus `json:"cgroup_isolation,omitempty"`
+	// PKVMAVF 是设备对 Android pKVM + AVF 虚拟化能力的探测结果。
+	PKVMAVF *vm.PKVMAVFStatus `json:"pkvm_avf,omitempty"`
 }
 
 func (r *doctorReport) add(level, name, info, fix string) {
@@ -81,11 +90,19 @@ func (r *doctorReport) add(level, name, info, fix string) {
 	}
 }
 
+// addNS 追加一条带需求分类的命名空间检查项。
+func (r *doctorReport) addNS(level, name, info, fix, need string) {
+	r.add(level, name, info, fix)
+	r.Checks[len(r.Checks)-1].Need = need
+}
+
 func runDoctor(source string) *doctorReport {
 	r := &doctorReport{Version: Version}
 	r.add("ok", "abox", fmt.Sprintf("%s，状态目录 %s", Version, inst.Home()), "")
 	r.addKernelInfo()
 	r.addNamespaces()
+	r.addProcessIsolation()
+	r.addPKVMAVF()
 	r.addRoot()
 	r.addHome()
 	r.addNet()
@@ -103,36 +120,114 @@ func runDoctor(source string) *doctorReport {
 // 的根因基本都在这一行里。
 func (r *doctorReport) addNamespaces() {
 	if unix.Geteuid() != 0 {
-		// 非 root 时四项都会 EPERM，报四行反而看不出重点，直接说明要提权。
+		// 非 root 时八项都会 EPERM，报八行反而看不出重点，直接说明要提权。
 		r.add("warn", "命名空间", "当前不是 root，无法探测（unshare 一律 EPERM）",
 			"用 su 或 sudo 执行 abox doctor 才能看到真实结论；启动实例本来也需要 root")
 		return
 	}
-	var refused []string
-	for _, st := range daemon.ProbeNamespaces() {
-		switch {
-		case st.OK:
-			r.add("ok", "命名空间 "+st.Key, st.Label+" 可用（"+st.Meaning+"）", "")
-		case st.Key == "ipc" || st.Key == "uts":
-			r.add("warn", "命名空间 "+st.Key, st.Label+" 建不起来："+st.Err,
-				"不影响启动：abox 会自动退让，只是容器与 Android 共享"+nsSharedWhat(st.Key))
+	list := daemon.ProbeNamespaces()
+	r.Namespaces = list
+	var missing, missingRequired []string
+	for _, st := range list {
+		need := daemon.NSNeedText(st.Need)
+		if st.OK {
+			r.addNS("ok", "命名空间 "+st.Key, need+"｜"+st.Label+" 可用（"+st.Meaning+"）", "", st.Need)
+			continue
+		}
+		missing = append(missing, st.Key)
+		switch st.Need {
+		case daemon.NSNeedRequired:
+			missingRequired = append(missingRequired, st.Key)
+			r.addNS("fail", "命名空间 "+st.Key, need+"｜"+st.Label+" 建不起来："+st.Err, nsFix(st.Key), st.Need)
+		case daemon.NSNeedIgnorable:
+			r.addNS("warn", "命名空间 "+st.Key, need+"｜"+st.Label+" 建不起来："+st.Err, nsFix(st.Key), st.Need)
 		default:
-			r.add("fail", "命名空间 "+st.Key, st.Label+" 建不起来："+st.Err, nsFix(st.Key))
-			refused = append(refused, st.Key)
+			r.addNS("warn", "命名空间 "+st.Key,
+				need+"｜"+st.Label+" 建不起来（abox 不使用，不影响运行）："+st.Err, "", st.Need)
 		}
 	}
-	if len(refused) > 0 {
-		r.add("fail", "启动能力", "这些启动实例必需的命名空间不可用: "+strings.Join(refused, ", "),
+	// 总览：Linux 内核命名空间全部支持就是最佳情况；缺项按需求档位区分后果。
+	if len(missing) == 0 {
+		r.add("ok", "内核空间",
+			fmt.Sprintf("Linux 内核命名空间全部支持（最佳情况）：%d/%d", len(list), len(list)), "")
+	} else {
+		level := "warn"
+		if len(missingRequired) > 0 {
+			level = "fail"
+		}
+		r.add(level, "内核空间",
+			fmt.Sprintf("支持 %d/%d，缺少：%s（需要项缺失才阻止运行；可忽略项自动退让，不需要项无影响）",
+				len(list)-len(missing), len(list), strings.Join(missing, "/")), "")
+	}
+	if len(missingRequired) > 0 {
+		r.add("fail", "启动能力", "这些启动实例必需的命名空间不可用: "+strings.Join(missingRequired, ", "),
 			"abox start 会在拉起容器会话进程时报错；按上面的逐项建议处理后再试")
 	}
 }
 
-// nsSharedWhat 说明退让之后和 Android 共享的是什么。
-func nsSharedWhat(key string) string {
-	if key == "uts" {
-		return "主机名"
+// addProcessIsolation 探测 cgroup + seccomp user_notif 能否启用跨组进程操作拦截。
+// 不可用时只是软退让（保持原有行为），不阻止实例启动，所以只给 warn。
+func (r *doctorReport) addProcessIsolation() {
+	if unix.Geteuid() != 0 {
+		r.add("warn", "进程隔离", "当前不是 root，无法探测 cgroup + seccomp user_notif（启动实例时需要 root）",
+			"用 su 或 sudo 执行 abox doctor")
+		return
 	}
-	return "System V IPC"
+	r.addProcessIsolationRow(daemon.ProbeCgroupIsolation())
+}
+
+// addProcessIsolationRow 把探测结果写成一条自检项。
+//
+// 单独拆出来是为了能直接测各档文案：设备支持 / 设备支持但路径受限 / 设备不支持，
+// 三档的说法不能混（「未启用」会被读成这台机器没有这个能力）。
+func (r *doctorReport) addProcessIsolationRow(st daemon.CgroupIsolationStatus) {
+	r.CgroupIsolation = &st
+	if st.Ready && st.InheritedSeccomp {
+		// 设备能做，这条路径用不上： warn 提醒路径受限，别报成「设备没有这个能力」。
+		r.add("warn", "进程隔离",
+			"设备支持（cgroup（"+st.Path+"）+ seccomp user_notif）：跨 cgroup 的 kill/tkill/tgkill/"+
+				"ptrace/process_vm/pidfd_open/调度/优先级/资源限制会被拒绝；但当前进程继承了 "+
+				"Android 应用级 seccomp 过滤器链，这条路径启动的实例不会激活这层拦截"+
+				"（跨 cgroup 的操作仍不会被拦截），从 adb / root 终端 / 开机服务启动才有",
+			"cgroup 归组、内存/CPU 限额与残留回收在所有启动路径都生效；"+
+				"要跨 cgroup 的拦截就用 adb / root 终端 / 开机服务这类干净起点启动实例")
+		return
+	}
+	if st.Ready {
+		r.add("ok", "进程隔离",
+			"cgroup（"+st.Path+"）+ seccomp user_notif 可用：容器能看见 Android 进程，"+
+				"但跨 cgroup 的 kill/tkill/tgkill/ptrace/process_vm/pidfd_open/调度/优先级/资源限制会被拒绝", "")
+		return
+	}
+	info := "进程隔离会退让为原有行为（不影响容器启动）"
+	fix := "确认 /sys/fs/cgroup 可写且内核支持 seccomp user_notif（含 CONTINUE）；" +
+		"缺失时容器仍可运行，只是跨 cgroup 的进程操作不会被拦截"
+	if st.ContinueProbe == "blocked" {
+		// 探针被打断说明「测不出来」，不能报成设备没有这一层。
+		info = "设备能力未能确认：CONTINUE 探针被 SIGSYS 打断（多半是继承了 Android 应用级 seccomp 过滤器链）"
+		fix = "从 adb / root 终端 / 开机服务这类干净起点再跑一次检测，就能确认设备到底支不支持"
+	}
+	if st.Detail != "" {
+		info += "：" + st.Detail
+	}
+	r.add("warn", "进程隔离", info, fix)
+}
+
+// addPKVMAVF 探测设备是否支持 Android 的 pKVM + AVF 受保护虚拟机。
+// 这是安卓侧虚拟化能力，缺失不影响 abox 容器与 QEMU，所以只给 info。
+func (r *doctorReport) addPKVMAVF() {
+	st := vm.ProbePKVMAVF()
+	r.PKVMAVF = &st
+	if st.Supported {
+		r.add("ok", "pKVM + AVF", "支持："+st.Detail, "")
+		return
+	}
+	info := "不支持（Android 虚拟化能力，不影响容器与 QEMU）："
+	if st.Detail != "" {
+		info += st.Detail
+	}
+	r.add("info", "pKVM + AVF", info,
+		"需要设备引导层声明 hypervisor VM 与受保护 VM、内核提供可打开的 /dev/kvm，并安装 com.android.virt（AVF）；缺失通常由硬件/内核/ROM 决定")
 }
 
 // nsFix 是每个命名空间被拒时的下一步。
@@ -144,8 +239,15 @@ func nsFix(key string) string {
 	case "net":
 		return "内核没编 CONFIG_NET_NS 或被策略拒绝：无网络模式（只有 lo）建不起来，" +
 			"改用共享 Android 网络启动：abox start -r <rootfs 目录> -n <别名> -net"
+	case "ipc":
+		return "内核没编 CONFIG_IPC_NS：不影响启动，abox 会自动退让，容器与 Android 共享 System V IPC"
+	case "uts":
+		return "内核没编 CONFIG_UTS_NS：不影响启动，abox 会自动退让，容器与 Android 共享主机名"
+	case "cgroup":
+		return "内核没编 CONFIG_CGROUP_NS 或被策略拒绝：不影响启动，abox 会自动退让，" +
+			"容器与 Android 共享 cgroup 视图（不启用 CLONE_NEWCGROUP）"
 	default:
-		return "内核没编 " + strings.ToUpper(key) + "_NS：不影响使用"
+		return ""
 	}
 }
 

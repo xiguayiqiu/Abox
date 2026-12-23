@@ -1,18 +1,9 @@
 package com.yiqiu.gycore.abox
 
-import android.Manifest
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
@@ -69,19 +60,14 @@ class TerminalShortcutActivity : AppCompatActivity() {
 
         setContent {
             val context = LocalContext.current
-            val noInstances = stringResource(R.string.terminal_entry_no_instances)
-            val noInstancesTitle = stringResource(R.string.terminal_entry_no_instances_title)
             var rows by remember { mutableStateOf<List<InstanceRow>?>(null) }
 
             LaunchedEffect(Unit) {
                 val container = (context.applicationContext as AboxApplication).container
                 val list = container.cli.instances(all = true).data ?: emptyList()
                 if (list.isEmpty()) {
-                    // 没有实例时直接进终端只会拿到空别名、连不上会话，不如说清楚并退出。
-                    // Toast 一闪就没了（从桌面快捷方式进来的人根本不会再看第二眼），
-                    // 所以再补一条系统通知当强提示。
-                    Toast.makeText(context, noInstances, Toast.LENGTH_LONG).show()
-                    this@TerminalShortcutActivity.handleNoInstances(noInstancesTitle, noInstances)
+                    // 没有容器实例就直接进 Android 本地 shell，不再拦人
+                    openLocal()
                 } else {
                     rows = list
                 }
@@ -100,6 +86,10 @@ class TerminalShortcutActivity : AppCompatActivity() {
                                     modifier = Modifier.fillMaxWidth(),
                                 ) { Text(row.name) }
                             }
+                            TextButton(
+                                onClick = { openLocal() },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text(stringResource(R.string.terminal_entry_android_shell)) }
                         }
                     },
                     confirmButton = {},
@@ -111,60 +101,6 @@ class TerminalShortcutActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * 「没有实例」这条强提示的收尾：Toast 已经说完了，通知只是补一份能回看的。
-     *
-     * Android 13+ 没拿到 `POST_NOTIFICATIONS` 时通知会被系统**静默丢掉**，所以缺权限就先把
-     * 系统授权框弹出来，等结果回来再决定发不发、什么时候 finish——
-     * 提前 finish 会让授权框失去宿主，用户既看不到也点不了。
-     */
-    fun handleNoInstances(title: String, text: String) {
-        if (notificationPermissionMissing()) {
-            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-            pendingNotify = title to text
-            return
-        }
-        notifyNoInstances(title, text)
-        finish()
-    }
-
-    private fun notificationPermissionMissing(): Boolean =
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-
-    /** 授权结果回来才收尾：允许就补发通知，拒绝就只留 Toast，不纠缠。 */
-    private val askNotifications = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        val pending = pendingNotify
-        pendingNotify = null
-        if (granted && pending != null) notifyNoInstances(pending.first, pending.second)
-        finish()
-    }
-
-    private var pendingNotify: Pair<String, String>? = null
-
-    /** 发系统通知；调用方保证权限已经到位，这里不再查权限。 */
-    private fun notifyNoInstances(title: String, text: String) {
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(
-            NotificationChannel(
-                NOTIFY_CHANNEL,
-                getString(R.string.terminal_entry_channel_name),
-                NotificationManager.IMPORTANCE_DEFAULT,
-            ),
-        )
-        val n = NotificationCompat.Builder(this, NOTIFY_CHANNEL)
-            .setSmallIcon(R.drawable.ic_box)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setAutoCancel(true)
-            .build()
-        nm.notify(NOTIFY_ID, n)
-    }
-
     private fun open(name: String, session: Int) {
         startActivity(
             Intent(this, TerminalActivity::class.java)
@@ -174,10 +110,16 @@ class TerminalShortcutActivity : AppCompatActivity() {
         finish()
     }
 
+    private fun openLocal() {
+        startActivity(
+            Intent(this, TerminalActivity::class.java)
+                .putExtra(TerminalActivity.EXTRA_LOCAL, true)
+        )
+        finish()
+    }
+
     companion object {
         const val EXTRA_NAME = "instance"
         const val EXTRA_SESSION = "session"
-        private const val NOTIFY_CHANNEL = "abox_terminal"
-        private const val NOTIFY_ID = 42
     }
 }

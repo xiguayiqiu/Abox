@@ -51,8 +51,25 @@ func RunEntry(args []string) error {
 	// seccomp 过滤器是 per-thread 的：必须在这个即将被 exec 替换的会话进程里装。
 	// 必须在 chroot 之前：判断「已继承过滤器链」要读宿主 /proc，容器里不一定挂了 /proc。
 	// 此时还是 root（有 CAP_SYS_ADMIN），不需要 no_new_privs；exec 后过滤器仍在。
+	inheritedSeccomp := hasInheritedSeccomp()
 	if err := installSeccompBlacklist(); err != nil {
 		return err
+	}
+	// cgroup 进程隔离：只有 holder 确认实例已有 cgroup 归属时才带 --guard-fd 进来。
+	// 失败或继承链冲突都只退让并记日志，不阻断会话；只有 listener 交接断链时
+	// 必须停下（否则相关 syscall 会没人应答）。
+	if o.GuardFD >= 0 {
+		if inheritedSeccomp {
+			notifyGuardSkip(o.GuardFD, "已继承外来 seccomp 过滤器链，激活它会让容器程序被 SIGSYS 杀掉，退回原有行为")
+		} else if err := installProcessGuard(o.GuardFD); err != nil {
+			var linkErr *guardLinkError
+			if errors.As(err, &linkErr) {
+				_ = unix.Close(o.GuardFD)
+				return err
+			}
+			notifyGuardSkip(o.GuardFD, err.Error())
+		}
+		_ = unix.Close(o.GuardFD)
 	}
 	if rootfs != "" {
 		if err := unix.Chroot(rootfs); err != nil {
@@ -136,6 +153,8 @@ type entryOpts struct {
 	UID    int
 	GID    int
 	Groups []int
+	// GuardFD >=0 时表示这是 holder 传来的 cgroup 进程隔离通知通道 fd。
+	GuardFD int
 }
 
 // dropPrivilege 按请求换到容器里的账号。
@@ -162,7 +181,7 @@ func dropPrivilege(o *entryOpts) error {
 }
 
 func parseEntryArgs(args []string) (*entryOpts, error) {
-	o := &entryOpts{UID: -1, GID: -1}
+	o := &entryOpts{UID: -1, GID: -1, GuardFD: -1}
 	var rootfs, cwd string
 	var tty bool
 	i := 0
@@ -180,7 +199,7 @@ func parseEntryArgs(args []string) (*entryOpts, error) {
 			val = args[i+1]
 		}
 		switch name {
-		case "--uid", "--gid":
+		case "--uid", "--gid", "--guard-fd":
 			if !hasInline && i+1 >= len(args) {
 				return nil, fmt.Errorf("%s 缺少取值", a)
 			}
@@ -191,10 +210,16 @@ func parseEntryArgs(args []string) (*entryOpts, error) {
 			if cerr != nil {
 				return nil, fmt.Errorf("%s 需要数字，收到 %q", a, val)
 			}
-			if name == "--uid" {
+			switch name {
+			case "--uid":
 				o.UID = n
-			} else {
+			case "--gid":
 				o.GID = n
+			default:
+				if n < 0 {
+					return nil, fmt.Errorf("--guard-fd 不能为负: %d", n)
+				}
+				o.GuardFD = n
 			}
 		case "--groups":
 			if !hasInline && i+1 >= len(args) {

@@ -207,6 +207,9 @@ func (d *supervisor) startHolder() error {
 			"--shares", string(shares),
 			"--init", string(init),
 			"--self", selfPath(),
+			// holder 在 cgroup 命名空间里读到的是相对路径，算不出全局路径；
+			// 守护进程在命名空间外，把全局路径传过去当建组的退路父目录。
+			"--cgroup-base", ownCgroupPath(),
 		)
 		c.Stdin = specR
 		c.Stdout = hlog
@@ -510,6 +513,7 @@ func Stop(name string, wait time.Duration) error {
 		}
 	}
 	if !inst.Alive(m.HolderPid) && !inst.Alive(m.DaemonPid) && !hasLeftoverMounts(m) {
+		cleanupInstanceCgroups(m.Name)
 		m.State = inst.StateStopped
 		return m.Save()
 	}
@@ -579,6 +583,8 @@ func Cleanup(m *inst.Meta) error {
 		killMountUsers(m.Mount)
 		unmountAndWait(m.Mount)
 	}
+	// 兜底：进程可能已经脱离挂载空间但还留在实例 cgroup 里。
+	cleanupInstanceCgroups(m.Name)
 	m.State = inst.StateStopped
 	m.DaemonPid = 0
 	m.HolderPid = 0

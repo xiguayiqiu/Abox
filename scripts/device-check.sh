@@ -81,9 +81,23 @@ check "check 覆盖命名空间结论" "abox check | grep -q '命名空间'"
 check "check 给出可照抄的启动命令" "abox check | grep -q 'abox start'"
 check "check -j 输出 JSON" "abox check -j | grep -q '\"runnable\": true'"
 # 启动失败的根因大多在命名空间上，doctor 必须逐项给出结论
-for k in mount net ipc uts; do
+for k in mount net ipc uts pid user cgroup time; do
 	check "doctor 探测 $k 命名空间" "abox doctor | grep -q \"命名空间 $k\""
 done
+check "doctor 标注内核空间需求分类" "abox doctor | grep -q '内核空间'"
+check "doctor 区分需要/可忽略/不需要" "abox doctor | grep -q '需要｜' && abox doctor | grep -q '可忽略｜' && abox doctor | grep -q '不需要｜'"
+check "cgroup 命名空间列为可退让（有就启用）" "abox doctor | grep '命名空间 cgroup' | grep -q '可忽略｜'"
+check "check 输出内核空间结论" "abox check | grep -q '内核空间'"
+check "check JSON 带内核空间明细" "abox check -j | grep -q '\"namespaces\"'"
+check "doctor 探测进程隔离" "abox doctor | grep -q '进程隔离'"
+check "doctor JSON 带进程隔离明细" "abox doctor -j | grep -q '\"cgroup_isolation\"'"
+check "check 输出进程隔离结论" "abox check | grep -q '进程隔离'"
+check "check JSON 带进程隔离明细" "abox check -j | grep -q '\"cgroup_isolation\"'"
+check "doctor 探测 pKVM + AVF" "abox doctor | grep -q 'pKVM + AVF'"
+check "doctor JSON 带 pKVM + AVF 明细" "abox doctor -j | grep -q '\"pkvm_avf\"'"
+check "check 输出 pKVM + AVF 结论" "abox check | grep -q 'pKVM+AVF'"
+check "check JSON 带 pKVM + AVF 明细" "abox check -j | grep -q '\"pkvm_avf\"'"
+check "vm env JSON 带 pKVM + AVF 明细" "abox vm env -j | grep -q '\"pkvm_avf\"'"
 check "命名空间可用（能拉起 holder）" "! abox doctor | grep -q '启动能力'"
 
 say "1. 无网络启动"
@@ -96,6 +110,16 @@ check "JSON 接口" "abox -n '$NAME' exec='echo j' -j | grep -q '\"stdout\":\"j'
 check "大量输出不截断" "abox -n '$NAME' exec='seq 1 3000' | tail -1 | grep -qx 3000"
 check "JSON 退出码" "abox -n '$NAME' exec='exit 9' -j | grep -q '\"code\":9'"
 check "容器有自己的 proc 挂载" "abox -n '$NAME' exec='grep -q \"proc /proc\" /proc/mounts'"
+check "容器仍能看见 Android 进程（/proc/1 存在）" "abox -n '$NAME' exec='test -e /proc/1'"
+# 拦截层要真的装上才测：ready 只说明设备做得到，这条启动路径继承了 seccomp 链时
+# 容器里不会装过滤器（跨 cgroup 的 kill 照旧放行），那种情况下测了也是假失败。
+iso_json=$(abox doctor -j 2>/dev/null)
+if printf '%s' "$iso_json" | grep -q '\"ready\": true' &&
+   ! printf '%s' "$iso_json" | grep -q '\"inherited_seccomp\": true'; then
+	check "进程隔离拦截容器 kill 宿主 init" "! abox -n '$NAME' exec='kill -0 1' >/dev/null 2>&1"
+else
+	sk "进程隔离未就绪或这条路径继承了 seccomp 链（保持原有行为，不拦截 kill）"
+fi
 check "enter 进 shell" "printf 'id\\nexit\\n' | abox -n '$NAME' enter | grep -q 'uid=0'"
 check "shell 1 建立" "printf 'echo DEV-ALPHA\\n' | abox -n '$NAME' shell 1 | grep -q DEV-ALPHA"
 check "shell 1 复用并回放" "printf 'echo DEV-BRAVO\\n' | abox -n '$NAME' shell 1 | grep -q DEV-ALPHA"

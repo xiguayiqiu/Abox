@@ -201,7 +201,18 @@ func newPsCmd() *cobra.Command {
 					fmt.Println("[]")
 					return nil
 				}
-				data, _ := json.MarshalIndent(list, "", "  ")
+				// 每行带上这个实例的隔离状态（实例 cgroup、拦截层起没起、CPU 限额）。
+				// 界面要一次拿到所有实例的隔离情况，不用为每个实例再单独发一次 status -j。
+				rows := make([]map[string]any, 0, len(list))
+				for _, m := range list {
+					row := map[string]any{}
+					if b, err := json.Marshal(m); err == nil {
+						_ = json.Unmarshal(b, &row)
+					}
+					row["isolation"] = inst.LoadIsolation(m.Name)
+					rows = append(rows, row)
+				}
+				data, _ := json.MarshalIndent(rows, "", "  ")
 				fmt.Println(string(data))
 				return nil
 			}
@@ -293,6 +304,8 @@ func newStatusCmd() *cobra.Command {
 			if jsonOut {
 				data, _ := json.MarshalIndent(map[string]any{
 					"meta": m, "state": state, "sessions": sessions,
+					// 进程隔离状态：实例 cgroup 与跨 cgroup 拦截层起没起。
+					"isolation": inst.LoadIsolation(name),
 				}, "", "  ")
 				fmt.Println(string(data))
 				return nil
@@ -304,6 +317,24 @@ func newStatusCmd() *cobra.Command {
 	cmd.Flags().StringVarP(&name, "name", "n", "", "运行别名")
 	cmd.Flags().BoolVarP(&jsonOut, "json", "j", false, "输出 JSON")
 	return cmd
+}
+
+// isolationLine 把实例的进程隔离状态压成一行。
+//
+// 「没起来」和「设备没有这个能力」是两件事：前者是路径或内核的限制，
+// 原文给全，别压成一句「未启用」。
+func isolationLine(iso *inst.Isolation) string {
+	if iso.Guard {
+		line := "已启用：跨 cgroup 的 kill/ptrace 等会被拒绝"
+		if iso.Cgroup != "" {
+			line += "（cgroup " + iso.Cgroup + "）"
+		}
+		return line
+	}
+	if iso.Reason != "" {
+		return "未启用：" + iso.Reason
+	}
+	return "未启用"
 }
 
 func printStatus(m *inst.Meta, state string, sessions []struct {
@@ -320,6 +351,9 @@ func printStatus(m *inst.Meta, state string, sessions []struct {
 	fmt.Printf("网络      %s\n", netLabel(m.Net))
 	if m.DegradeNote != "" {
 		fmt.Printf("退让      %s\n", m.DegradeNote)
+	}
+	if iso := inst.LoadIsolation(m.Name); iso != nil {
+		fmt.Printf("进程隔离  %s\n", isolationLine(iso))
 	}
 	if m.Shell != "" {
 		fmt.Printf("Shell     %s\n", m.Shell)

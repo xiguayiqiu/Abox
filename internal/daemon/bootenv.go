@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // 登录环境抓取：容器没有 init/PAM/登录会话时，abox 自己在就绪后模拟一次登录，
@@ -138,6 +140,18 @@ func (h *holder) captureShellEnv(shell string, login bool, seed []string) ([]byt
 		args = append(args, "--uid", fmt.Sprint(a.UID), "--gid", fmt.Sprint(a.GID),
 			"--groups", strings.Join(ints(a.Groups), ","))
 	}
+	// 抓登录环境本身也是在容器里执行 shell（profile/rc 可被 rootfs 控制），
+	// 同样接上进程隔离通道，避免它在过滤器生效前成为绕过口。
+	var guardChild *os.File
+	if h.cgIdentity != nil {
+		if fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_SEQPACKET|unix.SOCK_CLOEXEC, 0); err == nil {
+			guardChild = os.NewFile(uintptr(fds[1]), "abox-guard")
+			go h.collectGuardLink(fds[0], "bootenv")
+			args = append(args, "--guard-fd", "3")
+		} else {
+			fmt.Fprintf(os.Stderr, "abox holder(%s): 创建登录环境进程隔离通道失败: %v\n", h.name, err)
+		}
+	}
 	args = append(args, "--", shell, flag, bootEnvCommand)
 
 	ctx, cancel := context.WithTimeout(context.Background(), bootEnvTimeout)
@@ -147,10 +161,26 @@ func (h *holder) captureShellEnv(shell string, login bool, seed []string) ([]byt
 		seed = overlayEnv(h.seedEnv(sessionSpec{Term: "dumb"}), h.pamEnv)
 	}
 	cmd.Env = seed
+	if guardChild != nil {
+		cmd.ExtraFiles = []*os.File{guardChild}
+		defer guardChild.Close()
+	}
 	var out, errBuf bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &errBuf
-	err := cmd.Run()
+	var err error
+	if guardChild != nil {
+		// 父进程拿到子端后立刻关掉自己的副本，子进程早退时 collector 才能看到 EOF。
+		startErr := cmd.Start()
+		_ = guardChild.Close()
+		if startErr != nil {
+			err = startErr
+		} else {
+			err = cmd.Wait()
+		}
+	} else {
+		err = cmd.Run()
+	}
 	if ctx.Err() == context.DeadlineExceeded {
 		return nil, fmt.Errorf("登录 shell 超时（%s）", bootEnvTimeout)
 	}

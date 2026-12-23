@@ -160,6 +160,8 @@
     <string name="containers_lan_label">局域网</string>
     <string name="containers_lan_loopback">仅回环（lo）：容器里的端口从局域网连不到</string>
     <string name="containers_lan_none">没拿到局域网地址（Wi-Fi 没连上？）</string>
+    <string name="containers_iso_on">隔离</string>
+    <string name="containers_iso_off">传统</string>
     <string name="containers_install_arun">装入 arun</string>
     <string name="containers_arun_failed">装入 arun 失败</string>
     <string name="services_title">服务</string>

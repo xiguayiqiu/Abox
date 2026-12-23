@@ -25,6 +25,43 @@
     <string name="doctor_level_ignorable">可忽略</string>
     <string name="doctor_level_missing">缺失</string>
 
+    <!-- 内核空间（Linux 命名空间）卡片：逐项列出需要 / 可忽略 / 不需要。 -->
+    <string name="doctor_ns_title">内核空间支持（Linux 命名空间）</string>
+    <string name="doctor_ns_summary">支持情况</string>
+    <string name="doctor_ns_all_ok">全部 %1$d 项支持（最佳情况）</string>
+    <string name="doctor_ns_partial">支持 %1$d/%2$d 项</string>
+    <string name="doctor_ns_available">可用</string>
+    <string name="doctor_ns_unavailable">不可用</string>
+    <string name="doctor_need_required">需要</string>
+    <string name="doctor_need_ignorable">可忽略</string>
+    <string name="doctor_need_unused">不需要</string>
+
+    <!-- 进程隔离卡片：cgroup + seccomp user_notif。 -->
+    <string name="doctor_iso_title">进程隔离（cgroup + seccomp user_notif）</string>
+    <string name="doctor_iso_state">状态</string>
+    <string name="doctor_iso_ready">已启用：跨 cgroup 的 kill/ptrace 等会被拒绝</string>
+    <string name="doctor_iso_supported">设备支持：跨 cgroup 的 kill/ptrace 等会被拒绝</string>
+    <string name="doctor_iso_unverified">未能确认：探针被中途打断，设备能力未知</string>
+    <string name="doctor_iso_continue_unknown">未能确认</string>
+    <string name="doctor_iso_fallback">未启用：保持原有行为，不影响启动</string>
+    <string name="doctor_iso_cgroup">cgroup 归属</string>
+    <string name="doctor_iso_user_notif">seccomp user_notif</string>
+    <string name="doctor_iso_path">启动路径</string>
+    <string name="doctor_iso_path_clean">干净起点 · 会启用拦截层</string>
+    <string name="doctor_iso_path_inherited">App（su）· 继承了 seccomp 链，不启用拦截层</string>
+    <string name="doctor_check_degraded">退让说明：%1$s</string>
+
+    <!-- pKVM + AVF 卡片：Android 侧受保护虚拟机能力 -->
+    <string name="doctor_pkvm_title">pKVM + AVF（Android 虚拟化）</string>
+    <string name="doctor_pkvm_state">支持情况</string>
+    <string name="doctor_pkvm_supported">支持：pKVM + AVF 可用</string>
+    <string name="doctor_pkvm_unsupported">不支持：缺少 pKVM 或 AVF 能力</string>
+    <string name="doctor_pkvm_avf">AVF 框架（com.android.virt）</string>
+    <string name="doctor_pkvm_kvm">/dev/kvm</string>
+    <string name="doctor_pkvm_vm">Hypervisor VM（boot）</string>
+    <string name="doctor_pkvm_protected_vm">受保护 VM（boot）</string>
+    <string name="doctor_pkvm_hypervisor">虚拟化后端</string>
+
     <!-- 1=原因 -->
     <string name="doctor_error">检测没跑起来：%1$s</string>
 </resources>

@@ -25,8 +25,8 @@ func TestParseEntryArgs(t *testing.T) {
 		t.Fatalf("命令没被完整保留: %v", o.Argv)
 	}
 	// 没给身份参数时必须是「不改」，而不是 0——0 会把每个会话都降成 root 以外的语义混乱
-	if o.UID != -1 || o.GID != -1 {
-		t.Fatalf("默认不该改身份: uid=%d gid=%d", o.UID, o.GID)
+	if o.UID != -1 || o.GID != -1 || o.GuardFD != -1 {
+		t.Fatalf("默认不该改身份/接守卫: uid=%d gid=%d guardFD=%d", o.UID, o.GID, o.GuardFD)
 	}
 
 	// -u 的数字身份：uid/gid/groups 一起给
@@ -53,6 +53,13 @@ func TestParseEntryArgs(t *testing.T) {
 	}
 	if _, err := parseEntryArgs([]string{"--groups", "10,xx", "--", "true"}); err == nil {
 		t.Error("--groups 里非数字应报错")
+	}
+	o, err = parseEntryArgs([]string{"--guard-fd=3", "--", "true"})
+	if err != nil || o.GuardFD != 3 {
+		t.Fatalf("--guard-fd 解析不对: %+v err=%v", o, err)
+	}
+	if _, err := parseEntryArgs([]string{"--guard-fd", "-1", "--", "true"}); err == nil {
+		t.Error("--guard-fd 负数应报错")
 	}
 }
 

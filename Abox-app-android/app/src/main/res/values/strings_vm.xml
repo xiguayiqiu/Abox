@@ -26,6 +26,9 @@
     <string name="vm_runtime_uninstall_running">Stop running VMs before uninstalling the runtime.</string>
     <string name="vm_runtime_not_embedded">This APK does not embed the QEMU runtime (run "make qemu" before building the APK).</string>
     <string name="vm_runtime_loading">Checking runtime…</string>
+    <string name="vm_runtime_pkvm_avf">Android virtualization (pKVM + AVF)</string>
+    <string name="vm_runtime_pkvm_supported">Supported</string>
+    <string name="vm_runtime_pkvm_unsupported">Unsupported</string>
 
     <!-- List -->
     <string name="vm_empty_title">No virtual machines yet</string>

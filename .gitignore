@@ -70,3 +70,6 @@ Thumbs.db
 # talloc waf 构建产物（bin/ 为 out_dir，.lock-wscript 会 dump 环境变量，含 API Key，严禁入库）
 /talloc-2.4.2/bin/
 /talloc-2.4.2/.lock-wscript
+
+# 真机隔离探针（一次性实验脚本，Go 工具链会忽略下划线前缀目录）
+/_probe/

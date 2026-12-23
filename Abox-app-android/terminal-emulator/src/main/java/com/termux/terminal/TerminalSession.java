@@ -53,6 +53,22 @@ public class TerminalSession extends TerminalOutput {
     /** Callback which gets notified when a session finishes or changes title. */
     TerminalSessionClient mClient;
 
+    /** 用户自定义的默认前景色（ARGB int）；0 = 用主题默认（白）。 */
+    protected int mCustomForeground;
+
+    /** 用户选择的预设配色（发行版终端色板）；null = 用内置默认色板。 */
+    protected java.util.Properties mCustomScheme;
+
+    /** 设置自定义默认前景色。必须在 [initializeEmulator] 之前调用才生效。 */
+    public void setCustomForeground(int argb) {
+        this.mCustomForeground = argb;
+    }
+
+    /** 设置整组预设配色。必须在 [initializeEmulator] 之前调用才生效。 */
+    public void setCustomScheme(java.util.Properties scheme) {
+        this.mCustomScheme = scheme;
+    }
+
     /** The pid of the shell process. 0 if not started and -1 if finished running. */
     int mShellPid;
 
@@ -121,7 +137,16 @@ public class TerminalSession extends TerminalOutput {
      * @param rows    The number of rows in the terminal window.
      */
     public void initializeEmulator(int columns, int rows, int cellWidthPixels, int cellHeightPixels) {
+        // 预设配色先落到全局默认色板：TerminalEmulator 构造时会 new 一个 TerminalColors，
+        // 而它的构造器会从 COLOR_SCHEME.mDefaultColors 抄一份到 mCurrentColors——
+        // 所以这里必须在 new 模拟器之前写好，整组 16+3 个槽位才会一次生效。
+        if (mCustomScheme != null) {
+            TerminalColors.COLOR_SCHEME.updateWith(mCustomScheme);
+        }
         mEmulator = new TerminalEmulator(this, columns, rows, cellWidthPixels, cellHeightPixels, mTranscriptRows, mClient);
+        if (mCustomForeground != 0) {
+            mEmulator.mColors.mCurrentColors[TextStyle.COLOR_INDEX_FOREGROUND] = mCustomForeground;
+        }
 
         int[] processId = new int[1];
         mTerminalFileDescriptor = JNI.createSubprocess(mShellPath, mCwd, mArgs, mEnv, processId, rows, columns, cellWidthPixels, cellHeightPixels);

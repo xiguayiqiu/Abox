@@ -184,12 +184,27 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                             // 卡片只留「往哪儿连」这一件事：端口与自启的明细都在
                             // 「网络」「服务」两页里，重复在卡片上只会把根目录那行挤走
                             if (row.net == "shared" && lan.isNotEmpty()) {
-                                SelectionContainer {
-                                    LanChip(
-                                        stringResource(R.string.containers_lan_label),
-                                        lan,
-                                        modifier = Modifier.padding(top = 4.dp),
-                                    )
+                                // IP 和模式胶囊（隔离 / 传统）放同一行，别让两行小东西各自占一行
+                                Row(
+                                    Modifier.padding(top = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    SelectionContainer {
+                                        LanChip(
+                                            stringResource(R.string.containers_lan_label),
+                                            lan,
+                                        )
+                                    }
+                                    row.isolation?.let { iso ->
+                                        StatusChip(
+                                            stringResource(
+                                                if (iso.guard) R.string.containers_iso_on
+                                                else R.string.containers_iso_off
+                                            ),
+                                            if (iso.guard) Tone.RUNNING else Tone.STALE,
+                                        )
+                                    }
                                 }
                             }
                             if (row.net == "shared" && lan.isEmpty()) {
@@ -207,6 +222,19 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(top = 4.dp),
                                 )
+                            }
+                            // 无局域网（未共享网络）时模式胶囊仍单独显示
+                            if (row.net != "shared" || lan.isEmpty()) {
+                                row.isolation?.let { iso ->
+                                    StatusChip(
+                                        stringResource(
+                                            if (iso.guard) R.string.containers_iso_on
+                                            else R.string.containers_iso_off
+                                        ),
+                                        if (iso.guard) Tone.RUNNING else Tone.STALE,
+                                        modifier = Modifier.padding(top = 6.dp),
+                                    )
+                                }
                             }
                             // running 时四个动作（停止/启动、终端、服务、网络）在窄屏
                             // 放不进一行：Row 会把每个压到最小宽度，中文标签一字一行竖起来，

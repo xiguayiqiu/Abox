@@ -3,6 +3,59 @@ package com.yiqiu.gycore.abox.abox
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
+/** Linux 内核命名空间的一项探测结果（abox check/doctor -j 的 namespaces）。 */
+@Serializable
+data class NamespaceStatus(
+    val key: String = "",
+    val label: String = "",
+    val meaning: String = "",
+    /** required / ignorable / unused：需要 / 可忽略 / 不需要。 */
+    val need: String = "",
+    val ok: Boolean = false,
+    val err: String = "",
+)
+
+/** 基于 cgroup 归属 + seccomp user_notif 的进程隔离探测结果。 */
+@Serializable
+data class CgroupIsolationStatus(
+    /** 能否建实例 cgroup 并写入 cgroup.procs。 */
+    val available: Boolean = false,
+    val path: String = "",
+    @SerialName("seccomp_user_notif") val seccompUserNotif: Boolean = false,
+    @SerialName("seccomp_continue") val seccompContinue: Boolean = false,
+    /** 设备能力：cgroup + seccomp 用户通知 + CONTINUE 都成立，这台机器做得到。 */
+    val ready: Boolean = false,
+    /**
+     * 当前这条进程链继承了外来的 seccomp 过滤器链（App 经 su 启动就是这样）。
+     * null 表示设备上的 abox 二进制是旧版、没有这个字段——那时别猜路径，只显示状态。
+     * 设备可能支持这一层，但这条启动路径的实例装不了拦截层。
+     */
+    @SerialName("inherited_seccomp") val inheritedSeccomp: Boolean? = null,
+    /**
+     * CONTINUE 探针的结论：ok / unsupported / blocked。
+     * blocked = 探针被 SIGSYS 打断，设备能力只是「未能确认」，不能说成不支持。
+     */
+    @SerialName("continue_probe") val continueProbe: String = "",
+    val detail: String = "",
+)
+
+/** Android pKVM + AVF 虚拟化能力探测结果（abox check/doctor/vm env -j 的 pkvm_avf）。 */
+@Serializable
+data class PKVMAVFStatus(
+    /** pKVM 受保护虚拟机与 AVF 框架都可用。 */
+    val supported: Boolean = false,
+    /** bootloader 声明支持 VM 与受保护 VM，且 /dev/kvm 可打开。 */
+    val pkvm: Boolean = false,
+    /** 系统安装了 com.android.virt（AVF）。 */
+    val avf: Boolean = false,
+    @SerialName("vm_supported") val vmSupported: Boolean = false,
+    @SerialName("protected_vm_supported") val protectedVMSupported: Boolean = false,
+    @SerialName("kvm_device") val kvmDevice: Boolean = false,
+    /** ro.hardware.virtualization（如 pkvm），未设置时为空。 */
+    val hypervisor: String = "",
+    val detail: String = "",
+)
+
 /** abox check -j 的一条能力检查。 */
 @Serializable
 data class CheckItem(
@@ -12,6 +65,8 @@ data class CheckItem(
     val fix: String = "",
     /** 只影响这一种能力时标注：dir / net / source。 */
     val scope: String = "",
+    /** 命名空间检查项的需求分类：required / ignorable / unused；其它项为空。 */
+    val need: String = "",
 )
 
 @Serializable
@@ -26,6 +81,10 @@ data class CheckResult(
     val blocked: List<CheckItem> = emptyList(),
     val notes: List<CheckItem> = emptyList(),
     val degraded: String = "",
+    /** 全部 Linux 内核命名空间的探测结果与需求分类（需要 / 可忽略 / 不需要）。 */
+    val namespaces: List<NamespaceStatus> = emptyList(),
+    @SerialName("cgroup_isolation") val cgroupIsolation: CgroupIsolationStatus? = null,
+    @SerialName("pkvm_avf") val pkvmAvf: PKVMAVFStatus? = null,
 )
 
 @Serializable
@@ -34,6 +93,8 @@ data class DoctorItem(
     val name: String = "",
     val info: String = "",
     val fix: String = "",
+    /** 命名空间检查项的需求分类：required / ignorable / unused；其它项为空。 */
+    val need: String = "",
 )
 
 @Serializable
@@ -42,12 +103,39 @@ data class DoctorResult(
     val checks: List<DoctorItem> = emptyList(),
     val fail: Int = 0,
     val warn: Int = 0,
+    /** 全部 Linux 内核命名空间的探测结果与需求分类（需要 / 可忽略 / 不需要）。 */
+    val namespaces: List<NamespaceStatus> = emptyList(),
+    @SerialName("cgroup_isolation") val cgroupIsolation: CgroupIsolationStatus? = null,
+    @SerialName("pkvm_avf") val pkvmAvf: PKVMAVFStatus? = null,
 )
 
 @Serializable
 data class Share(
     val host: String = "",
     val guest: String = "",
+)
+
+/**
+ * 单个实例的隔离与限额状态（abox ps -j 每行、status -j 的 isolation 字段）。
+ *
+ * 字段名与 Go 侧 inst.Isolation 一致。
+ */
+@Serializable
+data class InstanceIsolation(
+    /** 实例 cgroup 的落点；空表示没建起来。 */
+    val cgroup: String = "",
+    /** 跨 cgroup 的进程操作拦截层有没有装上。 */
+    val guard: Boolean = false,
+    /** 没装上（或退让）时的原因。 */
+    val reason: String = "",
+    /** CFS 时间配额（微秒）；0 表示没生效。 */
+    @SerialName("cpu_quota") val cpuQuota: Long = 0,
+    /** cpuset 限核集合，如 "0-6"；空表示没限。 */
+    @SerialName("cpu_cpuset") val cpuCpuset: String = "",
+    /** uclamp 单任务封顶，如 "90%"；空表示没设。 */
+    @SerialName("cpu_uclamp") val cpuUclamp: String = "",
+    /** CPU 限额整体没生效时的原因。 */
+    @SerialName("cpu_limit_note") val cpuLimitNote: String = "",
 )
 
 /** abox ps -j 的一行（inst.Meta 里界面要用的字段）。 */
@@ -74,6 +162,11 @@ data class InstanceRow(
     @SerialName("created_at") val createdAt: String = "",
     @SerialName("updated_at") val updatedAt: String = "",
     val home: String = "",
+    /**
+     * 该实例的隔离与限额状态。
+     * null 表示设备上的 abox 二进制是旧版、没有这个字段——那时别猜，只显示状态。
+     */
+    val isolation: InstanceIsolation? = null,
 )
 
 /** 环境总览：欢迎页与状态首页共用。 */
@@ -137,6 +230,7 @@ data class VmEnv(
     val default: String = "",
     /** 运行时是否带 virtio-9p（目录共享）。 */
     val virtfs: Boolean = false,
+    @SerialName("pkvm_avf") val pkvmAvf: PKVMAVFStatus? = null,
     @SerialName("qemu_error") val qemuError: String = "",
 )
 

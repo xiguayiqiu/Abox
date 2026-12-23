@@ -13,7 +13,9 @@ import (
 //	（省略）  -> none    独立 netns，只有 lo，出不去
 //	--net    -> shared  共享 Android 网络栈
 //
-// pflag 的 NoOptDefVal 让裸 `--net` 取到 "share"，带上取值时用取值。
+// --net 用 netValue 注册（Type 报 "bool"），帮助里只显示裸 `--net`，
+// 不出现 string[="share"]；NoOptDefVal="true" 让裸 `--net` 不吞下一个参数。
+// 带 `=` 的老写法（--net=none、--net=mode=nwic）仍交给 netSpec 解析。
 // legacyNetMode 是旧 meta 里的隔离网络取值，const 已随功能删除。
 const legacyNetMode = "isolated"
 
@@ -52,6 +54,23 @@ func netSpec(raw string, given bool) (string, error) {
 	return "", fmt.Errorf("无法识别 --net 取值 %q；可选 --net（共享 Android 网络）、"+
 		"--net none（只有 lo），或整个省略", raw)
 }
+
+// netValue 是 --net 的 pflag 值类型。Type 报 "bool" 让帮助显示成裸 `--net`，
+// 取值语义与报错都复用 netSpec。
+type netValue struct{ mode string }
+
+func (v *netValue) Set(s string) error {
+	m, err := netSpec(s, true)
+	if err != nil {
+		return err
+	}
+	v.mode = m
+	return nil
+}
+
+func (v *netValue) String() string { return v.mode }
+
+func (v *netValue) Type() string { return "bool" }
 
 // netLabel 是给人看的模式描述。
 //

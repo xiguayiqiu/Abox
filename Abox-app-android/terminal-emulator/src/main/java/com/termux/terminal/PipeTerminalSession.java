@@ -35,28 +35,8 @@ public class PipeTerminalSession extends TerminalSession {
     private final SizeListener mSizeListener;
     private final Handler mMainLooperHandler = new Handler(Looper.getMainLooper());
 
-    /** 用户自定义的默认前景色（ARGB int）；0 = 用主题默认（白）。 */
-    private int mCustomForeground;
-
-    /** 用户选择的预设配色（发行版终端色板）；null = 用内置默认色板。 */
-    private java.util.Properties mCustomScheme;
-
     private volatile Process mProcess;
     private volatile boolean mExitDelivered;
-
-    /** 设置自定义默认前景色。必须在 [initializeEmulator] 之前调用才生效（初始化时写入色板）。 */
-    public void setCustomForeground(int argb) {
-        this.mCustomForeground = argb;
-    }
-
-    /**
-     * 设置整组预设配色（foreground/background/cursor/color0..color15，值形如 "#RRGGBB"）。
-     * 必须在 [initializeEmulator] 之前调用：初始化时先写进全局默认色板，新建的模拟器
-     * 会把整组颜色抄进当前色板，OSC 104 重置颜色时同样回到预设值，不会中途变回内置色。
-     */
-    public void setCustomScheme(java.util.Properties scheme) {
-        this.mCustomScheme = scheme;
-    }
 
     public interface Listener {
         /** Main thread. Called once when the spawned process exits; exitCode may be negative. */

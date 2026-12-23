@@ -189,6 +189,8 @@ func Run(args []string) int {
 			return fail(daemon.RunHolder(args[1:]))
 		case "__entry":
 			return fail(daemon.RunEntry(args[1:]))
+		case "__guard-probe":
+			return fail(daemon.RunGuardProbe(args[1:]))
 		case "__nsprobe":
 			return fail(daemon.RunNSProbe(args[1:]))
 		}

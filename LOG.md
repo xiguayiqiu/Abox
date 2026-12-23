@@ -7,6 +7,103 @@ App 的 `+pN`（如 `0.3+p1`）只是 App 自己的修订号，不参与 abox �
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 ---
+# 2026-12-23（Abox v0.3.8\ App 0.3.2+p3）
+
+### 变更
+- **危险能力是真丢掉了，不只是从 bounding set 里摘掉**：此前 `__entry` 只做 `PR_CAPBSET_DROP`，
+  但内核在 exec 时对 root 会保留原有 permitted——真机实测（OnePlus 9 Pro / ColorOS）容器进程的
+  `CapBnd` 里已经没有 `CAP_SYS_BOOT`，`CapEff` 里却仍是 1，`reboot(2)` 能一路走到内核。
+  现在改成三层一起丢（bounding set + `capset` 收紧 permitted/effective/inheritable），
+  `CapEff`/`CapPrm`/`CapBnd` 一致地不再含 `CAP_SYS_BOOT`/`CAP_SYS_MODULE`，
+  `reboot`/`kexec`/模块加载直接回 `EPERM`。`CAP_SYS_ADMIN` 与 `CAP_SYS_CHROOT` 保留（容器内 mount/chroot 要用）。
+- **进程隔离的强度按启动路径分别说清，并附真机实测**：干净起点（adb / root 终端）下拦截层生效，
+  容器对宿主的 `kill`/`ptrace`/`process_vm_readv`/调度类操作全部回 `EPERM`，对宿主对照进程真发 `SIGKILL`
+  也被拒；App 路径（继承了 Android 应用级 seccomp 链，等价于 `su -c` 拉起）下拦截层整体退让，
+  跨组 `kill`/`ptrace` 放行，对宿主对照进程发 `SIGKILL` **成功**（宿主进程变僵尸）。
+  真机实验确认这条继承链关不掉（`PR_SET_SECCOMP, SECCOMP_MODE_DISABLED` 回 `EINVAL`），
+  属于内核既成限制，不是实现取舍；文档与文案按这个口径写，不含糊带过。
+- **CPU 限额换了一条真能生效的路**：本机（OnePlus 9 Pro / Android 12+）的 v1 `/dev/cpuctl`
+  里**压根没有** `cpu.cfs_quota_us` / `cpu.cfs_period_us`——Android 12+ 把 CFS 配额这族接口删了，
+  只留 `cpu.uclamp.*`。原来的代码硬写这两个文件，日志里只剩一句 permission denied，
+  看不出是「这台机器没有这个接口」，限额也就一直没生效。现在改成三条互不依赖的路：
+  CFS 时间配额（老内核仍能用）、**cpuset 限核集合**（v1 的 `/dev/cpuset`，写父组可用核的前 90%：
+  本机 8 核 → `0-6`；这才是真正限制「容器总共能用多少 CPU」的手段）、
+  **uclamp 单任务封顶**（`cpu.uclamp.max` 写 90%；v1 用百分比格式，v2 用 0-1024 的整数 921，写错格式内核直接拒）。
+  真机实测：容器内 `Cpus_allowed_list: 0-6`，限额生效。
+  uclamp 的语义也说清楚：它封的是任务可用的 **CPU capacity**（EAS 下的核选择与频率），
+  **不是 CPU 时间配额**——同一个忙循环放进 uclamp.max=90% 的组里，3 秒照样烧掉 303 个时钟 tick（满速）。
+- **实例停了以后 cgroup 组不留残留**：守护进程的兜底清理原先只扫 v2 的组与 `/dev/cpuctl`，
+  漏了 `/dev/cpuset`，实例停掉后这个空组会一直留在设备上；删组时也补了重试
+  （进程刚被 SIGKILL、成员列表还没清空时 rmdir 会 EBUSY）。
+- **App 端能看见每个实例的隔离状态了**：`abox ps -j` 的每一行带上 `isolation`
+  （实例 cgroup 落点、跨 cgroup 拦截层起没起、没起的原因、CPU 限额值），
+  实例卡片上直接显示「隔离 已启用 / 未启用」与退让原因——
+  「设备支持」和「这个实例拦住了」是两件事，界面必须分开写。
+- **文件路径绕过面如实记录**：`/proc/<pid>/mem` 以 O_RDWR 打开并写入成功（对 uid 0 宿主进程），
+  `/proc/sys/kernel/core_pattern` 与 `/proc/sysrq-trigger` 可写，`nsenter -t 1 -m` / `-n` 能进宿主的
+  mount / net namespace 并经宿主 mount ns 写宿主文件系统——seccomp 拦不到这些路径。
+  这些在**拦截层已生效**的干净起点下同样成立：拦的是 syscall，不是文件路径。
+- **CPU 限额不再被 `cpu.cfs_period_us` 单独卡死**：SELinux 常常只放行一部分 cgroup 文件，
+  写不进周期文件就整段放弃，容器于是能用满所有 CPU。现在周期写不进去也继续往下走：
+  周期沿用新组继承的父组值（读得到就用，读不到按内核默认 100ms），
+  quota 按那个周期折算后写入——限额本身照样生效。
+  实测（OnePlus 9 Pro / ColorOS）：`/dev/cpuctl/abox-<别名>` 建组成功，但 `cpu.cfs_period_us` 与
+  `cpu.cfs_quota_us` 写进去都报错——后来查明这族文件在 Android 12+ 的内核里**压根不存在**
+  （v1 cpuctl 只剩 `cpu.uclamp.*`），所以这条路径一开始就走不通。
+  这条改动本身（周期写不进就沿用父组、继续写 quota）保留，对仍提供 CFS 配额的老内核有效；
+  真正让本机限额生效的是下面的 cpuset + uclamp。
+- **实例的进程隔离状态看得见了**：holder 启动后把结果写进实例目录的 `isolation.json`——
+  实例 cgroup 落在哪、跨 cgroup 的拦截层有没有装上、没装上的原因是什么。
+  `abox start` 的输出与 `abox status -n <别名>` 直接给这一行（`status -j` 带 `isolation` 字段）。
+  此前这些只在 `holder.log` 里：实例跑起来之后才发现「这层没起来」时，
+  分不清是内核不支持、启动路径受限（继承了外来 seccomp 链）还是实例 cgroup 建不起来。
+- **实例 cgroup 的建组多了一条退路**：父目录按 `/sys/fs/cgroup/apps` → `/sys/fs/cgroup` →
+  **holder 自己所在的组** 的顺序试。之前只有前两档，而 cgroup 命名空间里
+  `/proc/<pid>/cgroup` 显示的是相对命名空间根的路径：实例组若落在命名空间根之外，
+  迁移可能被 cpuset 域或 SELinux 拒掉，跨 cgroup 的拦截就没有依据。
+  落在自己所在的组下面一定建得起来、也一定迁得进去。
+  守护进程在命名空间外，能算出全局路径，通过 `--cgroup-base` 传给 holder。
+- **进程隔离的检测口径改了：设备能力与启动路径分开报**。此前只要当前进程继承了外来的
+  seccomp 过滤器链（App 经 `su -c` 启动就是这样），检测就报「未启用：保持原有行为」，
+  像是这台设备没有这个能力——其实设备做得出来，只是这条启动路径的实例装不了拦截层
+  （装新过滤器会把 Android 的应用级 seccomp 链一起激活，容器里的 glibc 程序会被 SIGSYS 杀掉）。
+  现在 `cgroup_isolation` 分三个字段：`ready` 是设备能力（cgroup 可写 + 内核 user_notif +
+  CONTINUE 探针走通），`inherited_seccomp` 是路径限制，`continue_probe` 是探针本身的结论
+  （ok / unsupported / blocked）。`check` / `doctor` 与 App 设备检测页据此分三档显示：
+  「已启用」「设备支持 + 启动路径受限」「未能确认」（探针被打断，设备能力未知），
+  只有设备确实没有这一层时才显示「未启用：保持原有行为」。探针在子进程里装过滤器，
+  继承链被激活只影响那个短命子进程；它被 SIGSYS 杀掉时报「在这里探不出来」，
+  不再报成「内核不支持 CONTINUE」。cgroup 归组、内存/CPU 限额与残留回收在所有启动路径都生效。
+- **`abox check` / `abox doctor` 与 App 设备检测页直接列出 8 项 Linux 内核空间支持情况**：
+  mount / net / ipc / uts / pid / user / cgroup / time 全部逐项探测并标注需求分类——
+  `mount` 为「需要」（缺了无法安全运行），`net/ipc/uts/cgroup` 为「可忽略」（缺了自动退让，只少对应隔离或
+  独立网络模式），`pid/user/time` 为「不需要」（abox 刻意不用）。cgroup 命名空间不再是「不用」：
+  内核支持并允许时就随容器一起 unshare，给容器独立的 cgroup 命名空间视图；内核没编
+  `CONFIG_CGROUP_NS`、探测失败或联合 unshare 被拒时自动退让，其余隔离与启动照常，并在
+  `degraded` / `abox doctor` 里写明少了 cgroup 视图隔离。8 项全部支持标为
+  「Linux 内核命名空间全部支持（最佳情况）」；部分缺失时按分类说明是否影响运行。
+  `check -j` 与 `doctor -j` 新增结构化的 `namespaces` 字段；App 设备检测页新增「内核空间支持」
+  卡片，每项同时展示需要/可忽略/不需要与可用/不可用。`net` 缺失不再误报成启动失败
+  （共享 Android 网络照常可用）。
+- **基于 cgroup 的进程隔离（cgroup 归属 + seccomp user_notif）**：实例的 holder 与会话统一归入
+  `abox-<别名>` cgroup，会话入口安装只拦进程管理 syscall 的 user_notif 过滤器，由 holder 按目标
+  PID 的 `/proc/<pid>/cgroup` 归属裁决——容器里仍能看见 Android 进程，但跨 cgroup 的
+  `kill/tkill/tgkill/ptrace/process_vm/pidfd_open/调度/优先级/资源限制` 等会返回 EPERM；同实例进程正常
+  操作。支持 aarch64/arm/x86_64/i386，并拒绝 x86_64 x32 号段；启动时用 `__guard-probe` 实测 CONTINUE
+  语义，cgroup 不可写、内核不支持 user_notif/CONTINUE 或继承了外来 seccomp 过滤器链时软退让并记录
+  清晰原因，不阻止实例启动、不假装生效。实例停止/清理按 cgroup 回收残留进程（v2 优先 `cgroup.kill`，
+  否则冻结后 SIGKILL 再解冻）并删除空组。`check -j` / `doctor -j` 新增结构化的 `cgroup_isolation`
+  字段，`check`/`doctor` 文本与 App 设备检测页新增「进程隔离」状态卡片；`check` 的 `degraded` 会说明
+  未启用时的退让原因。
+- **pKVM + AVF 支持探测**：`abox check` / `abox doctor` / `abox vm env` 新增 `pkvm_avf` 结构化结果，
+  分别检查 bootloader 属性 `ro.boot.hypervisor.vm.supported` 与
+  `ro.boot.hypervisor.protected_vm.supported`、`/dev/kvm` 是否可打开、`com.android.virt`（AVF APEX）
+  是否存在；pKVM 与 AVF 均可用时 `supported=true`，否则在 `detail` 里列出缺项。该能力只描述 Android
+  侧受保护虚拟机，不影响 abox 容器运行，也不会把 `check` 的结论改成不可运行。App 设备检测页新增
+  `pKVM + AVF` 卡片，QEMU 运行时卡片也展示该状态。目标设备（5.4 GKI、无 `/dev/kvm` 与 hypervisor
+  属性、但有 `com.android.virt` APEX）实测判定不支持并列出缺项，符合预期。
+
+---
 # 2026-12-22（Abox v0.3.8\ App 0.3.2+p3）
 
 ### 变更
@@ -133,7 +230,7 @@ App 的 `+pN`（如 `0.3+p1`）只是 App 自己的修订号，不参与 abox �
 # 2026-12-10 v0.3.1+p2
 ### 修复
 - **App 启动的容器里 glibc 程序被 SIGSYS 杀掉（退出码 159）**：App 用 `su -c` 拉起 abox 时，Android 应用级的 seccomp 过滤器链会一路带进容器；su 之后它处于「链还在、`Seccomp: 0`」的休眠状态，glibc 本来不受影响。v0.3.2 在会话入口再装一层过滤器，`prctl(PR_SET_SECCOMP)` 会把这条继承链一起激活，Kali 的 bash/dash、coreutils 这类 glibc 程序一启动就踩到应用白名单外的 syscall 收到 SIGSYS；Alpine/busybox（musl）和 adb/root 直启的实例不受影响。现在入口检测到已有继承过滤器（`Seccomp_filters > 0`）就**跳过本层黑名单并写入日志**，容器恢复可运行；adb、root 终端、开机服务这类干净起点仍在入口安装黑名单。
-- **跳过黑名单不会放过 reboot/kexec/模块加载**：会话入口无条件从 capability bounding set 丢掉 `CAP_SYS_BOOT`（`reboot`、`kexec_load`/`kexec_file_load`）与 `CAP_SYS_MODULE`（`init_module`/`finit_module`/`delete_module`）。这层不依赖 seccomp，App 启动的容器里照样生效，bset 只能缩小，容器内 setuid-root 也加不回来。`CAP_SYS_ADMIN` 保留给容器内 mount，所以 `swapon`/`swapoff` 只在能装黑名单的干净起点上被拦。
+- **跳过黑名单不会放过 reboot/kexec/模块加载**：会话入口无条件丢掉 `CAP_SYS_BOOT`（`reboot`、`kexec_load`/`kexec_file_load`）与 `CAP_SYS_MODULE`（`init_module`/`finit_module`/`delete_module`）。这层不依赖 seccomp，App 启动的容器里照样生效，容器内 setuid-root 也加不回来。`CAP_SYS_ADMIN` 保留给容器内 mount，所以 `swapon`/`swapoff` 只在能装黑名单的干净起点上被拦。（注：这一版当时只丢 bounding set，后续在 2026-12-23 补上了 `capset`，见同日记录。）
 - **版本号**：abox 二进制升到 `v0.3.3`（唯一来源 `cmd/abox/main.go` 的 `const VERSION`），APK 内置的那份与 `abox.version` 标记跟着一起升。
 
 ### 修复

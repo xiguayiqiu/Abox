@@ -26,6 +26,13 @@
     <string name="session_kill_desc">结束会话 %1$d</string>
     <string name="sessions_unavailable">读不到实例列表（没有 root，或还没装 abox）</string>
     <string name="sessions_only_one">只有这一个容器在运行</string>
+    <!-- 本地 shell（不接容器）与 root / 普通模式切换 -->
+    <string name="local_shell_title">Android Shell</string>
+    <string name="local_shell_root">root</string>
+    <string name="local_shell_user">普通用户</string>
+    <string name="local_shell_switch_root">切换为 root shell</string>
+    <string name="local_shell_switch_user">切换为普通 shell</string>
+    <string name="local_shell_no_root">没有 root 权限，只能使用普通 shell。</string>
     <!-- 虚拟机控制台（abox vm console -n <别名>） -->
     <string name="vm_console_title">%1$s · 虚拟机控制台</string>
 </resources>

@@ -105,11 +105,13 @@ func newVMEnvCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			rt, err := vm.FindRuntime()
 			kvm := vm.KVM()
+			avf := vm.ProbePKVMAVF()
 			host := vm.HostArch()
 			info := map[string]any{
 				"found":      err == nil,
 				"host_arch":  host,
 				"kvm":        kvm,
+				"pkvm_avf":   avf,
 				"default":    defaultArch(nil, kvm, host),
 				"qemu_error": "",
 			}
@@ -137,6 +139,14 @@ func newVMEnvCmd() *cobra.Command {
 			fmt.Printf("客户机    %s\n", strings.Join(rt.Arches(), ", "))
 			fmt.Printf("硬件加速  %v（宿主 %s）\n", kvm, host)
 			fmt.Printf("目录共享  %v（virtio-9p）\n", rt.HasVirtfs())
+			avfText := "不支持"
+			if avf.Supported {
+				avfText = "支持"
+			}
+			if avf.Detail != "" {
+				avfText += "（" + avf.Detail + "）"
+			}
+			fmt.Printf("pKVM+AVF  %s\n", avfText)
 			return nil
 		},
 	}

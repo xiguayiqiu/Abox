@@ -85,8 +85,8 @@ abox stop -n alpine             # 停止并回收（挂载、登记一起清）
 不确定这台机器能不能跑，先问一句（终端下 `check`/`doctor` 按级别着色，管道与 `-j` 输出始终是纯文本，`ABOX_COLOR=0` 可强制关闭）：
 
 ```bash
-abox check          # 只看结论：能不能跑、以什么方式跑、下一步做什么（退出码就是答案）
-abox doctor         # 要看细节：root/SELinux、命名空间、DNS 上游、实例残留
+abox check          # 只看结论：能不能跑、以什么方式跑、内核空间、进程隔离与 pKVM+AVF 状态
+abox doctor         # 要看细节：root/SELinux、8 项内核命名空间逐项分类、进程隔离、pKVM+AVF、DNS 上游、实例残留
 ```
 ## 日常怎么用
 
@@ -308,6 +308,13 @@ abox: 独立网络空间（--net mode=nwic）已移除：veth + NAT + DNS 中继
 这条路实测不可用）。产物是 `dist/qemu-android-arm64.tar.gz`；打进 APK 后，App「状态」页的
 「QEMU 运行时」卡片可以把它装到 `/data/local/abox/qemu`。
 
+**设备是否支持 Android 的 pKVM + AVF**（Android 侧受保护虚拟机能力）由
+`abox check` / `abox doctor` / `abox vm env` 一并探测：检查 bootloader 属性
+`ro.boot.hypervisor.vm.supported`、`ro.boot.hypervisor.protected_vm.supported`、`/dev/kvm`
+能否打开以及 `com.android.virt`（AVF APEX）是否存在，结果在 `pkvm_avf` 字段并展示在 App
+的设备检测页与运行时卡片。不支持不影响 abox 容器或 QEMU；它只是说明能否用 Android 自带的
+受保护虚拟机能力，`abox vm` 仍走自己的 QEMU 运行时。
+
 标准装法是「空白磁盘 + Linux 安装 ISO」：第一次启动从光盘引导，在安装器里把系统装进磁盘；
 装好后收回 ISO，之后就从磁盘引导。已有系统的磁盘不必再选 ISO。
 
@@ -398,7 +405,7 @@ abox vm disk format data.raw --label data                            # 格式化
 | 现象 | 原因 | 怎么办 |
 | --- | --- | --- |
 | `ping: bad address <域名>` | 容器里没有可用的 `nameserver`（旧进程生成的 resolv.conf） | `abox stop -n <别名>` 后用当前版本重启实例；`abox doctor` 会点名哪个别名 |
-| `启动容器会话进程失败: … invalid argument` | 内核没编某个命名空间，最常见是 `CONFIG_IPC_NS` | 新版本会自动探测并退让（只少掉对应隔离）；`abox doctor` 的「命名空间」四行会直接说明 |
+| `启动容器会话进程失败: … invalid argument` | 内核没编某个命名空间，最常见是 `CONFIG_IPC_NS` | 新版本会自动探测并退让（只少掉对应隔离）；`abox doctor` 的「命名空间」行会按需要/可忽略/不需要逐项说明 |
 | `启动容器会话进程失败: … operation not permitted` | 没进 root 域（SELinux Enforcing 下 `shell` 域不允许 unshare） | 用 `su` 之后再执行；必要时在 Magisk/APatch/KernelSU 里放行 |
 | `cp`/`adb push` 覆盖二进制报 `Text file busy` | 有实例正在执行它 | 先 `abox stop all`；`make push` 走「临时文件 + rename + md5 校验」，不会碰到这个 |
 | 升级了二进制但行为没变 | 常驻的 `__daemon` / `__holder` 还是旧进程 | `abox stop -n <别名>` 后重新启动实例 |
@@ -406,13 +413,39 @@ abox vm disk format data.raw --label data                            # 格式化
 | App 显示「运行中」，但 `abox ps` 说没有实例、`enter` 连不上会话 | 状态目录会随权限变：`/data/adb` 是 `0700 root`，非 root 连探测都失败，`abox` 就退到 `/data/local/tmp/abox`；App 的每条命令都走 `su -c`（root），所以它看得见、你的 shell 看不见 | 用 root 执行：`su -c 'abox ps'`（或 `ABOX_HOME=/data/adb/abox abox -n <别名> enter`）。现在报「没有实例」时会直接写清 abox 版本、二进制路径、uid 与状态目录，另一个目录里有几个实例也一并点出来 |
 | 崩溃 / 断电后 `ps` 里出现「残留」条目 | 容器挂载还占着系统资源 | `abox stop all`（连残留挂载与登记一起回收） |
 | vim/vi 里状态行画在屏幕中间、退出后满屏错位 | 容器里的 PTY 还停在 80x24：App 与网页终端是管道客户端，abox 问不到它们的尺寸 | 装本版 abox + 本版 App（建会话带 `--rows/--cols`，尺寸变了走 `abox resize`）；应急可在终端顶部点「适配」 |
-| 换一台设备不确定能不能用 | 内核配置差异很大 | 先 `abox check`（结论），再 `abox doctor`（细节） |
+| 换一台设备不确定能不能用 | 内核配置差异很大 | 先 `abox check`（结论），再 `abox doctor`（细节）；内核空间 8 项全部支持是最佳情况；`进程隔离` 行会说明 cgroup + seccomp user_notif 是否生效或为何退让；`pKVM + AVF` 行给出 Android 虚拟化能力是否可用及缺项 |
 
 ## 能力边界（诚实版）
 
-- **不隔离 PID**：容器里 `ps` 能看到宿主进程，`/proc/1` 是 Android 的 init。
+- **不隔离 PID，但尽力挡住跨 cgroup 的进程操作**：容器里 `ps` 能看到宿主进程，`/proc/1` 是 Android 的 init。
   `unshare(CLONE_NEWPID)` 之后进程处于「待激活」的 PID 命名空间，Go 运行时创建线程会直接
-  `EINVAL`；PRD 的定位就是共享内核的类 chroot，所以不做。需要真隔离请换方案。
+  `EINVAL`；PRD 的定位就是共享内核的类 chroot，所以不做。作为补偿，abox 会把实例放进独立 cgroup，
+  并在会话入口挂 seccomp user_notif 过滤器：容器仍能看见 Android 进程，但跨 cgroup 的
+  `kill/tkill/tgkill/ptrace/process_vm/pidfd_open/调度/优先级/资源限制` 等会被拒绝（`abox check` /
+  `abox doctor` 与 App 设备检测页会显示进程隔离状态）。检测里「设备能力」与「启动路径」分开报：
+  App 经 `su -c` 启动时进程链上带着 Android 的应用级 seccomp 过滤器，装新过滤器会把它一起激活、
+  容器里的 glibc 程序会被 SIGSYS 杀掉，所以这条路径启动的实例用不上这层拦截——这时检测页写
+  「设备支持 + 启动路径受限」，不会写成「未启用」（后者会被读成这台机器没有这个能力）。
+  只有 cgroup 不可写、内核没有 user_notif/CONTINUE 时才是不启用：保持原有行为、不阻止启动；
+  探针被继承链打断（`continue_probe=blocked`）时报「未能确认」，不写成「设备不支持」。
+  每个实例的实际状态（实例 cgroup 落点、拦截层起没起、没起的原因）在实例目录的
+  `isolation.json` 里，`abox status -n <别名>` 直接显示，不用去翻 holder.log。
+  cgroup 归组、内存/CPU 限额与残留回收在所有启动路径都生效。CPU 限额走三条互不依赖的路：CFS 时间配额（老内核的 `cpu.cfs_*`）、cpuset 限核集合（真正限制容器总共能用多少 CPU）、uclamp 单任务封顶（限制单个任务能跑多快的 capacity，**不是**时间配额）——本机（OnePlus 9 Pro / Android 12+）的 CFS 接口已被内核删掉，实际靠 cpuset 限到 7/8 核加 uclamp 生效。
+  它只拦 syscall 入口，不改变 `/proc/<pid>/mem`、`/proc/<pid>/root` 等文件路径权限；同实例内容器进程互相操作仍允许。
+- **两条启动路径的隔离强度不一样（真机实测）**：从 adb / root 终端这类干净起点起的实例，
+  容器对宿主的 `kill`/`ptrace`/`process_vm_readv`/调度类操作全部回 `Operation not permitted`，
+  对宿主对照进程真发 `SIGKILL` 也被拒；**App 经 `su -c` 起的实例这层拦截整个不生效**——
+  跨组 `kill`/`ptrace` 放行，容器能真的杀掉宿主进程（实测宿主进程变僵尸）。原因是进程链上带着
+  Android 的应用级 seccomp 过滤器，而这条继承链内核不允许关掉（`PR_SET_SECCOMP` 关它回 `EINVAL`），
+  装自己的过滤器又会把它一起激活、把容器里的 glibc 程序打成 SIGSYS。
+  两种路径下 `reboot`/`kexec`/加载内核模块都仍被挡住：会话入口把 `CAP_SYS_BOOT`/`CAP_SYS_MODULE`
+  从 bounding set 与当前能力集（permitted/effective/inheritable）三层一起丢掉。
+  另外 `/proc/<pid>/mem` 实测可写、`/proc/sys/kernel/core_pattern` 与 `/proc/sysrq-trigger` 也可写，
+  这些文件路径 seccomp 拦不到——要更强的边界得靠非 root 容器或只读 proc/sys，代价是容器内的 root 体验。
+- **cgroup 命名空间有就启用、没有就退让**：`CLONE_NEWCGROUP` 可用时随容器一起 unshare，
+  给容器独立的 cgroup 命名空间视图；内核没有 `CONFIG_CGROUP_NS`、探测失败或联合 unshare
+  被拒时自动退让（容器与 Android 共享 cgroup 视图），其余隔离和启动不受影响，`abox check`
+  的退让说明与 `abox doctor` 的命名空间清单会点出来。
   连带的结果是 **systemd / OpenRC / s6 这类初始化系统在容器里起不来**：它们都假定自己是整机唯一的
   init，而这里 PID 1 是 Android init；要常驻的服务管理请用内置的 `arun`（或 runit 这类纯监督器）。
 - **容器内就是 root**：没做 uid 映射（`CLONE_NEWUSER` 在很多 Android 内核上被禁）。
@@ -435,6 +468,9 @@ abox vm disk format data.raw --label data                            # 格式化
   按需打开的 VNC（`--vnc`，App 自带客户端；挂安装 ISO 时自动开启）。
   手机内核没有 KVM 时是全模拟（TCG），x86_64 客户机会明显慢；aarch64 客户机在支持
   `/dev/kvm` 的内核上能接近原生，但多数 Android 内核没有 KVM（`abox vm env` 会给出结论）。
+  `abox check` / `abox doctor` 的 `pkvm_avf` 另外报告设备是否具备 Android pKVM + AVF
+  受保护虚拟机能力（bootloader 属性、`/dev/kvm` 与 `com.android.virt` APEX），它与
+  `abox vm` 使用的 QEMU 是两套东西，不支持不会阻止容器或虚拟机运行。
 - **种子盘依赖镜像里的 cloud-init**：不带 cloud-init 的镜像要么自己准备好账号，
   要么用 `--kernel/--initrd/--append` 直接引导跑自己的 init。种子只在第一次开机生效。
 - **状态目录要落在真实存储**：放 `tmpfs` 上的状态会随重启丢失；放 `/data/local/tmp` 时
@@ -454,7 +490,7 @@ abox -n <别名> enter | shell [会话号] | exec=<命令> [-j]
 abox sessions -n <别名> [-j] [--kill <会话号>] [--force]   # 列会话 / 结束会话
 abox -n <别名> resize [--session <会话号>] --rows <行> --cols <列>   # 把窗口尺寸同步给会话
 abox stop -n <别名> [--force] [--keep] | abox stop all
-abox vm env [-j]                     # QEMU 运行时状态（装没装、支持哪些架构、能不能 KVM）
+abox vm env [-j]                     # QEMU 运行时与 pKVM+AVF 状态（装没装、架构、KVM、Android 虚拟化）
 abox vm create -n <别名> --size 8G [--iso <安装盘>] [-i <已有镜像>] [-p 宿主:客户机[:tcp|udp]]... [--lan] [--vnc]
     [--machine auto|q35|pc|virt] [--nic auto|virtio|e1000|e1000e|rtl8139|none]
     [--sound none|hda|ac97|virtio] [--share <目录>] [--tablet[=false]]   # 只建方案

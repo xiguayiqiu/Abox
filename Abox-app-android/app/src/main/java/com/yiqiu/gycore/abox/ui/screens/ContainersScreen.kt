@@ -1,69 +1,81 @@
 package com.yiqiu.gycore.abox.ui.screens
 
 import android.app.Activity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
-import com.yiqiu.gycore.abox.ui.components.AnimatedIconButton
-import com.yiqiu.gycore.abox.ui.components.AnimatedButton
-import com.yiqiu.gycore.abox.ui.components.fieldFeedback
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.yiqiu.gycore.abox.R
+import com.yiqiu.gycore.abox.ContainerDetailActivity
 import com.yiqiu.gycore.abox.CreateContainerActivity
 import com.yiqiu.gycore.abox.EditContainerActivity
 import com.yiqiu.gycore.abox.NetworkActivity
+import com.yiqiu.gycore.abox.R
 import com.yiqiu.gycore.abox.ServicesActivity
+import com.yiqiu.gycore.abox.abox.AboxCli
 import com.yiqiu.gycore.abox.abox.InstanceRow
-import com.yiqiu.gycore.abox.core.LanAddress
 import com.yiqiu.gycore.abox.abox.StartRequest
+import com.yiqiu.gycore.abox.core.LanAddress
+import com.yiqiu.gycore.abox.core.Paths
 import com.yiqiu.gycore.abox.ui.AboxViewModel
+import com.yiqiu.gycore.abox.ui.AdaptivePage
+import com.yiqiu.gycore.abox.ui.components.AnimatedButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedIconButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
 import com.yiqiu.gycore.abox.ui.components.CloudRepoDialog
-import com.yiqiu.gycore.abox.ui.components.dialogStayOpen
-import com.yiqiu.gycore.abox.ui.components.MCard
-import com.yiqiu.gycore.abox.ui.components.PathPickerDialog
-import com.yiqiu.gycore.abox.ui.components.Mono
+import com.yiqiu.gycore.abox.ui.components.DistroBadge
+import com.yiqiu.gycore.abox.ui.components.DistroDetect
+import com.yiqiu.gycore.abox.ui.components.ExpressiveOptionChip
 import com.yiqiu.gycore.abox.ui.components.LanChip
+import com.yiqiu.gycore.abox.ui.components.MCard
+import com.yiqiu.gycore.abox.ui.components.Mono
+import com.yiqiu.gycore.abox.ui.components.PathPickerDialog
 import com.yiqiu.gycore.abox.ui.components.StatusChip
 import com.yiqiu.gycore.abox.ui.components.Tone
+import com.yiqiu.gycore.abox.ui.components.dialogStayOpen
+import com.yiqiu.gycore.abox.ui.components.humanSize
+import com.yiqiu.gycore.abox.transfer.TransferKind
+import com.yiqiu.gycore.abox.transfer.TransferManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -85,8 +97,15 @@ private fun toneFor(state: String): Tone = when (state) {
     else -> Tone.STALE
 }
 
+/** 一个别名在容器页上的一行：方案记录与运行中实例合并成同一张卡片。 */
+private data class ContainerCardEntry(
+    val name: String,
+    val profile: StartRequest?,
+    val row: InstanceRow?,
+)
+
 /** 容器页：实例列表 + 启停 + 新建（目录模式，压缩包先解包），对应 Vue 版 ContainersView。 */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
@@ -95,19 +114,29 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
     val lan = remember(rows) { LanAddress.get() }
     var busy by remember { mutableStateOf("") }
     var cloudOpen by remember { mutableStateOf(false) }
-    // 已存的启动方案：建容器时勾了「存为方案」就一直写盘，但这一版原生界面从没把列表画出来过，
-    // 于是「保存成功」之后用户在哪儿都看不到它（guide 里甚至写着「容器 → 已存方案 → 启动」）。
+    // 已存的启动方案：与同名实例合并成一张卡片，不再另起「已保存方案」分区
     var profiles by remember { mutableStateOf<List<StartRequest>>(emptyList()) }
+    // rootfs 目录占用：后台 du 算，算完回填；没算完的卡片显示「占用计算中…」
+    var sizes by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
+    var sizesReady by remember { mutableStateOf(false) }
     // 删除方案要先问清楚：只删记录，还是连解出来的 rootfs 目录一起删
     var deleting by remember { mutableStateOf<StartRequest?>(null) }
+    // 备份/导入：任务状态来自前台服务全局状态，对话框只是它的一层视图
+    val transfer by TransferManager.task.collectAsState()
+    var backupFor by remember { mutableStateOf<ContainerCardEntry?>(null) }
+    var backupGz by remember { mutableStateOf(false) }
+    var importBrowse by remember { mutableStateOf(false) }
+    var importArchive by remember { mutableStateOf<String?>(null) }
+    var importAlias by remember { mutableStateOf("") }
+    var transferDialog by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val c = vm.container
-    val stopFailedText = stringResource(R.string.containers_stop_failed)
-    val startFailedText = stringResource(R.string.containers_start_failed)
-    // 协程里不能调 stringResource，先把 context 拿到手，删除失败时再拼出带别名的整句
+    // 协程里不能调 stringResource，先把 context 拿到手，错误时再拼出带别名的整句
     val uiContext = LocalContext.current
 
     suspend fun refresh() {
+        vm.refreshRoot()
         val res = c.cli.instances()
         rows = res.data ?: emptyList()
         if (res.error != null) vm.setMessage(res.error)
@@ -118,6 +147,28 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
     LaunchedEffect(Unit) { refresh() }
     // 进容器页探一次 root：无 root 设备上容器页要能提示 abox 不可用
     LaunchedEffect(Unit) { vm.refreshRoot() }
+    // 备份/导入结束：刷新列表并提示结果（后台完成时回到页面也能看到）
+    val finishedTransferId = remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(transfer?.id, transfer?.done) {
+        val t = transfer ?: return@LaunchedEffect
+        if (!t.done || finishedTransferId.value == t.id) return@LaunchedEffect
+        finishedTransferId.value = t.id
+        if (t.message.isNotEmpty()) vm.setMessage(t.message)
+        if (t.ok) refresh()
+    }
+    LaunchedEffect(Unit) {
+        val cur = TransferManager.current()
+        if (cur != null && cur.running && !cur.background) transferDialog = true
+    }
+
+    // rootfs 占用单独跑：du 走一遍目录树可能要几秒，不能卡住卡片先出来
+    LaunchedEffect(rows, profiles) {
+        val paths = (profiles.map { it.source } + rows.map { it.image })
+            .filter { it.isNotBlank() }
+            .distinct()
+        sizes = if (paths.isEmpty()) emptyMap() else c.cli.dirSizes(paths)
+        sizesReady = true
+    }
 
     // 新建/编辑现在是独立 Activity：回来时把结果消息交给主界面 snackbar，并刷新列表。
     val createLauncher = rememberLauncherForActivityResult(
@@ -150,7 +201,7 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                 return@launch
             }
             if (deleteRootfs && pr.source.isNotEmpty()) {
-                val holder = rows.firstOrNull { it.image == pr.source }
+                val holder = rows.firstOrNull { it.image == pr.source || it.name == pr.name }
                 if (holder != null) {
                     vm.setMessage(
                         uiContext.getString(R.string.containers_delete_profile_rootfs_in_use, pr.source, holder.name),
@@ -164,17 +215,35 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
         }
     }
 
+    // 方案与实例按别名合并：每个容器始终只有一张卡片，方案配置、启停与状态都在这张卡片里
+    val cards = remember(rows, profiles) {
+        val used = mutableSetOf<String>()
+        val out = mutableListOf<ContainerCardEntry>()
+        profiles.forEach { pr ->
+            val r = rows.firstOrNull { it.name == pr.name }
+            if (r != null) used.add(r.name)
+            out.add(ContainerCardEntry(pr.name, pr, r))
+        }
+        rows.forEach { r -> if (r.name !in used) out.add(ContainerCardEntry(r.name, null, r)) }
+        out
+    }
+
     // 用 Box 而不是再套一层 Scaffold：Scaffold 默认会把系统栏 insets 再算一遍，
     // 父层已经减掉状态栏与底部导航，这里就会凭空多出一大段空白。
     // 必须用传进来的 modifier（带父层的 insets 内边距）：直接 fillMaxSize 会铺到导航栏底下，
     // 右下角的 FAB 就被底部栏挡住，看起来像「按钮没了」。
-    androidx.compose.foundation.layout.Box(modifier.fillMaxSize()) {
+    AdaptivePage(modifier, maxWidth = 1120.dp) {
+        Box(Modifier.fillMaxSize()) {
         Column(
-            Modifier.fillMaxSize().padding(16.dp),
+            Modifier.fillMaxSize().padding(com.yiqiu.gycore.abox.ui.adaptivePagePadding()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Spacer(Modifier.weight(1f))
+                AnimatedTextButton(
+                    onClick = { importBrowse = true },
+                    enabled = transfer?.running != true,
+                ) { Text(stringResource(R.string.containers_import)) }
                 AnimatedIconButton(onClick = { cloudOpen = true }) {
                     Icon(painterResource(R.drawable.ic_cloud), contentDescription = stringResource(R.string.containers_cloud_repo))
                 }
@@ -183,28 +252,105 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                 }
             }
 
-            if (rows.isEmpty() && profiles.isEmpty()) {
+            PullToRefreshBox(
+                isRefreshing = refreshing,
+                onRefresh = {
+                    scope.launch {
+                        refreshing = true
+                        try {
+                            refresh()
+                        } finally {
+                            refreshing = false
+                        }
+                    }
+                },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            ) {
+            if (cards.isEmpty()) {
                 // 只留标题与提示：新建的入口就是右下角那个 FAB，卡片里再放一个同义按钮是重复
-                MCard(title = stringResource(R.string.containers_empty_title)) {
-                    Text(stringResource(R.string.containers_empty_hint), style = MaterialTheme.typography.bodyMedium)
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    MCard(title = stringResource(R.string.containers_empty_title)) {
+                        Text(stringResource(R.string.containers_empty_hint), style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
             } else {
                 // 列表自己滚动，外层 Column 不再套 verticalScroll（嵌套滚动会互相抢事件）
-                LazyColumn(
-                    Modifier.weight(1f),
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 270.dp),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 88.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    items(rows, key = { it.name }) { row ->
+                    items(cards, key = { it.name }) { entry ->
+                        val pr = entry.profile
+                        val row = entry.row
+                        val name = entry.name
+                        val state = row?.state ?: "stopped"
+                        val running = state == "running"
+                        val source = pr?.source?.ifBlank { null } ?: row?.image.orEmpty()
+                        val distro = DistroDetect.detect(name, source)
+
                         MCard {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(row.name, style = MaterialTheme.typography.titleMedium)
-                                StatusChip(stateLabel(row.state), toneFor(row.state))
+                            // 头部：发行版 logo + 别名 + 状态，一眼认出是哪个容器
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                DistroBadge(distro.ifEmpty { name }, 40.dp)
+                                Text(
+                                    name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                StatusChip(stateLabel(state), toneFor(state))
                             }
-                            Mono(row.image)
-                            // 卡片只留「往哪儿连」这一件事：端口与自启的明细都在
-                            // 「网络」「服务」两页里，重复在卡片上只会把根目录那行挤走
-                            if (row.net == "shared" && lan.isNotEmpty()) {
-                                // IP 和模式胶囊（隔离 / 传统）放同一行，别让两行小东西各自占一行
+                            Mono(
+                                source,
+                                Modifier.padding(top = 6.dp),
+                            )
+                            // 当前占用空间：rootfs 目录大小，算的时候先占位
+                            Row(
+                                Modifier.padding(top = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                val used = sizes[source]
+                                StatusChip(
+                                    when {
+                                        used != null -> stringResource(R.string.containers_size_used, humanSize(used))
+                                        sizesReady -> stringResource(R.string.containers_size_unknown)
+                                        else -> stringResource(R.string.containers_size_calculating)
+                                    },
+                                    Tone.NEUTRAL,
+                                )
+                                if (pr != null) {
+                                    StatusChip(stringResource(R.string.containers_profile_tag), Tone.NEUTRAL)
+                                }
+                            }
+                            // 方案配置里的自启与用户：只有改过/配过才占一行
+                            if (pr != null && pr.init.isNotBlank()) {
+                                Text(
+                                    stringResource(
+                                        R.string.containers_profile_init,
+                                        pr.init.lines().count { it.isNotBlank() },
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 4.dp),
+                                )
+                            }
+                            if (pr != null && pr.user.isNotBlank()) {
+                                Text(
+                                    stringResource(R.string.containers_profile_user, pr.user),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 4.dp),
+                                )
+                            }
+                            // 网络与隔离：只对已有实例的行有值
+                            if (row != null && row.net == "shared" && lan.isNotEmpty()) {
                                 Row(
                                     Modifier.padding(top = 4.dp),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -227,7 +373,7 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                                     }
                                 }
                             }
-                            if (row.net == "shared" && lan.isEmpty()) {
+                            if (row != null && row.net == "shared" && lan.isEmpty()) {
                                 Text(
                                     stringResource(R.string.containers_lan_none),
                                     style = MaterialTheme.typography.bodySmall,
@@ -235,7 +381,7 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                                     modifier = Modifier.padding(top = 4.dp),
                                 )
                             }
-                            if (row.net != "shared") {
+                            if (row != null && row.net != "shared") {
                                 Text(
                                     stringResource(R.string.containers_lan_loopback),
                                     style = MaterialTheme.typography.bodySmall,
@@ -243,8 +389,7 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                                     modifier = Modifier.padding(top = 4.dp),
                                 )
                             }
-                            // 无局域网（未共享网络）时模式胶囊仍单独显示
-                            if (row.net != "shared" || lan.isEmpty()) {
+                            if (row != null && (row.net != "shared" || lan.isEmpty())) {
                                 row.isolation?.let { iso ->
                                     StatusChip(
                                         stringResource(
@@ -256,178 +401,129 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                                     )
                                 }
                             }
-                            // running 时四个动作（停止/启动、终端、服务、网络）在窄屏
-                            // 放不进一行：Row 会把每个压到最小宽度，中文标签一字一行竖起来，
-                            // 最后一个「网络」甚至被挤出可视区域。与方案卡片同一个坑，用 FlowRow 换行。
+                            // 动作在窄屏放不进一行：用 FlowRow 换行，避免中文标签一字一行竖起来
                             FlowRow(
                                 modifier = Modifier.padding(top = 8.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                if (row.state == "running") {
+                                if (running && row != null) {
                                     AnimatedButton(
                                         onClick = {
-                                            busy = row.name
+                                            busy = name
                                             scope.launch {
                                                 val r = c.cli.stop(row.name)
-                                                if (!r.ok) vm.setMessage(r.error ?: stopFailedText)
+                                                if (!r.ok) {
+                                                    vm.setMessage(r.error ?: uiContext.getString(R.string.containers_stop_failed, name))
+                                                }
                                                 busy = ""
                                                 refresh()
                                             }
                                         },
                                         enabled = busy.isEmpty(),
                                     ) { Text(stringResource(R.string.containers_stop)) }
-                                }
-                                // 运行中的行只留「停止」：摆一个灰的「启动」只会让人以为点不动是按钮坏了
-                                if (row.state != "running") {
+                                    // 进容器敲命令：终端已经内置在同一个 APK 里，不再跳外部应用
                                     AnimatedTextButton(
-                                        onClick = {
-                                            busy = row.name
-                                            scope.launch {
-                                                // 重启必须带上实例记录里的设置：只传名字+来源+网络
-                                                // 等于一次重启就把 DNS、共享目录、默认用户、暴露端口抹回默认值。
-                                                val r = c.cli.start(
-                                                    StartRequest(
-                                                        name = row.name,
-                                                        source = row.image,
-                                                        net = row.net == "shared",
-                                                        dns = row.dns.joinToString(","),
-                                                        shell = row.shell,
-                                                        user = row.user,
-                                                        shares = row.shares.map { share ->
-                                                            if (share.host == share.guest) share.host
-                                                            else "${share.host}:${share.guest}"
-                                                        },
-                                                        ports = row.ports.joinToString(","),
-                                                        openNet = row.openNet,
-                                                        openDev = row.openDev,
-                                                        init = row.init.joinToString("\n"),
-                                                    ),
-                                                )
-                                                if (!r.ok) vm.setMessage(r.error ?: startFailedText)
-                                                busy = ""
-                                                refresh()
-                                            }
-                                        },
+                                        onClick = { vm.openTerminal(name, -1) },
                                         enabled = busy.isEmpty(),
-                                    ) { Text(stringResource(R.string.containers_start)) }
-                                }
-                                // 进容器敲命令：终端已经内置在同一个 APK 里，不再跳外部应用
-                                AnimatedTextButton(
-                                    onClick = {
-                                        vm.openTerminal(row.name, -1)
-                                    },
-                                    enabled = busy.isEmpty(),
-                                ) { Text(stringResource(R.string.containers_open_terminal)) }
-                                // 「服务」只在运行中给：这一页的每次读取都要 exec 进容器，
-                                // 实例停了问不到东西，摆个灰按钮只会让人以为是坏了
-                                AnimatedTextButton(
-                                    onClick = {
-                                        ctx.startActivity(ServicesActivity.intent(ctx, row.name))
-                                    },
-                                    enabled = busy.isEmpty() && row.state == "running",
-                                ) { Text(stringResource(R.string.services_entry)) }
-                                AnimatedTextButton(
-                                    onClick = {
-                                        ctx.startActivity(NetworkActivity.intent(ctx, row.name))
-                                    },
-                                    enabled = busy.isEmpty() && row.state == "running",
-                                ) { Text(stringResource(R.string.network_entry)) }
-                            }
-                        }
-                    }
-
-                    if (profiles.isNotEmpty()) {
-                        item {
-                            Text(
-                                stringResource(R.string.containers_profiles_title),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(top = 8.dp),
-                            )
-                        }
-                        items(profiles, key = { "profile-" + it.name }) { pr ->
-                            // 方案自己不带状态，靠同名实例那一行查；没有同名实例就是没启动过
-                            val st = rows.firstOrNull { r -> r.name == pr.name }?.state ?: ""
-                            MCard {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text(pr.name, style = MaterialTheme.typography.titleMedium)
-                                    if (st.isNotEmpty()) StatusChip(stateLabel(st), toneFor(st))
-                                }
-                                Mono(pr.source)
-                                if (pr.init.isNotBlank()) {
-                                    Text(
-                                        stringResource(
-                                            R.string.containers_profile_init,
-                                            pr.init.lines().count { it.isNotBlank() },
-                                        ),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                // 只有改过默认用户才占一行：root 是常态，写出来只是噪音
-                                if (pr.user.isNotBlank()) {
-                                    Text(
-                                        stringResource(R.string.containers_profile_user, pr.user),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                // 四个动作在窄屏放不进一行：Row 会把每个压到最小宽度，
-                                // 中文标签就一字一行竖起来。与内置终端那张卡同一个坑，用 FlowRow 换行。
-                                FlowRow(
-                                    modifier = Modifier.padding(top = 8.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    AnimatedButton(
-                                        onClick = {
-                                            busy = pr.name
-                                            scope.launch {
-                                                val r = c.cli.start(pr)
-                                                if (!r.ok) vm.setMessage(r.error ?: startFailedText)
-                                                busy = ""
-                                                refresh()
-                                            }
-                                        },
-                                        enabled = busy.isEmpty() && st != "running",
-                                    ) { Text(stringResource(R.string.containers_start)) }
-                                    // 方案正在被同名实例跑着：改记录和删记录都会把跑着的容器连根抽掉，
-                                    // 所以这两项在运行中直接禁用，先停实例再动方案。
+                                    ) { Text(stringResource(R.string.containers_open_terminal)) }
+                                    AnimatedTextButton(
+                                        onClick = { ctx.startActivity(ServicesActivity.intent(ctx, name)) },
+                                        enabled = busy.isEmpty(),
+                                    ) { Text(stringResource(R.string.services_entry)) }
+                                    AnimatedTextButton(
+                                        onClick = { ctx.startActivity(NetworkActivity.intent(ctx, name)) },
+                                        enabled = busy.isEmpty(),
+                                    ) { Text(stringResource(R.string.network_entry)) }
+                                    // 详情要 exec 进容器读信息，只对运行中的容器开放
                                     AnimatedTextButton(
                                         onClick = {
-                                            editLauncher.launch(
-                                                EditContainerActivity.intent(ctx, pr.name),
+                                            ctx.startActivity(
+                                                ContainerDetailActivity.intent(ctx, name, source, distro),
                                             )
                                         },
-                                        enabled = busy.isEmpty() && st != "running",
-                                    ) { Text(stringResource(R.string.containers_edit)) }
-                                    AnimatedTextButton(
-                                        onClick = { deleting = pr },
-                                        enabled = busy.isEmpty() && st != "running",
-                                    ) { Text(stringResource(R.string.containers_delete_profile)) }
-                                    // 装入/重装 arun：创建容器时会自动装，但命令行建的容器、
-                                    // 装失败的容器、以及换了新版 arun 的容器都要能手动补一次。
-                                    // force = true：这是人明确按下的「重装」，不该被版本相同悄悄跳过。
-                                    AnimatedTextButton(
+                                        enabled = busy.isEmpty(),
+                                    ) { Text(stringResource(R.string.containers_detail)) }
+                                } else {
+                                    AnimatedButton(
                                         onClick = {
-                                            busy = pr.name
+                                            busy = name
                                             scope.launch {
-                                                val r = c.installer.installArun(pr.source, force = true)
-                                                busy = ""
-                                                vm.setMessage(
-                                                    if (r.ok) uiContext.getString(R.string.services_installed, r.data.orEmpty())
-                                                    else r.error ?: uiContext.getString(R.string.containers_arun_failed)
+                                                // 有方案就用方案（保留 DNS、共享目录、用户、端口等全部设置）；
+                                                // 只有实例没方案时从实例记录重建请求，否则一次重启就抹回默认值。
+                                                val req = pr ?: StartRequest(
+                                                    name = row?.name ?: name,
+                                                    source = row?.image.orEmpty(),
+                                                    net = row?.net == "shared",
+                                                    dns = row?.dns.orEmpty().joinToString(","),
+                                                    shell = row?.shell.orEmpty(),
+                                                    user = row?.user.orEmpty(),
+                                                    shares = row?.shares.orEmpty().map { share ->
+                                                        if (share.host == share.guest) share.host
+                                                        else "${share.host}:${share.guest}"
+                                                    },
+                                                    ports = row?.ports.orEmpty().joinToString(","),
+                                                    openNet = row?.openNet == true,
+                                                    openDev = row?.openDev == true,
+                                                    init = row?.init.orEmpty().joinToString("\n"),
                                                 )
+                                                val r = c.cli.start(req)
+                                                if (!r.ok) {
+                                                    vm.setMessage(r.error ?: uiContext.getString(R.string.containers_start_failed, name))
+                                                }
+                                                busy = ""
+                                                refresh()
                                             }
                                         },
-                                        enabled = busy.isEmpty() && pr.source.isNotBlank(),
-                                    ) { Text(stringResource(R.string.containers_install_arun)) }
+                                        enabled = busy.isEmpty() && source.isNotBlank(),
+                                    ) { Text(stringResource(R.string.containers_start)) }
+                                    AnimatedTextButton(
+                                        onClick = { vm.openTerminal(name, -1) },
+                                        enabled = busy.isEmpty(),
+                                    ) { Text(stringResource(R.string.containers_open_terminal)) }
+                                    // 备份只对停止状态的容器开放：运行中文件系统在变，拷出来不可靠
+                                    AnimatedTextButton(
+                                        onClick = {
+                                            backupGz = false
+                                            backupFor = entry
+                                        },
+                                        enabled = busy.isEmpty() && source.isNotBlank() && transfer?.running != true,
+                                    ) { Text(stringResource(R.string.containers_backup)) }
+                                    if (pr != null) {
+                                        // 方案正在被同名实例跑着或已停：编辑会改记录，运行中才禁用；
+                                        // 能走到这里说明当前没在跑，可以改。
+                                        AnimatedTextButton(
+                                            onClick = {
+                                                editLauncher.launch(EditContainerActivity.intent(ctx, pr.name))
+                                            },
+                                            enabled = busy.isEmpty(),
+                                        ) { Text(stringResource(R.string.containers_edit)) }
+                                        AnimatedTextButton(
+                                            onClick = { deleting = pr },
+                                            enabled = busy.isEmpty(),
+                                        ) { Text(stringResource(R.string.containers_delete_profile)) }
+                                        // 装入/重装 arun：创建时会自动装，失败/命令行建的/换新版时可手动补
+                                        AnimatedTextButton(
+                                            onClick = {
+                                                busy = name
+                                                scope.launch {
+                                                    val r = c.installer.installArun(pr.source, force = true)
+                                                    busy = ""
+                                                    vm.setMessage(
+                                                        if (r.ok) uiContext.getString(R.string.services_installed, r.data.orEmpty())
+                                                        else r.error ?: uiContext.getString(R.string.containers_arun_failed)
+                                                    )
+                                                }
+                                            },
+                                            enabled = busy.isEmpty() && pr.source.isNotBlank(),
+                                        ) { Text(stringResource(R.string.containers_install_arun)) }
+                                    }
                                 }
                             }
                         }
                     }
                 }
+            }
             }
         }
 
@@ -436,6 +532,7 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
         ) {
             Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.containers_create_container))
+        }
         }
     }
 
@@ -452,10 +549,8 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
     }
 
     // 删除方案先问一句：只删记录，还是连解出来的 rootfs 目录一起删。
-    // 以前没有这一步，代码里写着「顺带删 rootfs」，但那条路被路径白名单挡死（BADPATH），
-    // 于是既没问也没删干净——几 GB 的孤儿目录就这么留下。
     deleting?.let { pr ->
-        val holder = rows.firstOrNull { it.image == pr.source }
+        val holder = rows.firstOrNull { it.image == pr.source || it.name == pr.name }
         val canDeleteRootfs = pr.source.isNotEmpty() && holder == null && busy.isEmpty()
         AlertDialog(
             onDismissRequest = { deleting = null },
@@ -507,4 +602,248 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
             },
         )
     }
+
+    // ==================== 备份 / 导入 ====================
+
+    backupFor?.let { entry ->
+        val entryName = entry.name
+        val entrySource = entry.profile?.source?.ifBlank { null } ?: entry.row?.image.orEmpty()
+        val running = entry.row?.state == "running"
+        AlertDialog(
+            onDismissRequest = { backupFor = null },
+            properties = dialogStayOpen(),
+            title = { Text(stringResource(R.string.containers_backup_title, entryName)) },
+            text = {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Mono(entrySource)
+                    Text(
+                        stringResource(R.string.containers_backup_format),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ExpressiveOptionChip(label = "tar.xz", selected = !backupGz, onClick = { backupGz = false })
+                        ExpressiveOptionChip(label = "tar.gz", selected = backupGz, onClick = { backupGz = true })
+                    }
+                    Text(
+                        stringResource(
+                            R.string.containers_backup_to,
+                            TransferManager.backupPath(entryName, backupGz),
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (running) {
+                        Text(
+                            stringResource(R.string.containers_backup_running_warn),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                AnimatedTextButton(
+                    onClick = {
+                        val started = TransferManager.startBackup(ctx, entryName, entrySource, backupGz)
+                        backupFor = null
+                        if (started) {
+                            transferDialog = true
+                        } else {
+                            vm.setMessage(uiContext.getString(R.string.transfer_busy))
+                        }
+                    },
+                    enabled = !running && entrySource.isNotBlank() && transfer?.running != true,
+                ) { Text(stringResource(R.string.containers_backup_start)) }
+            },
+            dismissButton = {
+                AnimatedTextButton(onClick = { backupFor = null }) {
+                    Text(stringResource(R.string.containers_cancel))
+                }
+            },
+        )
+    }
+
+    if (importBrowse) {
+        PathPickerDialog(
+            vm = vm,
+            startPath = TransferManager.BACKUP_DIR,
+            title = stringResource(R.string.containers_import_pick),
+            startInside = true,
+            onDismiss = { importBrowse = false },
+            onPick = { picked ->
+                importBrowse = false
+                val low = picked.lowercase()
+                val looksArchive = low.endsWith(".tar.xz") || low.endsWith(".tar.gz") ||
+                    low.endsWith(".tgz") || low.endsWith(".xz") || low.endsWith(".gz")
+                if (!looksArchive) {
+                    vm.setMessage(uiContext.getString(R.string.containers_import_file_required))
+                } else {
+                    importArchive = picked
+                    importAlias = aliasFromArchive(picked)
+                }
+            },
+        )
+    }
+
+    importArchive?.let { archive ->
+        val alias = importAlias.trim()
+        val aliasOk = AboxCli.validAliasName(alias)
+        val taken = profiles.any { it.name == alias } || rows.any { it.name == alias }
+        AlertDialog(
+            onDismissRequest = { importArchive = null },
+            properties = dialogStayOpen(),
+            title = { Text(stringResource(R.string.containers_import_title)) },
+            text = {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Mono(archive)
+                    OutlinedTextField(
+                        value = importAlias,
+                        onValueChange = { importAlias = it.trim() },
+                        label = { Text(stringResource(R.string.containers_import_alias)) },
+                        singleLine = true,
+                        isError = alias.isNotEmpty() && (!aliasOk || taken),
+                        supportingText = {
+                            when {
+                                alias.isNotEmpty() && !aliasOk ->
+                                    Text(stringResource(R.string.containers_import_alias_invalid))
+                                alias.isNotEmpty() && taken ->
+                                    Text(stringResource(R.string.containers_import_alias_taken, alias))
+                                else ->
+                                    Text(stringResource(R.string.containers_import_alias_hint, Paths.ROOTFS_ROOT + "/" + alias))
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                AnimatedTextButton(
+                    onClick = {
+                        val started = TransferManager.startImport(ctx, archive, alias)
+                        importArchive = null
+                        if (started) {
+                            transferDialog = true
+                        } else {
+                            vm.setMessage(uiContext.getString(R.string.transfer_busy))
+                        }
+                    },
+                    enabled = aliasOk && !taken && transfer?.running != true,
+                ) { Text(stringResource(R.string.containers_import_start)) }
+            },
+            dismissButton = {
+                AnimatedTextButton(onClick = { importArchive = null }) {
+                    Text(stringResource(R.string.containers_cancel))
+                }
+            },
+        )
+    }
+
+    // 进度对话框：点空白处不关闭；返回键转为通知栏后台进度
+    val curTransfer = transfer
+    if (transferDialog && curTransfer != null) {
+        val pct = if (curTransfer.done && curTransfer.ok) 100 else curTransfer.percent
+        val kindLabel = stringResource(
+            if (curTransfer.kind == TransferKind.BACKUP) R.string.containers_backup else R.string.containers_import,
+        )
+        AlertDialog(
+            onDismissRequest = { },
+            properties = dialogStayOpen(backHandledInside = true),
+            title = {
+                Text(
+                    when {
+                        curTransfer.done && curTransfer.ok ->
+                            stringResource(R.string.containers_transfer_done)
+                        curTransfer.done ->
+                            stringResource(R.string.containers_transfer_failed)
+                        curTransfer.kind == TransferKind.BACKUP ->
+                            stringResource(R.string.containers_backup_title, curTransfer.alias)
+                        else ->
+                            stringResource(R.string.containers_import_title) + " · " + curTransfer.alias
+                    },
+                )
+            },
+            text = {
+                BackHandler {
+                    if (curTransfer.running) {
+                        TransferManager.moveToBackground()
+                        transferDialog = false
+                    } else {
+                        TransferManager.dismissResult()
+                        transferDialog = false
+                    }
+                }
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (curTransfer.running) {
+                        Text(
+                            stringResource(R.string.containers_transfer_progress, kindLabel),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = { pct / 100f },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("$pct%", style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            curTransfer.alias,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Mono(stringResource(R.string.containers_transfer_archive, curTransfer.archive))
+                    if (curTransfer.kind == TransferKind.IMPORT && curTransfer.rootfs.isNotEmpty()) {
+                        Mono(stringResource(R.string.containers_transfer_rootfs, curTransfer.rootfs))
+                    }
+                    if (curTransfer.running) {
+                        Text(
+                            stringResource(R.string.containers_transfer_background_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else if (curTransfer.message.isNotEmpty()) {
+                        Text(
+                            curTransfer.message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (curTransfer.ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                if (curTransfer.running) {
+                    AnimatedTextButton(
+                        onClick = {
+                            TransferManager.moveToBackground()
+                            transferDialog = false
+                        },
+                    ) { Text(stringResource(R.string.containers_transfer_background)) }
+                } else {
+                    AnimatedTextButton(
+                        onClick = {
+                            TransferManager.dismissResult()
+                            transferDialog = false
+                        },
+                    ) { Text(stringResource(R.string.containers_transfer_close)) }
+                }
+            },
+        )
+    }
+}
+
+/** 从备份文件名推一个合法的默认别名：去掉压缩后缀，非法字符换短横线。 */
+private fun aliasFromArchive(path: String): String {
+    var base = path.substringAfterLast('/')
+    for (suf in listOf(".tar.xz", ".tar.gz", ".tgz", ".tar", ".xz", ".gz")) {
+        if (base.lowercase().endsWith(suf)) {
+            base = base.dropLast(suf.length)
+            break
+        }
+    }
+    val cleaned = base.map { ch ->
+        if (ch.isLetterOrDigit() || ch == '.' || ch == '_' || ch == '-') ch else '-'
+    }.joinToString("").trimStart('.', '-', '_').take(32)
+    if (cleaned.isEmpty()) return "imported"
+    return if (cleaned[0].isLetterOrDigit()) cleaned else ("c" + cleaned).take(32)
 }

@@ -38,7 +38,8 @@ import com.yiqiu.gycore.abox.abox.InstanceRow
 import com.yiqiu.gycore.abox.core.LanAddress
 import com.yiqiu.gycore.abox.core.PortListen
 import com.yiqiu.gycore.abox.ui.AboxViewModel
-import com.yiqiu.gycore.abox.ui.components.AnimatedSwitch
+import com.yiqiu.gycore.abox.ui.AdaptiveScrollColumn
+import com.yiqiu.gycore.abox.ui.components.ExpressiveSwitchRow
 import com.yiqiu.gycore.abox.ui.components.LanChip
 import com.yiqiu.gycore.abox.ui.components.MCard
 import com.yiqiu.gycore.abox.ui.components.Mono
@@ -111,8 +112,8 @@ fun NetworkScreen(
         },
         modifier = modifier,
     ) { insets ->
-        Column(
-            Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(16.dp),
+        AdaptiveScrollColumn(
+            modifier = Modifier.padding(insets),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             val shared = row?.net == "shared"
@@ -143,27 +144,22 @@ fun NetworkScreen(
                 var openBusy by remember { mutableStateOf(false) }
                 val scope = rememberCoroutineScope()
                 val openFailedText = stringResource(R.string.network_open_failed)
-                MCard(title = stringResource(R.string.network_open_title)) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        AnimatedSwitch(
-                            checked = row?.openNet == true,
-                            onCheckedChange = { want ->
-                                if (openBusy) return@AnimatedSwitch
-                                openBusy = true
-                                scope.launch {
-                                    val r = c.cli.netOpen(alias, want)
-                                    if (!r.ok) vm.setMessage(r.error ?: openFailedText)
-                                    openBusy = false
-                                    tick++
-                                }
-                            },
-                            enabled = !openBusy,
-                        )
-                    }
+                MCard {
+                    ExpressiveSwitchRow(
+                        title = stringResource(R.string.network_open_title),
+                        checked = row?.openNet == true,
+                        onCheckedChange = { want ->
+                            if (openBusy) return@ExpressiveSwitchRow
+                            openBusy = true
+                            scope.launch {
+                                val r = c.cli.netOpen(alias, want)
+                                if (!r.ok) vm.setMessage(r.error ?: openFailedText)
+                                openBusy = false
+                                tick++
+                            }
+                        },
+                        enabled = !openBusy,
+                    )
                 }
             }
 

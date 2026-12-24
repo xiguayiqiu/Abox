@@ -4,6 +4,7 @@ import (
 	"compress/gzip"
 	"fmt"
 	"io"
+	"os"
 
 	"github.com/klauspost/compress/zstd"
 	"github.com/ulikunitz/xz"
@@ -34,3 +35,30 @@ type zstdWrapper struct{ zr *zstd.Decoder }
 func (z *zstdWrapper) Read(p []byte) (int, error) { return z.zr.Read(p) }
 
 func (z *zstdWrapper) Close() error { z.zr.Close(); return nil }
+
+// OpenArchive 识别归档压缩格式并返回解压后的读取器与格式名。
+// 调用方负责关闭传入的 *os.File；返回的 ReadCloser 只释放解码器自身资源。
+func OpenArchive(f *os.File) (io.ReadCloser, string, error) {
+	kind, err := detectKind(f)
+	if err != nil {
+		return nil, "", err
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return nil, "", err
+	}
+	r, err := openReader(f, kind)
+	if err != nil {
+		return nil, "", err
+	}
+	if c, ok := r.(io.Closer); ok {
+		return &archiveReadCloser{Reader: r, closer: c}, kind, nil
+	}
+	return io.NopCloser(r), kind, nil
+}
+
+type archiveReadCloser struct {
+	io.Reader
+	closer io.Closer
+}
+
+func (a *archiveReadCloser) Close() error { return a.closer.Close() }

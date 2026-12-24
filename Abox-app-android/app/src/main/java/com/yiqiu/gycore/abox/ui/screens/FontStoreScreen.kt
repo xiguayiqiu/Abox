@@ -31,6 +31,7 @@ import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
+import com.yiqiu.gycore.abox.ui.AdaptivePage
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -166,11 +167,13 @@ fun FontStoreScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         },
         modifier = modifier,
     ) { insets ->
+        // 大屏限宽居中：展开态不再让网格铺满超宽屏。
+        AdaptivePage(Modifier.padding(insets), maxWidth = 1120.dp) {
         // 25 款排一列要滚很久：改成 Material 3 的卡片网格，按屏宽自适应列数，
         // 一屏能扫完大半。目录卡与分组标题占整行，只有字体条目进格子。
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 168.dp),
-            modifier = Modifier.fillMaxSize().padding(insets),
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -277,6 +280,7 @@ fun FontStoreScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                     }
                 }
             }
+        }
         }
     }
 

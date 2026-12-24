@@ -59,6 +59,12 @@
             </LinearLayout>
 
             <ImageButton
+                android:id="@+id/btn_mirror"
+                style="@style/TermActionIcon"
+                android:src="@drawable/ic_mirror"
+                android:contentDescription="@string/mirrors_title" />
+
+            <ImageButton
                 android:id="@+id/btn_fit"
                 style="@style/TermActionIcon"
                 android:src="@drawable/ic_fit"
@@ -110,12 +116,13 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
+            android:gravity="center_horizontal"
             android:paddingHorizontal="4dp"
             android:paddingBottom="4dp" />
 
     </LinearLayout>
 
-    <!-- 会话侧边栏：从左边缘滑入或点标题栏按钮/音量下键展开 -->
+    <!-- 会话侧边栏：从左边缘滑入、点标题栏按钮或按音量上键展开（音量键行为可在终端设置里改） -->
     <LinearLayout
         android:id="@+id/drawer_panel"
         android:layout_width="284dp"
@@ -167,6 +174,141 @@
             android:paddingVertical="16dp"
             android:textColor="@color/term_action_fg"
             android:textSize="14sp" />
+    </LinearLayout>
+
+    <!-- 右侧工具侧边栏：从右边缘滑入、点顶栏地球按钮或按音量下键展开。
+         每个功能是一块可折叠的「组头 + 组体」，以后加新功能照同一结构往下排即可。 -->
+    <LinearLayout
+        android:id="@+id/mirror_panel"
+        android:layout_width="304dp"
+        android:layout_height="match_parent"
+        android:layout_gravity="end"
+        android:background="@color/key_bg"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/mirror_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingHorizontal="16dp"
+            android:paddingTop="16dp"
+            android:paddingBottom="6dp"
+            android:text="@string/tools_title"
+            android:textColor="@color/key_fg"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <!-- 分组 1：软件源（折叠） -->
+                <LinearLayout
+                    android:id="@+id/mirror_section_header"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="16dp"
+                    android:paddingVertical="12dp">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/mirrors_title"
+                        android:textColor="@color/term_action_fg"
+                        android:textSize="14sp" />
+
+                    <ImageView
+                        android:id="@+id/mirror_section_arrow"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:contentDescription="@string/mirrors_title"
+                        android:src="@drawable/ic_expand_more"
+                        android:tint="@color/term_status_fg" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/mirror_section_body"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/mirror_distro"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="2"
+                        android:paddingHorizontal="16dp"
+                        android:paddingVertical="2dp"
+                        android:textColor="@color/term_status_fg"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/mirror_current"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:paddingHorizontal="16dp"
+                        android:paddingTop="2dp"
+                        android:paddingBottom="8dp"
+                        android:textColor="@color/term_status_fg"
+                        android:textSize="12sp" />
+
+                    <LinearLayout
+                        android:id="@+id/mirror_options"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:paddingHorizontal="8dp" />
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginTop="8dp"
+                        android:background="#33FFFFFF" />
+
+                    <TextView
+                        android:id="@+id/mirror_restore"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:paddingHorizontal="18dp"
+                        android:paddingVertical="14dp"
+                        android:text="@string/mirrors_restore"
+                        android:textColor="@color/term_action_fg"
+                        android:textSize="14sp" />
+
+                    <TextView
+                        android:id="@+id/mirror_hint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:paddingHorizontal="16dp"
+                        android:paddingTop="4dp"
+                        android:paddingBottom="14dp"
+                        android:text="@string/mirrors_hint"
+                        android:textColor="@color/term_status_fg"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <!-- 以后新增的工具分组接在这里：布局同「组头 linearLayout + 组体 linearLayout」 -->
+
+            </LinearLayout>
+        </ScrollView>
     </LinearLayout>
 
 </androidx.drawerlayout.widget.DrawerLayout>

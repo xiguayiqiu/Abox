@@ -43,6 +43,7 @@ import com.yiqiu.gycore.abox.R
 import com.yiqiu.gycore.abox.ServiceLogActivity
 import com.yiqiu.gycore.abox.abox.ServiceRow
 import com.yiqiu.gycore.abox.ui.AboxViewModel
+import com.yiqiu.gycore.abox.ui.AdaptiveScrollColumn
 import com.yiqiu.gycore.abox.ui.components.MCard
 import com.yiqiu.gycore.abox.ui.components.RefreshIconButton
 import com.yiqiu.gycore.abox.ui.components.StatusChip
@@ -119,8 +120,8 @@ fun ServicesScreen(
         },
         modifier = modifier,
     ) { insets ->
-        Column(
-            Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(16.dp),
+        AdaptiveScrollColumn(
+            modifier = Modifier.padding(insets),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (note.isNotEmpty()) {

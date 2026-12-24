@@ -290,6 +290,10 @@ func (h *holder) prepareFS() error {
 			return err
 		}
 	}
+	// bash 的启动脚本放 /run（刚挂上的 tmpfs）：交互 bash 用它一次读全 profile 与 ~/.bashrc。
+	if err := writeBashStartup(filepath.Join(h.rootfs, "run")); err != nil {
+		fmt.Fprintf(os.Stderr, "abox holder(%s): 写入 bash 启动文件失败，交互 bash 退回仅登录配置: %v\n", h.name, err)
+	}
 	return h.writeResolv()
 }
 
@@ -513,7 +517,7 @@ func (h *holder) opShell(c *wire.Conn, req wire.Request) {
 		s.pumpClientInput(c)
 		return
 	}
-	created, err := h.newSession(sessionSpec{ID: id, Argv: h.shellArgv(req.Shell), Cwd: req.Cwd,
+	created, err := h.newSession(sessionSpec{ID: id, Argv: h.shellArgv(req.Shell, req.User), Cwd: req.Cwd,
 		Env: req.Env, EnvFallback: req.EnvFallback, User: req.User,
 		Tty: true, Cols: req.Cols, Rows: req.Rows, Term: req.Term, Persist: true})
 	if err != nil {
@@ -615,33 +619,6 @@ func (h *holder) opStatus(c *wire.Conn) {
 	}{Name: h.name, Pid: os.Getpid(), Net: h.net, Rootfs: h.rootfs, Sessions: n}
 	data, _ := json.Marshal(st)
 	_ = c.WriteEvent(wire.Event{Kind: wire.KindData, Message: "holder", Data: data})
-}
-
-// shellArgv 决定交互会话用哪个 shell：请求指定 > 实例元数据 > 容器内探测。
-func (h *holder) shellArgv(prefer string) []string {
-	for _, cand := range []string{prefer, h.shell} {
-		if cand == "" {
-			continue
-		}
-		if strings.HasPrefix(cand, "/") {
-			if existsInRootfs(h.rootfs, cand) {
-				return []string{cand, "-l"}
-			}
-			continue
-		}
-		// 只给了名字（bash/zsh），让容器自己的 PATH 去找。
-		return []string{"/bin/sh", "-lc", "exec " + shQuote(cand) + " -l"}
-	}
-	for _, cand := range []string{"/bin/bash", "/usr/bin/bash", "/bin/zsh", "/bin/sh"} {
-		if existsInRootfs(h.rootfs, cand) {
-			return []string{cand, "-l"}
-		}
-	}
-	return []string{"/bin/sh", "-l"}
-}
-
-func shQuote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 func (h *holder) session(id string) *session {

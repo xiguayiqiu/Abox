@@ -64,16 +64,36 @@ fun PathPickerDialog(
     var entries by remember { mutableStateOf<List<DirEntry>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
+    // 只在首次进入时做一次兜底：起始目录可能还没创建（例如还没做过备份，
+    // Abox/Backups 不存在），此时退到最近一个存在的上级目录，而不是把 ls 报错直接甩给用户。
+    var startResolved by remember { mutableStateOf(false) }
 
-    suspend fun load(p: String) {
+    LaunchedEffect(path) {
         loading = true
-        val res = vm.container.cli.listDir(p)
+        var target = path
+        var res = vm.container.cli.listDir(target)
+        if (!startResolved && res.data == null) {
+            var cur = target
+            while (cur != "/") {
+                cur = cur.substringBeforeLast('/').ifEmpty { "/" }
+                val up = vm.container.cli.listDir(cur)
+                if (up.data != null) {
+                    res = up
+                    target = cur
+                    break
+                }
+            }
+            startResolved = true
+            if (target != path) {
+                path = target
+                return@LaunchedEffect
+            }
+        }
+        startResolved = true
         entries = res.data?.entries ?: emptyList()
-        error = res.error ?: ""
+        error = if (res.data != null) "" else (res.error ?: "")
         loading = false
     }
-
-    LaunchedEffect(path) { load(path) }
 
     AlertDialog(
         onDismissRequest = onDismiss,

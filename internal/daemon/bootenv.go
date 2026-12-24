@@ -273,11 +273,15 @@ func (h *holder) bootShellPath() string {
 			return h.shell
 		}
 	} else if h.shell != "" {
-		for _, dir := range []string{"/usr/local/bin", "/usr/bin", "/bin", "/usr/local/sbin", "/usr/sbin", "/sbin"} {
+		for _, dir := range shellSearchDirs {
 			if p := dir + "/" + h.shell; existsInRootfs(h.rootfs, p) {
 				return p
 			}
 		}
+	}
+	// 容器账号 /etc/passwd 里配置的登录 shell（比如改成 zsh）优先于通用探测。
+	if p := h.passwdShell(h.acct); p != "" && captureCapableShell(p) {
+		return p
 	}
 	for _, p := range []string{"/bin/bash", "/usr/bin/bash", "/bin/zsh", "/usr/bin/zsh", "/bin/sh"} {
 		if existsInRootfs(h.rootfs, p) {

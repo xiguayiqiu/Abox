@@ -53,6 +53,8 @@ import com.yiqiu.gycore.abox.core.Paths
 import com.yiqiu.gycore.abox.terminal.TermPrefs
 import com.yiqiu.gycore.abox.ui.theme.AboxTheme
 import com.yiqiu.gycore.abox.ui.AboxViewModel
+import com.yiqiu.gycore.abox.ui.AdaptivePage
+import com.yiqiu.gycore.abox.ui.adaptivePagePadding
 import com.yiqiu.gycore.abox.ui.SettingsProblemBanner
 import com.yiqiu.gycore.abox.ui.components.InstallCard
 import com.yiqiu.gycore.abox.ui.components.KvRow
@@ -132,8 +134,9 @@ private fun WelcomeFlow(vm: AboxViewModel) {
         (context as? Activity)?.finish()
     }
 
+    AdaptivePage(Modifier.systemBarsPadding(), maxWidth = 640.dp) {
     Column(
-        Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 16.dp),
+        Modifier.fillMaxSize().padding(horizontal = adaptivePagePadding()),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -191,6 +194,7 @@ private fun WelcomeFlow(vm: AboxViewModel) {
                     Button(onClick = { enter() }) { Text(stringResource(R.string.welcome_start)) }
                 }
             }
+        }
         }
     }
 }

@@ -23,7 +23,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import com.yiqiu.gycore.abox.ui.components.AnimatedButton
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import com.yiqiu.gycore.abox.ui.components.AnimatedIconButton
 import com.yiqiu.gycore.abox.ui.components.fieldFeedback
@@ -37,7 +36,8 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
-import com.yiqiu.gycore.abox.ui.components.AnimatedSwitch
+import com.yiqiu.gycore.abox.ui.components.ExpressiveDivider
+import com.yiqiu.gycore.abox.ui.components.ExpressiveSwitchRow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -64,6 +64,7 @@ import com.yiqiu.gycore.abox.core.SharePath
 import com.yiqiu.gycore.abox.abox.StartRequest
 import com.yiqiu.gycore.abox.core.Outcome
 import com.yiqiu.gycore.abox.ui.AboxViewModel
+import com.yiqiu.gycore.abox.ui.AdaptiveScrollColumn
 import com.yiqiu.gycore.abox.ui.components.Mono
 import com.yiqiu.gycore.abox.ui.components.PathPickerDialog
 import com.yiqiu.gycore.abox.ui.components.PortChip
@@ -413,8 +414,10 @@ private fun ProfileEditorPage(
             )
         },
     ) { insets ->
-        Column(
-            Modifier.fillMaxSize().padding(insets).verticalScroll(bodyScroll).padding(16.dp),
+        AdaptiveScrollColumn(
+            modifier = Modifier.padding(insets),
+            maxWidth = 760.dp,
+            state = bodyScroll,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             OutlinedTextField(
@@ -454,17 +457,21 @@ private fun ProfileEditorPage(
             PortsField(ports = ports, onChange = { ports = it })
             InitField(init = init, onChange = { init = it })
             SharesField(vm = vm, shares = shares, onChange = { shares = it })
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = net, onCheckedChange = { net = it }, enabled = !busy)
-                Text(stringResource(R.string.containers_f_net_title))
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                AnimatedSwitch(checked = openNet, onCheckedChange = { openNet = it }, enabled = net && !busy)
-                Text(
-                    stringResource(R.string.network_open_title),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
+            // 三个开关统一「功能名在左、开关在右」，同组紧排、行间用细线分隔
+            ExpressiveSwitchRow(
+                title = stringResource(R.string.containers_f_net_title),
+                checked = net,
+                onCheckedChange = { net = it },
+                enabled = !busy,
+            )
+            ExpressiveDivider()
+            ExpressiveSwitchRow(
+                title = stringResource(R.string.network_open_title),
+                checked = openNet,
+                onCheckedChange = { openNet = it },
+                enabled = net && !busy,
+            )
+            ExpressiveDivider()
             HardwareDevSwitch(
                 checked = openDev,
                 onCheckedChange = { openDev = it },

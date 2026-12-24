@@ -26,6 +26,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.yiqiu.gycore.abox.R
 import com.yiqiu.gycore.abox.ui.AboxViewModel
+import com.yiqiu.gycore.abox.ui.AdaptivePage
+import com.yiqiu.gycore.abox.ui.adaptivePagePadding
 import com.yiqiu.gycore.abox.ui.components.Mono
 import kotlinx.coroutines.launch
 
@@ -72,15 +74,16 @@ fun ServiceLogScreen(
         },
         modifier = modifier,
     ) { insets ->
-        SelectionContainer {
-            Mono(
-                text.ifEmpty { "—" },
-                Modifier
-                    .fillMaxSize()
-                    .padding(insets)
-                    .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
-            )
+        AdaptivePage(Modifier.padding(insets), maxWidth = 1120.dp) {
+            SelectionContainer {
+                Mono(
+                    text.ifEmpty { "—" },
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(adaptivePagePadding()),
+                )
+            }
         }
     }
 }

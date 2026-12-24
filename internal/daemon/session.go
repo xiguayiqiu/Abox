@@ -177,7 +177,10 @@ func (h *holder) seedEnv(spec sessionSpec) []string {
 	if a := spec.acct; a != nil {
 		home, account = a.Home, a.Name
 	}
-	shell := h.envShell
+	shell := h.passwdShell(spec.acct)
+	if shell == "" {
+		shell = h.envShell
+	}
 	if shell == "" {
 		shell = "/bin/sh"
 	}

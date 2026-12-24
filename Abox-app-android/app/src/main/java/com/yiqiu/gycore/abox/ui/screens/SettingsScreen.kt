@@ -21,7 +21,9 @@ import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
 import androidx.compose.material3.MaterialTheme
 import com.yiqiu.gycore.abox.ui.components.AnimatedOutlinedButton
 import com.yiqiu.gycore.abox.ui.components.HardwareDevSwitch
-import com.yiqiu.gycore.abox.ui.components.AnimatedSwitch
+import com.yiqiu.gycore.abox.ui.components.ExpressiveDivider
+import com.yiqiu.gycore.abox.ui.components.ExpressiveOptionChip
+import com.yiqiu.gycore.abox.ui.components.ExpressiveSwitchRow
 import com.yiqiu.gycore.abox.ui.components.fieldFeedback
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -43,6 +45,7 @@ import com.yiqiu.gycore.abox.R
 import com.yiqiu.gycore.abox.TerminalSettingsActivity
 import com.yiqiu.gycore.abox.core.Language
 import com.yiqiu.gycore.abox.ui.AboxViewModel
+import com.yiqiu.gycore.abox.ui.AdaptiveScrollColumn
 import com.yiqiu.gycore.abox.ui.components.MCard
 import com.yiqiu.gycore.abox.ui.components.Mono
 import kotlinx.coroutines.launch
@@ -62,11 +65,13 @@ fun SettingsScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
     var suResult by remember { mutableStateOf("") }
     val scrollState = rememberScrollState()
 
-    Column(
+    AdaptiveScrollColumn(
         // imePadding 放在 verticalScroll 外层：键盘弹出时整个滚动区收缩，
         // 聚焦的输入框被推到键盘上方；不用 imeNestedScroll——它会把滚动手势
         // 反向作用到 IME（滚动到边界会弹键盘/收键盘），设置页的滚动不该控制键盘。
-        modifier.fillMaxSize().imePadding().verticalScroll(scrollState).padding(16.dp),
+        modifier = modifier.fillMaxSize().imePadding(),
+        maxWidth = 840.dp,
+        state = scrollState,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         MCard(title = stringResource(R.string.settings_group_look)) {
@@ -152,6 +157,7 @@ fun SettingsScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
             SwitchRow(stringResource(R.string.settings_use_su_title), settings.useSu) { v ->
                 vm.updateSettings { it.copy(useSu = v) }
             }
+            ExpressiveDivider()
 
             OutlinedTextField(
                 value = settings.aboxPath,
@@ -220,12 +226,13 @@ fun SettingsScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
             SwitchRow(stringResource(R.string.settings_default_net_title), settings.defaultNet) { v ->
                 vm.updateSettings { it.copy(defaultNet = v) }
             }
+            ExpressiveDivider()
             HardwareDevSwitch(
                 checked = settings.defaultOpenDev,
                 onCheckedChange = { v -> vm.updateSettings { it.copy(defaultOpenDev = v) } },
                 label = stringResource(R.string.settings_default_dev_title),
-                titleFirst = true,
             )
+            ExpressiveDivider()
             OutlinedTextField(
                 value = settings.defaultDns,
                 onValueChange = { v -> vm.updateSettings { it.copy(defaultDns = v) } },
@@ -240,28 +247,17 @@ fun SettingsScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
 /** 标题靠左、开关靠右：设置页里的开关都长这样，别一处左一处右。 */
 @Composable
 private fun SwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        AnimatedSwitch(checked = checked, onCheckedChange = onChange)
-    }
+    ExpressiveSwitchRow(title = title, checked = checked, onCheckedChange = onChange)
 }
 
 @Composable
 private fun LanguageChip(value: String, label: String, selected: Boolean, onClick: () -> Unit) {
-    if (selected) {
-        AnimatedButton(onClick = onClick) { Text(label) }
-    } else {
-        AnimatedOutlinedButton(onClick = onClick) { Text(label) }
-    }
+    ExpressiveOptionChip(label = label, selected = selected, onClick = onClick)
 }
 
 /**
  * 亮色模式主题色选择 chip：左侧一个色点（default 是 M3 紫），右侧文字标签。
- * 选中/未选中复用 LanguageChip 那套实体/描边按钮样式，交互反馈一致。
+ * 选中/未选中统一走 Android 17 风格选项芯片（选中填充并带 ✓）。
  */
 @Composable
 private fun ThemeColorChip(
@@ -270,29 +266,17 @@ private fun ThemeColorChip(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    val dot: @Composable () -> Unit = {
-        Box(
-            Modifier
-                .size(12.dp)
-                .clip(CircleShape)
-                .background(Color(color)),
-        )
-    }
-    if (selected) {
-        AnimatedButton(onClick = onClick) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                dot()
-                Text(label, modifier = Modifier.padding(start = 6.dp))
-            }
-        }
-    } else {
-        AnimatedOutlinedButton(onClick = onClick) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                dot()
-                Text(label, modifier = Modifier.padding(start = 6.dp))
-            }
-        }
-    }
+    ExpressiveOptionChip(
+        label = label,
+        selected = selected,
+        onClick = onClick,
+        leading = {
+            Box(
+                Modifier
+                    .size(12.dp)
+                    .clip(CircleShape)
+                    .background(Color(color)),
+            )
+        },
+    )
 }
-
-

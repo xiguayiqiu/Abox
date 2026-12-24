@@ -11,6 +11,7 @@
     <string name="terminal_settings_group_cursor">Cursor</string>
     <string name="terminal_settings_group_feedback">Feedback and buffer</string>
     <string name="terminal_settings_group_behavior">Behaviour</string>
+    <string name="terminal_settings_group_volume">Volume keys</string>
 
     <string name="terminal_settings_theme">Theme</string>
     <string name="terminal_settings_theme_auto">Follow system</string>
@@ -83,6 +84,10 @@
     <string name="terminal_settings_bell_volume_value">%1$d%%</string>
     <string name="terminal_settings_bell_vibration">Vibration strength</string>
     <string name="terminal_settings_bell_vibration_value">%1$d%%</string>
+
+    <string name="terminal_settings_volume_keys">Volume key action</string>
+    <string name="terminal_settings_volume_function">Use as function keys</string>
+    <string name="terminal_settings_volume_restore">Normal volume control</string>
 
     <string name="terminal_settings_scrollback">Scrollback limit</string>
     <string name="terminal_settings_scrollback_value">%1$d lines</string>

@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import com.yiqiu.gycore.abox.ui.AdaptiveScrollColumn
 import com.yiqiu.gycore.abox.ui.components.AnimatedIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -64,8 +65,8 @@ fun ProgramHelpScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         },
         modifier = modifier,
     ) { insets ->
-        Column(
-            Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(16.dp),
+        AdaptiveScrollColumn(
+            modifier = Modifier.padding(insets),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(

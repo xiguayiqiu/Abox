@@ -3,10 +3,13 @@ package com.yiqiu.gycore.abox.ui
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Info
@@ -18,6 +21,8 @@ import com.yiqiu.gycore.abox.ui.components.AnimatedIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -55,6 +60,15 @@ import com.yiqiu.gycore.abox.ui.screens.StatusScreen
 import kotlinx.coroutines.flow.filterNotNull
 
 private enum class Tab { STATUS, CONTAINERS, VMS, SETTINGS }
+
+private data class NavSpec(val tab: Tab, val icon: Int, val label: Int)
+
+private val NAV_ITEMS = listOf(
+    NavSpec(Tab.STATUS, R.drawable.ic_dashboard, R.string.nav_status),
+    NavSpec(Tab.CONTAINERS, R.drawable.ic_box, R.string.nav_containers),
+    NavSpec(Tab.VMS, R.drawable.ic_vm, R.string.nav_vms),
+    NavSpec(Tab.SETTINGS, R.drawable.ic_settings, R.string.nav_settings),
+)
 
 /**
  * 应用外壳：品牌条 + 三个页面 + 底部导航，与 Vue 版 App.vue 同构。
@@ -150,6 +164,8 @@ fun AboxApp(vm: AboxViewModel, onWelcomePending: () -> Unit = {}) {
     androidx.activity.compose.BackHandler(enabled = tab != Tab.STATUS) { tab = Tab.STATUS }
 
     val ctx = LocalContext.current
+    // 宽屏（平板、展开的折叠屏）改用左侧导航栏；窄屏仍是底部导航栏。
+    val wide = rememberWindowSizeInfo().isWide
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
@@ -176,43 +192,52 @@ fun AboxApp(vm: AboxViewModel, onWelcomePending: () -> Unit = {}) {
             )
         },
         bottomBar = {
-            NavigationBar {
-                NavigationBarItem(
-                    selected = tab == Tab.STATUS,
-                    onClick = { tab = Tab.STATUS },
-                    icon = { Icon(painterResource(R.drawable.ic_dashboard), null) },
-                    label = { Text(stringResource(R.string.nav_status)) },
-                )
-                NavigationBarItem(
-                    selected = tab == Tab.CONTAINERS,
-                    onClick = { tab = Tab.CONTAINERS },
-                    icon = { Icon(painterResource(R.drawable.ic_box), null) },
-                    label = { Text(stringResource(R.string.nav_containers)) },
-                )
-                NavigationBarItem(
-                    selected = tab == Tab.VMS,
-                    onClick = { tab = Tab.VMS },
-                    icon = { Icon(painterResource(R.drawable.ic_vm), null) },
-                    label = { Text(stringResource(R.string.nav_vms)) },
-                )
-                NavigationBarItem(
-                    selected = tab == Tab.SETTINGS,
-                    onClick = { tab = Tab.SETTINGS },
-                    icon = { Icon(painterResource(R.drawable.ic_settings), null) },
-                    label = { Text(stringResource(R.string.nav_settings)) },
-                )
+            if (!wide) {
+                NavigationBar {
+                    NAV_ITEMS.forEach { item ->
+                        NavigationBarItem(
+                            selected = tab == item.tab,
+                            onClick = { tab = item.tab },
+                            icon = { Icon(painterResource(item.icon), null) },
+                            label = { Text(stringResource(item.label)) },
+                        )
+                    }
+                }
             }
         },
     ) { insets ->
-        Column(Modifier.fillMaxSize().padding(insets)) {
-            // 设置读写异常在主界面也要看得见：丢了主题/语言的人未必会走到欢迎流程里去。
-            SettingsProblemBanner(problem, onDismiss = { vm.container.settings.acknowledgeProblem() })
-            val content = Modifier.fillMaxWidth().weight(1f)
-            when (tab) {
-                Tab.STATUS -> StatusScreen(vm, content)
-                Tab.CONTAINERS -> ContainersScreen(vm, content)
-                Tab.VMS -> VmsScreen(vm, content)
-                Tab.SETTINGS -> SettingsScreen(vm, content)
+        // consumeWindowInsets：底层已经用 padding(insets) 让出了顶栏/底栏，
+        // 页面里的 imePadding() 只需要补「键盘高度 - 已让出的底部内边距」，
+        // 否则键盘弹出时内容底部到键盘之间会多出一截底栏高度的空白。
+        Row(
+            Modifier
+                .fillMaxSize()
+                .padding(insets)
+                .consumeWindowInsets(insets),
+        ) {
+            Column(Modifier.fillMaxSize().weight(1f)) {
+                // 设置读写异常在主界面也要看得见：丢了主题/语言的人未必会走到欢迎流程里去。
+                SettingsProblemBanner(problem, onDismiss = { vm.container.settings.acknowledgeProblem() })
+                val content = Modifier.fillMaxWidth().weight(1f)
+                when (tab) {
+                    Tab.STATUS -> StatusScreen(vm, content)
+                    Tab.CONTAINERS -> ContainersScreen(vm, content)
+                    Tab.VMS -> VmsScreen(vm, content)
+                    Tab.SETTINGS -> SettingsScreen(vm, content)
+                }
+            }
+            if (wide) {
+                // 外层已经吃掉了系统栏 inset，这里不要再叠一层，否则导航栏会被顶下去
+                NavigationRail(windowInsets = WindowInsets(0, 0, 0, 0)) {
+                    NAV_ITEMS.forEach { item ->
+                        NavigationRailItem(
+                            selected = tab == item.tab,
+                            onClick = { tab = item.tab },
+                            icon = { Icon(painterResource(item.icon), null) },
+                            label = { Text(stringResource(item.label)) },
+                        )
+                    }
+                }
             }
         }
     }

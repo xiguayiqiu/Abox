@@ -171,6 +171,25 @@ data class InstanceRow(
     val isolation: InstanceIsolation? = null,
 )
 
+/** 容器内一条命令采集到的发行版/运行时信息（详情页的 fastfetch 风格数据）。 */
+data class ContainerInfo(
+    val os: String = "",
+    val kernel: String = "",
+    val arch: String = "",
+    val host: String = "",
+    val user: String = "",
+    val shell: String = "",
+    val uptimeSec: Long = 0,
+    val cpu: String = "",
+    val cores: Int = 0,
+    val memTotalKb: Long = 0,
+    val memAvailKb: Long = 0,
+    /** 容器里的包管理器名称，如 dpkg / apk / pacman / rpm。 */
+    val pkgManager: String = "",
+    /** 已安装软件包数量；读不到时为 0。 */
+    val pkgCount: Long = 0,
+)
+
 /** 环境总览：欢迎页与状态首页共用。 */
 data class EnvSummary(
     var aboxPath: String = "",

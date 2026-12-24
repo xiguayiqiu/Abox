@@ -7,6 +7,7 @@
     <string name="terminal_settings_group_cursor">光标</string>
     <string name="terminal_settings_group_feedback">反馈与缓冲</string>
     <string name="terminal_settings_group_behavior">行为</string>
+    <string name="terminal_settings_group_volume">音量键</string>
 
     <string name="terminal_settings_theme">主题</string>
     <string name="terminal_settings_theme_auto">跟随系统</string>
@@ -79,6 +80,10 @@
     <string name="terminal_settings_bell_volume_value">%1$d%%</string>
     <string name="terminal_settings_bell_vibration">振动强度</string>
     <string name="terminal_settings_bell_vibration_value">%1$d%%</string>
+
+    <string name="terminal_settings_volume_keys">音量键功能</string>
+    <string name="terminal_settings_volume_function">功能键</string>
+    <string name="terminal_settings_volume_restore">还原音量调节</string>
 
     <string name="terminal_settings_scrollback">滚动行上限</string>
     <string name="terminal_settings_scrollback_value">%1$d 行</string>

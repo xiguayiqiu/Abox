@@ -117,8 +117,14 @@ abox start alpine-rootfs -n alpine -net -fd 8080,3000  # 声明对外开放的�
   容器里没有这个人就直接拒绝启动并说明原因，不会等会话起不来才发现。留空就是 root。
 - **容器环境按标准 Linux 登录链路加载**：容器就绪后先抓一次登录环境（`/etc/environment`、
   `/etc/profile`、`/etc/profile.d`、`~/.profile`，bash 另补 `~/.bashrc`），`abox exec`、
-  `/etc/abox.init.d` 自启脚本和 arun 服务都在这份环境上跑；交互式 shell 自己读 profile/rc，
-  不会重复加载。profile 改完要重启实例，非交互命令才会看到新变量。
+  `/etc/abox.init.d` 自启脚本和 arun 服务都在这份环境上跑。交互式 shell 用哪个由
+  「`--shell` > 实例元数据 > 容器账号 `/etc/passwd` 里的登录 shell > 探测 bash/zsh/sh」决定，
+  默认不再无视 `chsh` 改过的登录 shell；启动时读全该 shell 的配置：bash 由 `/run/abox-bashrc`
+  按登录顺序读 `/etc/profile`、`/etc/bash.bashrc`、`~/.bash_profile`/`~/.bash_login`/`~/.profile`
+  再补 `~/.bashrc`（profile 已 source 过就不重复），每个文件只读一次；zsh 登录交互依次读
+  `.zshenv`/`.zprofile`/`.zshrc`/`.zlogin`；POSIX sh 登录读 `/etc/profile` 与 `~/.profile`；
+  fish 读自己的配置。`~/.vimrc` 由 vim 按 `HOME` 自行加载（会话的 `HOME` 与 `/etc/passwd`
+  一致）。改完配置后新开会话生效；非交互 `exec` 的变量快照要重启实例才更新。
 - `-fd 8080,3000` 声明这个实例对外开放哪些端口。**共享网络栈时容器与 Android 是同一个
   network namespace**，容器里的服务 `bind 0.0.0.0:<端口>` 就已经能被局域网直连——
   所以实例启动时 abox 会按 `-fd` 下发 iptables 规则：**局域网只放行声明的端口，未声明的

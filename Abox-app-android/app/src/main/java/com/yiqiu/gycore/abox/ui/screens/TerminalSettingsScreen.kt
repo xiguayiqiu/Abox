@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import com.yiqiu.gycore.abox.ui.AdaptiveScrollColumn
 import com.yiqiu.gycore.abox.ui.components.tapClick
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,16 +26,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import com.yiqiu.gycore.abox.ui.components.AnimatedIconButton
-import com.yiqiu.gycore.abox.ui.components.AnimatedSwitch
+import com.yiqiu.gycore.abox.ui.components.ExpressiveRadioButton
+import com.yiqiu.gycore.abox.ui.components.ExpressiveSlider
+import com.yiqiu.gycore.abox.ui.components.ExpressiveSwitchRow
 import com.yiqiu.gycore.abox.ui.components.fieldFeedback
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
 import androidx.compose.material3.TopAppBar
@@ -90,6 +92,7 @@ private const val SCROLLBACK_STEP = 500
 
 private val FONT_KEYS = listOf("monospace", "sans", "serif", "0xproto", "jetbrains")
 private val BELL_KEYS = listOf("silent", "vibrate", "sound")
+private val VOLUME_KEYS = TermPrefs.VOLUME_KEY_MODES
 private val THEME_KEYS = listOf("auto", "dark", "light")
 
 /**
@@ -137,6 +140,8 @@ fun TerminalSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     var bellVolume by remember { mutableIntStateOf(prefs.bellVolume) }
     var bellVibration by remember { mutableIntStateOf(prefs.bellVibration) }
     var keyHaptics by remember { mutableStateOf(prefs.keyHaptics) }
+    // 音量键行为：功能键（上=左栏、下=右栏）还是还原系统音量
+    var volumeKeys by remember { mutableStateOf(prefs.volumeKeys) }
     // 终端字体颜色：0 = 用主题默认；非 0 存的是 ARGB（与模拟器色板同一个形态）
     var foregroundColor by remember { mutableIntStateOf(prefs.foregroundColor) }
     var colorPickerOpen by remember { mutableStateOf(false) }
@@ -222,6 +227,14 @@ fun TerminalSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             }
         )
     }
+    val volumeKeyOptions = VOLUME_KEYS.map {
+        it to stringResource(
+            when (it) {
+                TermPrefs.VOLUME_VOLUME -> R.string.terminal_settings_volume_restore
+                else -> R.string.terminal_settings_volume_function
+            }
+        )
+    }
     val keyHapticsOptions = TermPrefs.KEY_HAPTICS_LEVELS.map {
         it to stringResource(
             when (it) {
@@ -246,8 +259,8 @@ fun TerminalSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         },
         modifier = modifier,
     ) { insets ->
-        Column(
-            Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(16.dp),
+        AdaptiveScrollColumn(
+            modifier = Modifier.padding(insets),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             MCard(title = stringResource(R.string.terminal_settings_group_appearance)) {
@@ -342,7 +355,7 @@ fun TerminalSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                     stringResource(R.string.terminal_settings_font_size),
                     stringResource(R.string.terminal_settings_font_size_value, fontSize),
                 )
-                Slider(
+                ExpressiveSlider(
                     value = fontSize.toFloat(),
                     onValueChange = { v ->
                         val n = v.toInt().coerceIn(TermPrefs.MIN_FONT, TermPrefs.MAX_FONT)
@@ -383,7 +396,7 @@ fun TerminalSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                         stringResource(R.string.terminal_settings_background_alpha),
                         stringResource(R.string.terminal_settings_background_alpha_value, backgroundAlpha),
                     )
-                    Slider(
+                    ExpressiveSlider(
                         value = backgroundAlpha.toFloat(),
                         onValueChange = { v ->
                             val n = v.toInt().coerceIn(
@@ -509,7 +522,7 @@ fun TerminalSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                     stringResource(R.string.terminal_settings_scrollback),
                     stringResource(R.string.terminal_settings_scrollback_value, scrollback),
                 )
-                Slider(
+                ExpressiveSlider(
                     value = scrollback.toFloat(),
                     onValueChange = { v ->
                         val n = snapToStep(v.toInt(), SCROLLBACK_STEP, SCROLLBACK_MIN, SCROLLBACK_MAX)
@@ -546,6 +559,18 @@ fun TerminalSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                         modifier = Modifier.padding(start = 6.dp),
                         contentPadding = PaddingValues(start = 10.dp, end = 4.dp),
                     ) { Text(stringResource(R.string.special_keys_edit)) }
+                }
+            }
+
+            MCard(title = stringResource(R.string.terminal_settings_group_volume)) {
+                // 终端 Activity 每次按键都现读 prefs.volumeKeys，回到终端即生效，不用重连
+                ChoiceRow(
+                    stringResource(R.string.terminal_settings_volume_keys),
+                    volumeKeys,
+                    volumeKeyOptions,
+                ) { v ->
+                    prefs.volumeKeys = v
+                    volumeKeys = v
                 }
             }
         }
@@ -590,7 +615,7 @@ private fun BellStrengthSlider(
     onPreview: () -> Unit,
 ) {
     FieldHead(label, valueText)
-    Slider(
+    ExpressiveSlider(
         value = value.toFloat(),
         onValueChange = { v -> onValue(v.toInt().coerceIn(0, 100)) },
         onValueChangeFinished = onPreview,
@@ -746,7 +771,7 @@ private fun <T> ChoiceRow(title: String, current: T, options: List<Pair<T, Strin
                                 .padding(vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            RadioButton(selected = value == current, onClick = {
+                            ExpressiveRadioButton(selected = value == current, onClick = {
                                 onSelect(value)
                                 open = false
                             })
@@ -827,25 +852,36 @@ private fun PresetThemeCard(
                 }
             }
         }
-        Text(
-            label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(top = 6.dp),
-        )
+        Row(
+            Modifier.padding(top = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (selected) {
+                Icon(
+                    Icons.Filled.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
     }
 }
 
 @Composable
 private fun SwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        AnimatedSwitch(checked = checked, onCheckedChange = onChange)
-    }
+    ExpressiveSwitchRow(
+        title = title,
+        checked = checked,
+        onCheckedChange = onChange,
+        modifier = Modifier.padding(vertical = 6.dp),
+    )
 }
 
 /** 把值对齐到步长上，并夹在区间里（独立版 snap() 的 Compose 版）。 */

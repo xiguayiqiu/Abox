@@ -11,6 +11,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import com.yiqiu.gycore.abox.ui.components.AnimatedButton
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
@@ -29,6 +31,7 @@ import com.yiqiu.gycore.abox.R
 import com.yiqiu.gycore.abox.abox.EnvSummary
 import com.yiqiu.gycore.abox.core.Versions
 import com.yiqiu.gycore.abox.ui.AboxViewModel
+import com.yiqiu.gycore.abox.ui.AdaptiveScrollColumn
 import com.yiqiu.gycore.abox.ui.components.InstallCard
 import com.yiqiu.gycore.abox.ui.components.ChipRow
 import com.yiqiu.gycore.abox.ui.components.MCard
@@ -40,6 +43,7 @@ import com.yiqiu.gycore.abox.ui.components.Tone
 import kotlinx.coroutines.launch
 
 /** 状态页：环境总览 + 三个计数 + 安装卡片，对应 Vue 版 StatusView。 */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StatusScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
     // 环境状态归 ViewModel 持有：安装卡片的「重新检查」也要刷它，两张卡片才不会各说一套
@@ -51,17 +55,30 @@ fun StatusScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
     // QEMU 虚拟机与第三方终端体检依赖 root，无 root 时这两张卡片不显示。
     val hasRoot = rootAvail == true
 
-    LaunchedEffect(Unit) {
-        vm.refreshRoot()
-        val ok = vm.rootAvailable.value == true
-        if (ok) {
-            vm.refreshEnv()
-            vm.refreshVmEnv()
+    var refreshing by remember { mutableStateOf(false) }
+    suspend fun refresh() {
+        refreshing = true
+        try {
+            vm.refreshRoot()
+            if (vm.rootAvailable.value == true) {
+                vm.refreshEnv()
+                vm.refreshVmEnv()
+            }
+        } finally {
+            refreshing = false
         }
     }
 
-    Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+    LaunchedEffect(Unit) { refresh() }
+
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = { scope.launch { refresh() } },
+        modifier = modifier,
+    ) {
+    AdaptiveScrollColumn(
+        modifier = Modifier.fillMaxSize(),
+        maxWidth = 840.dp,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -137,6 +154,7 @@ fun StatusScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
             QemuRuntimeCard(vm)
             OtherTerminalsCard(vm)
         }
+    }
     }
 }
 

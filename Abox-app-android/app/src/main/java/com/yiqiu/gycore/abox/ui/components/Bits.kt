@@ -63,7 +63,7 @@ fun MCard(
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         // 页面背景与 surfaceContainerLow 只差一档，浅蓝底下去掉后卡片几乎看不出边界；
         // 抬一级底色再描一条 outlineVariant，轮廓靠描边而不是靠阴影。

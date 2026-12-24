@@ -412,6 +412,185 @@ class AboxCli(
     }
 
     /**
+     * 一次 su 批量量多个目录的占用（KB 四舍五入成字节）。
+     *
+     * rootfs 可能有几 GB，du 要走一遍目录树，所以放在后台协程里做，不阻塞卡片先画出来。
+     * 每个路径独立算，目录不存在或没权限时那一项缺席，卡片显示「占用计算中…」。
+     */
+    suspend fun dirSizes(paths: List<String>): Map<String, Long> {
+        val uniq = paths.filter { it.isNotBlank() }.distinct()
+        if (uniq.isEmpty()) return emptyMap()
+        val script = buildString {
+            uniq.forEachIndexed { i, p ->
+                append("echo \"@@SZ").append(i).append(" \$(du -sk ")
+                    .append(Paths.quote(p))
+                    .append(" 2>/dev/null | awk '{print \$1}')\";\n")
+            }
+        }
+        val r = shell.run(script, 180)
+        if (r.failure != null || r.exitCode != 0) return emptyMap()
+        val out = LinkedHashMap<String, Long>()
+        val re = Regex("^@@SZ(\\d+)\\s+(\\d+)$")
+        r.stdout.lineSequence().forEach { line ->
+            val m = re.matchEntire(line.trim()) ?: return@forEach
+            val idx = m.groupValues[1].toIntOrNull() ?: return@forEach
+            val kb = m.groupValues[2].toLongOrNull() ?: return@forEach
+            uniq.getOrNull(idx)?.let { out[it] = kb * 1024 }
+        }
+        return out
+    }
+
+    /**
+     * 读容器里的发行版/运行时信息（详情页用）：一次 exec 调用采集一组 key=value 行。
+     *
+     * 脚本只用 POSIX sh + 常见工具，Alpine(busybox) 也能跑；某个字段的工具不存在时
+     * 整行缺席，界面显示「—」而不是让整页失败。
+     */
+    suspend fun containerInfo(name: String): Outcome<ContainerInfo> {
+        if (name.isEmpty()) return Outcome.fail(tr[R.string.abox_missing_alias])
+        val script = listOf(
+            "echo os=\$(grep '^PRETTY_NAME=' /etc/os-release 2>/dev/null | head -1 | cut -d= -f2- | tr -d '\"')",
+            "echo kernel=\$(uname -sr 2>/dev/null)",
+            "echo arch=\$(uname -m 2>/dev/null)",
+            "echo host=\$(uname -n 2>/dev/null)",
+            "echo user=\$(id -un 2>/dev/null || id -u 2>/dev/null)",
+            "echo shell=\${SHELL:-/bin/sh}",
+            "echo uptime=\$(cut -d. -f1 /proc/uptime 2>/dev/null)",
+            "c=\$(sed -n 's/^model name[^:]*: *//p' /proc/cpuinfo 2>/dev/null | head -1); [ -z \"\$c\" ] && c=\$(sed -n 's/^Hardware[^:]*: *//p' /proc/cpuinfo 2>/dev/null | head -1); echo cpu=\$c",
+            "echo cores=\$(grep -c ^processor /proc/cpuinfo 2>/dev/null)",
+            "echo mem_total=\$(awk '/^MemTotal:/{print \$2}' /proc/meminfo 2>/dev/null)",
+            "a=\$(awk '/^MemAvailable:/{print \$2}' /proc/meminfo 2>/dev/null); [ -z \"\$a\" ] && a=\$(awk '/^MemFree:/{print \$2}' /proc/meminfo 2>/dev/null); echo mem_avail=\$a",
+            // 包管理器与已安装数量：按常见发行版的包管理器依次探测，只取第一个命中的。
+            // 数量用 wc -l 统计列表行数，输出统一成纯数字（读失败时为空）。
+            "mgr=; cnt=; " +
+                "if command -v dpkg-query >/dev/null 2>&1; then mgr=dpkg; cnt=\$(dpkg-query -W 2>/dev/null | wc -l); " +
+                "elif command -v apk >/dev/null 2>&1; then mgr=apk; cnt=\$(apk info 2>/dev/null | wc -l); " +
+                "elif command -v pacman >/dev/null 2>&1; then mgr=pacman; cnt=\$(pacman -Q 2>/dev/null | wc -l); " +
+                "elif command -v rpm >/dev/null 2>&1; then mgr=rpm; cnt=\$(rpm -qa 2>/dev/null | wc -l); " +
+                "elif command -v xbps-query >/dev/null 2>&1; then mgr=xbps; cnt=\$(xbps-query -l 2>/dev/null | wc -l); " +
+                "elif command -v opkg >/dev/null 2>&1; then mgr=opkg; cnt=\$(opkg list-installed 2>/dev/null | wc -l); " +
+                "elif command -v eopkg >/dev/null 2>&1; then mgr=eopkg; cnt=\$(eopkg list-installed 2>/dev/null | wc -l); " +
+                "fi; echo pkg_mgr=\$mgr; echo pkg_count=\$cnt",
+        ).joinToString("; ")
+        val r = exec(name, script)
+        if (!r.ok) return Outcome.fail(r.error ?: tr[R.string.abox_exec_failed])
+        val obj = r.data as? JsonObject ?: return Outcome.fail(tr[R.string.abox_bad_output])
+        val payload = runCatching { json.decodeFromJsonElement(ExecPayload.serializer(), obj) }.getOrNull()
+            ?: return Outcome.fail(tr[R.string.abox_bad_output])
+        if (payload.code != 0 && payload.stdout.isBlank()) {
+            return Outcome.fail(payload.stderr.ifBlank { tr[R.string.containers_detail_unavailable] })
+        }
+        val map = payload.stdout.lineSequence()
+            .map { it.trim() }
+            .filter { it.contains('=') }
+            .associate { line ->
+                val i = line.indexOf('=')
+                line.substring(0, i).trim() to line.substring(i + 1).trim()
+            }
+        return Outcome.ok(
+            ContainerInfo(
+                os = map["os"].orEmpty(),
+                kernel = map["kernel"].orEmpty(),
+                arch = map["arch"].orEmpty(),
+                host = map["host"].orEmpty(),
+                user = map["user"].orEmpty(),
+                shell = map["shell"].orEmpty(),
+                uptimeSec = map["uptime"]?.toLongOrNull() ?: 0L,
+                cpu = map["cpu"].orEmpty(),
+                cores = map["cores"]?.toIntOrNull() ?: 0,
+                memTotalKb = map["mem_total"]?.toLongOrNull() ?: 0L,
+                memAvailKb = map["mem_avail"]?.toLongOrNull() ?: 0L,
+                pkgManager = map["pkg_mgr"].orEmpty(),
+                pkgCount = map["pkg_count"]?.toLongOrNull() ?: 0L,
+            ),
+        )
+    }
+
+    /**
+     * 备份停止状态的容器：`abox backup -r <rootfs> -n <别名> -o <归档> [--gz]`。
+     *
+     * 输出文件由调用方决定（默认 /sdcard/Abox/Backups/<别名>.tar.xz）；父目录由 root 侧
+     * 顺手 mkdir -p。备份可能跑很久，进度走 ABOX_PROGRESS 行。
+     */
+    suspend fun backupContainer(
+        name: String,
+        source: String,
+        out: String,
+        gzip: Boolean,
+        onPercent: (Int) -> Unit,
+    ): Outcome<String> {
+        if (name.isEmpty() || source.isEmpty() || out.isEmpty()) {
+            return Outcome.fail(tr[R.string.abox_name_source_required])
+        }
+        if (!validAliasName(name)) return Outcome.fail(tr[R.string.abox_alias_rule])
+        val b = bin.detect()
+        if (b.isEmpty()) return Outcome.fail(tr[R.string.abox_bin_unavailable])
+        if (!supportsTransfer(b)) return Outcome.fail(tr[R.string.abox_transfer_cmd_missing])
+        val parent = out.substringBeforeLast('/', "")
+        val args = mutableListOf("backup", "-r", source, "-n", name, "-o", out)
+        if (gzip) args.add("--gz")
+        val call = (listOf(Paths.quote(b)) + args.map { Paths.quote(it) }).joinToString(" ")
+        val script = if (parent.isNotEmpty()) "mkdir -p ${Paths.quote(parent)}; $call" else call
+        val r = shell.runStreamingLines(script, 6 * 60 * 60) { line ->
+            progressPercent(line)?.let(onPercent)
+        }
+        if (r.failure != null) {
+            return Outcome.fail(tr[R.string.abox_abox_exec_failed, describe(r.failure)])
+        }
+        if (r.exitCode != 0) return Outcome.fail(errorLine(r.stderr, r.stdout), r.exitCode)
+        return Outcome.ok(out, tr[R.string.transfer_backup_done, out])
+    }
+
+    /**
+     * 校验并导入 Abox 备份：`abox import <归档> <目标目录> -n <别名>`。
+     * 归档没有 backup.txt / 指纹不符 / SHA-256 不一致都会失败，且不会留下半个 rootfs。
+     */
+    suspend fun importContainer(
+        archive: String,
+        name: String,
+        dst: String,
+        onPercent: (Int) -> Unit,
+    ): Outcome<String> {
+        if (archive.isEmpty() || dst.isEmpty()) return Outcome.fail(tr[R.string.abox_pick_source])
+        if (!validAliasName(name)) return Outcome.fail(tr[R.string.abox_alias_rule])
+        val b = bin.detect()
+        if (b.isEmpty()) return Outcome.fail(tr[R.string.abox_bin_unavailable])
+        if (!supportsTransfer(b)) return Outcome.fail(tr[R.string.abox_transfer_cmd_missing])
+        val args = listOf("import", archive, dst, "-n", name)
+        val call = (listOf(Paths.quote(b)) + args.map { Paths.quote(it) }).joinToString(" ")
+        val r = shell.runStreamingLines(call, 6 * 60 * 60) { line ->
+            progressPercent(line)?.let(onPercent)
+        }
+        if (r.failure != null) {
+            return Outcome.fail(tr[R.string.abox_abox_exec_failed, describe(r.failure)])
+        }
+        if (r.exitCode != 0) return Outcome.fail(errorLine(r.stderr, r.stdout), r.exitCode)
+        return Outcome.ok(dst, tr[R.string.transfer_import_done, dst])
+    }
+
+    /**
+     * 落点二进制是否带 `backup -r` / `import` 子命令。
+     *
+     * 旧版 abox 没有这两个命令，而 cobra 会把 `backup -r ...` 当成根命令的 flag 解析，
+     * 报出一句莫名其妙的 unknown shorthand flag；这里先探一下，缺命令时直接提示升级二进制。
+     * 不能只判 `backup --help` 的退出码：旧二进制的根命令认 --help，会照常打印根帮助并退 0。
+     */
+    private suspend fun supportsTransfer(b: String): Boolean {
+        val r = shell.run(Paths.quote(b) + " backup --help", 15)
+        val text = r.stdout + r.stderr
+        return r.ok && text.contains("abox backup") && text.contains("--rootfs")
+    }
+
+    /** 从流式输出里取第一条像样的错误行：跳过进度行与空行，去掉 abox: 前缀。 */
+    private fun errorLine(vararg texts: String): String =
+        texts.asSequence()
+            .flatMap { it.lineSequence() }
+            .map { it.trim() }
+            .firstOrNull { it.isNotEmpty() && !it.startsWith(PROGRESS_PREFIX) }
+            ?.removePrefix("abox: ")
+            .orEmpty()
+
+    /**
      * 删掉方案记录的 rootfs 落点（解包出来的目录）。
      *
      * 之前只认 `ABOX_HOME` 底下的路径，可解包区在 `/data/local/Abox/Roofs`——

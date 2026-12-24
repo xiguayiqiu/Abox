@@ -209,7 +209,7 @@ fun AnimatedTextButton(
     )
 }
 
-/** 带按压缩放动画的开关。Material3 自带滑块滑动/轨迹变色过渡，这里叠加统一按压反馈。 */
+/** 开关：统一走 Android 17（M3 Expressive）的 [ExpressiveSwitch] 样式。 */
 @Composable
 fun AnimatedSwitch(
     checked: Boolean,
@@ -217,28 +217,11 @@ fun AnimatedSwitch(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) Motion.PressScale else 1f,
-        animationSpec = if (pressed) Motion.pressIn() else Motion.pressOut(),
-        label = "switch-scale",
-    )
-    val alpha by animateFloatAsState(
-        targetValue = if (pressed) Motion.PressAlpha else 1f,
-        animationSpec = if (pressed) Motion.pressIn() else Motion.pressOut(),
-        label = "switch-alpha",
-    )
-    Switch(
+    ExpressiveSwitch(
         checked = checked,
         onCheckedChange = onCheckedChange,
-        modifier = modifier.graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-            this.alpha = alpha
-        },
+        modifier = modifier,
         enabled = enabled,
-        interactionSource = interactionSource,
     )
 }
 

@@ -5,6 +5,7 @@ import android.os.Build
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -17,7 +18,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 // 与 Wails 版 style.css 的 --m3-* 令牌逐一对齐（M3 baseline purple），
 // 换原生后视觉不用重新调，用户看到的配色不变。
@@ -449,8 +452,16 @@ val SuccessDark = Color(0xFF9ED889)
 val WarningLight = Color(0xFF8A5D00)
 val WarningDark = Color(0xFFFAC468)
 
-/** settings.theme：system / light / dark。 */
-fun darkModeFor(theme: String, systemDark: Boolean): Boolean = when (theme) {
+// Android 17（M3 Expressive）形状层级：控件/卡片/弹窗比 M3 基线更圆润
+private val AboxShapes = Shapes(
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(28.dp),
+)
+
+/** settings.theme：system / light / dark。 */fun darkModeFor(theme: String, systemDark: Boolean): Boolean = when (theme) {
     "light" -> false
     "dark" -> true
     else -> systemDark
@@ -536,6 +547,7 @@ fun AboxTheme(
     CompositionLocalProvider(LocalContentColor provides contentColor) {
         MaterialTheme(
             colorScheme = colorScheme,
+            shapes = AboxShapes,
             typography = Typography(),
             content = content,
         )

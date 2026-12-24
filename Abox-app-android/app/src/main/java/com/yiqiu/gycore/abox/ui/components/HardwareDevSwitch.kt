@@ -1,20 +1,14 @@
 package com.yiqiu.gycore.abox.ui.components
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import com.yiqiu.gycore.abox.R
 
 /**
@@ -31,7 +25,6 @@ fun HardwareDevSwitch(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     label: String = stringResource(R.string.containers_f_dev_title),
-    titleFirst: Boolean = false,
 ) {
     var asking by remember { mutableStateOf(false) }
 
@@ -43,25 +36,13 @@ fun HardwareDevSwitch(
         }
     }
 
-    if (titleFirst) {
-        Row(
-            modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-            AnimatedSwitch(checked = checked, onCheckedChange = onSwitch, enabled = enabled)
-        }
-    } else {
-        Row(
-            modifier,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            AnimatedSwitch(checked = checked, onCheckedChange = onSwitch, enabled = enabled)
-            Text(label, style = MaterialTheme.typography.bodyMedium)
-        }
-    }
+    ExpressiveSwitchRow(
+        title = label,
+        checked = checked,
+        onCheckedChange = onSwitch,
+        modifier = modifier,
+        enabled = enabled,
+    )
 
     if (asking) {
         AlertDialog(

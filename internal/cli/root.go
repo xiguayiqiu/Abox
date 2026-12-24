@@ -122,6 +122,8 @@ ColorOS/OxygenOS 设备在 eBPF 层丢掉容器 netns 的流量，做出来也�
 		withGroup(newPsCmd(), "instance"),
 		withGroup(newStatusCmd(), "instance"),
 		withGroup(newNetCmd(), "instance"),
+		withGroup(newBackupCmd(), "instance"),
+		withGroup(newImportCmd(), "image"),
 		withGroup(newExecCmd(), "use"),
 		withGroup(newEnterCmd(), "use"),
 		withGroup(newShellCmd(), "use"),

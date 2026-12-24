@@ -7,9 +7,98 @@ App 的 `+pN`（如 `0.3+p1`）只是 App 自己的修订号，不参与 abox �
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 ---
+# 2026-12-24（App 0.3.4+p12：宽屏导航栏移到右侧）
+
+### 调整
+- `AboxApp.kt`：宽屏（平板/横屏）下的 `NavigationRail` 从内容左侧移到右侧；窄屏仍为底部 `NavigationBar`。
+
+---
+# 2026-12-24（Abox v0.3.8.4 / App 0.3.4+p11：交互 shell 自动加载登录环境与 dotfiles）
+
+### 修复
+- **交互 shell 自动加载 profile / .bashrc / .zshrc**：
+  - 选择交互 shell 时新增「容器账号 `/etc/passwd` 里的登录 shell」这一级（`--shell` > 实例元数据 >
+    `/etc/passwd` > 探测 bash/zsh/sh），`chsh` 改成 zsh 的账号不再被强行拉回 bash；
+    `/sbin/nologin`、`/bin/false` 这类不可登录 shell 会被跳过。
+  - **bash 的 `~/.bashrc` 以前不会被读**：旧实现以 `bash -l` 启动（登录 bash 只读
+    `~/.bash_profile`/`~/.bash_login`/`~/.profile`，Alpine、极简 rootfs 等不在 profile 里
+    source `~/.bashrc`，别名、PATH、提示符就全不生效）。现在由 abox 在容器 `/run/abox-bashrc`
+    生成只读启动脚本，改用 `bash --rcfile /run/abox-bashrc -i` 启动：按登录顺序读
+    `/etc/profile`、`/etc/bash.bashrc`、`~/.bash_profile`/`~/.bash_login`/`~/.profile`，
+    最后补 `~/.bashrc`；profile 已经 source 过就不重复读，每个文件只读一次。
+  - zsh 登录交互依次读 `.zshenv`/`.zprofile`/`.zshrc`/`.zlogin`；POSIX sh/dash/ash 登录读
+    `/etc/profile` 与 `~/.profile`；fish 读自己的配置。会话的 `SHELL` 与 `HOME` 均按容器账号的
+    `/etc/passwd` 给，vim 据此加载 `~/.vimrc`。
+  - 登录环境抓取（供 `exec`/自启/arun 使用）同样优先使用账号的登录 shell（仅限可兼容抓取的
+    POSIX 类 shell）。
+  - 新增 `internal/daemon/shellinit_test.go`：覆盖 passwd 登录 shell 选择、`--shell` 覆盖、
+    nologin 跳过、bash 启动脚本单次加载。
+- **版本号**：abox 二进制 `v0.3.8.4`，App `0.3.4+p11`（versionCode 323），`MIN_ABOX_VERSION` 同步到 `v0.3.8.4`。
+
+---
+# 2026-12-24（Abox v0.3.8.3 / App 0.3.4+p10：终端软件源边栏、容器备份与导入）
+
+### 新增
+- **终端右侧边栏：检测发行版并切换软件源**：终端顶栏新增地球图标按钮，从右侧滑出面板；
+  自动读取容器 `/etc/os-release` 并按可用命令识别包管理器（apt / apk / pacman / dnf / xbps），
+  列出 TUNA、USTC、阿里云、腾讯云、华为云等镜像源，点击即可改写对应配置（apt 支持
+  `*.list` 与 deb822 `*.sources`，apk 改 `/etc/apk/repositories`，pacman 重写 mirrorlist，
+  dnf 注释 mirrorlist/metalink 改 baseurl，xbps 改 voidlinux 源）。首次切换前把原始配置备份到
+  容器内 `/etc/abox/mirror-backup/`，面板底部「恢复默认软件源」可一键拷回并清理备份目录；
+  检测与替换均忽略注释行，避免把被注释的地址误判成当前源。返回手势优先关闭右侧边栏。
+- **容器备份（`abox backup`）**：停止状态的容器卡片新增「备份」按钮，可选 `tar.xz` 或 `tar.gz`
+  格式，默认输出到手机存储 `Abox/Backups/<别名>.tar.xz`。CLI 子命令为
+  `abox backup -n <别名> [-r <rootfs>] [-o <输出>] [--gz]`，打包时在压缩包内第一个条目写入
+  `backup.txt`，记录格式版本、别名、来源路径、创建时间、`fingerprint`
+  （sha256(格式+版本+别名+来源+创建时间)）、目录树内容 `sha256`、条目数与总字节数；
+  归档先写临时文件再原子改名，打包过程中内容变化会直接报错。
+- **容器导入（`abox import`）**：容器页顶部新增「导入」，选择压缩包并输入目标别名；导入前先只读
+  扫描 `backup.txt` 校验格式与指纹，缺少该文件或指纹不匹配（普通 rootfs 压缩包、被篡改的备份）
+  直接拒绝；解包到 `<目标>.importing` 临时目录并重算目录树哈希与 `backup.txt` 比对（常量时间），
+  校验通过才原子改名为正式 rootfs，失败清理临时目录不留下半成品。成功后自动保存为同名方案。
+- **备份/导入进度与后台运行**：两个操作都在 dataSync 前台服务中执行，弹出不可点击空白关闭的
+  进度对话框；按返回手势不取消任务，而是转入通知栏继续显示实时进度，完成后弹出结果通知
+  （成功/失败），通知栏点击可回到 App。任务期间容器列表会自动刷新，导入完成的方案会立即出现。
+- **备份/导入对话框精简与导入目录修复**：去掉两个确认框里的说明段落；目录选择器打开时若起始目录
+  还不存在（如尚未备份过，`Abox/Backups` 未创建），自动回退到最近一个存在的上级目录，不再直接
+  显示 `ls: ... No such file or directory`。
+- **修复设备上旧二进制导致备份报 `unknown shorthand flag: 'r' in -r`**：App 不会随覆盖安装自动替换
+  已装的 `abox` 二进制，旧版没有 `backup`/`import` 子命令时 cobra 会把参数当根命令选项解析，报出
+  难以理解的一句 flag 错误。现在把 abox 二进制版本升到 `v0.3.8.2`，并把 App 要求的
+  `MIN_ABOX_VERSION` 抬到 `v0.3.8.2`，启动时会明确提示升级内置二进制；备份/导入执行前也会先探测
+  `backup -r` 能力，缺命令时直接提示到「设置 → 安装」升级，不再暴露原始 flag 报错。
+- **终端音量键可配置**：终端设置新增「音量键」分组，可选「功能键」（上音量键开关左侧会话边栏，
+  下音量键开关右侧工具边栏，不再调系统音量，沿用旧默认行为）或「还原音量调节」（按键交还系统音量）；
+  切回终端即生效，无需重连。
+- **右侧边栏改为折叠分组**：软件源面板改成可折叠的「组头 + 组体」结构（点标题行收起/展开，箭头
+  旋转提示状态），面板标题改为「工具」，后续新功能按同一结构往下追加；本地 shell / 虚拟机控制台
+  下打开右侧栏会直接显示不可用提示。
+- **导入失败提示不再暴露校验细节**：错误信息去掉校验文件名及字段、指纹、SHA-256 等细节，缺失时统一提示
+  「没有校验文件，无法导入」，其余失败统一提示「备份校验失败…无法导入」，CLI 帮助文案同步隐去校验格式。
+- **备份/导入前自动升级旧二进制**：覆盖安装 App 不会替换设备上已装的 abox，用户点了「暂不升级」后旧版仍会
+  给出旧提示。现在执行备份/导入前先探测设备二进制版本，低于要求时自动用 APK 内置版本重装一次再继续。
+- **首页、容器、虚拟机支持下拉刷新**：三个页面接入 Material 3 PullToRefreshBox，下拉即可重新探测环境/实例/虚拟机状态并显示刷新指示。
+- **容器详情页样式优化**：头部改为带主色渐变的突出主卡（大徽标 + 别名 + 登录身份 + 发行版），CPU/运行时间/软件包数/占用改为大号指标块，内存增加使用率进度条，系统信息改为标签在上、值在下的分组卡片，路径单独以等宽卡片展示。
+- **容器详情页实时刷新**：打开详情页后每 2 秒自动轮询容器内指标（CPU、内存、运行时间、软件包数等），无需手动点刷新；目录占用等慢数据只在进入/手动刷新时重算。
+- **容器详情页去掉运行时间**：该值取自 Android 系统，并非容器自身运行时间，避免误导；CPU 与软件包数量并排，占用改为独立信息行。
+- **软件源切换覆盖云仓库全部发行版与五家内置镜像**：内置清华 TUNA、中科大 USTC、上海交大 SJTUG、
+  阿里云、腾讯云五家镜像，按每个发行版在各站的真实仓库路径逐个核对后配置（如各站 Rocky 目录名不同、
+  SJTUG 的 Fedora 在 /fedora/linux、阿里云 Mint 在 /linuxmint-packages、openSUSE Tumbleweed 阿里云
+  未同步等），只显示该发行版实际可用的镜像；新增对 openSUSE（zypper）、Gentoo（portage）、
+  OpenWrt（opkg 与新版 apk）、Slackware（slackpkg）、NixOS（substituters）以及 ARM 版 Arch Linux
+  （archlinuxarm）、Devuan、Linux Mint、CachyOS 等的检测与改写支持。
+- **修复 Rocky Linux 等 DNF 发行版换源后 404**：Rocky 仓库的 `$contentdir` 会展开成 `pub/rocky`，各镜像站目录又不同（USTC 为 `/rocky`，阿里云/华为云为 `/rockylinux`）；现在按目标镜像站整体改写为正确前缀，并修复已被改坏的 `/rockylinux/pub/rocky` 配置；ROCKY 下隐藏没有同步的 TUNA 源。
+- **界面不写功能描述**：设置项只保留名称与控件，不再附带说明/提示文案；终端设置「音量键」的映射提示已删除。
+- **版本号**：abox 二进制 `v0.3.8.3`，App `0.3.4+p10`（versionCode 322）。
+
+---
 # 2026-12-24（Abox v0.3.8.1 / App 0.3.4+p1）
 
 ### 变更
+- **修复设置页弹出软键盘后内容与键盘之间的大片空白**：主界面 Scaffold 已为底部导航栏预留内边距，设置页的 imePadding 又叠加了完整键盘高度，导致多出一截底栏高度的空白；在 AboxApp 内容容器上增加 consumeWindowInsets(insets)，使 imePadding 只补足差额。
+- **容器详情新增软件包管理系统信息**：详情页原先把包数量与包管理器拼成一个字符串，现拆成「软件包管理器」与「软件包数量」两行；`ContainerInfo` 改为独立字段 `pkgManager` / `pkgCount`，采集脚本依次探测 dpkg / apk / pacman / rpm / xbps / opkg / eopkg 并统计已安装数量。
+- **全应用适配平板 / 折叠屏 / 高 DPI 设备**：新增 `ui/Adaptive.kt`（基于 LocalConfiguration 的窗口宽度三档分级，无需新依赖），手机/平板/折叠屏按 <600 / 600-840 / >=840dp 响应；主界面宽屏改左侧 NavigationRail、窄屏保留底部 NavigationBar；容器与虚拟机列表在宽屏改自适应多列网格（270dp 最小列宽，底部留 88dp 避开 FAB）；所有页面统一限宽居中（表单 760、常规 840、列表/日志 1120dp）并按宽屏放宽页边距至 24dp；欢迎页 640dp、同意页 680dp 居中；开关选项芯片高度改为 heightIn 以适配大字体；终端特殊按键行在宽屏上限宽 560dp 居中、会话抽屉放宽至 320dp；Manifest 显式声明 resizeableActivity。
+- **全应用选项控件升级为 Android 17（Material 3 Expressive）样式**：开关改为 52×32 胶囊轨道 + 弹性形变滑块（16/24/28dp，开/关显示 ✓/✕）；复选框/单选框改为 20dp 主色填充 + ✓；滑块改为 16dp 粗轨道 + 44×4dp 竖向胶囊把手；语言/主题/配色/虚拟机参数等互斥选项统一为带 ✓ 的选项芯片；所有开关统一「名称在左、开关在右」；全局形状层级调整为更圆润的 16/20/28dp，按压反馈改用 M3 弹性弹簧。
 - **默认不再把 Android 的 `/dev` 绑定进容器**：此前容器启动时总是把宿主 `/dev` 整棵 bind
   进容器，容器里的 root 能看到块设备、loop/dm、`/dev/bus/usb`、蓝牙与无线网卡等全部 Android
   设备节点。现在默认改为在容器 `/dev` 挂一份独立 tmpfs，只创建最小标准字符设备集
@@ -31,6 +120,10 @@ App 的 `+pN`（如 `0.3+p1`）只是 App 自己的修订号，不参与 abox �
   确认后才真正打开，取消保持关闭；从开切换到关不拦。两处共用 `HardwareDevSwitch` 组件。
 - **首页 QEMU 运行时卡片去掉「Android 虚拟化（pKVM + AVF）」一行**：不再在运行时卡片展示 pKVM + AVF 支持状态与详情，对应字符串一并删除。
 - **首页 QEMU 运行时卡片重排**：标题右侧直接显示「已就绪 / 未安装」状态；正文改为与安装卡片一致的「标签靠左 + 胶囊靠右」逐行布局：加速方式（KVM/TCG）、宿主架构（必要时带默认兜底架构）、客户机架构、目录共享（9p）、安装目录（等宽路径单独占行）；重装/卸载仍在卡片底部，卸载确认浮窗改为返回键不误关。不再展示 `QEMU emulator version ...` 版本原文。
+- **容器页卡片合并**：已保存方案与同名实例按别名合并成同一张卡片，不再分「实例列表」和「已保存方案」两个分区；启动/停止、终端、服务、网络、详情、编辑、删除方案、装入 arun 都在这一张卡片里完成。运行中展示停止/终端/服务/网络/详情，停止后展示启动/终端/编辑/删除方案/装入 arun；有方案时启动直接沿用方案里的全部设置。
+- **容器卡片增加发行版 logo**：按别名与来源路径识别发行版，复用 `DistroBadge` 的 18 个发行版图标，认不出时退回品牌色缩写徽标。
+- **容器卡片显示 rootfs 占用**：后台一次 `su` 批量 `du -sk` 统计各 rootfs 目录大小，卡片上显示「占用 x MiB/GiB」，未算出时先显示「占用计算中…」，失败显示「占用未知」。
+- **运行中容器新增「详情」页**：整页 fastfetch 风格概览——大号发行版 logo、`user@host`、发行版、内核、架构、Shell、运行时间、CPU、内存、软件包数量、根目录占用与来源路径；数据靠一次 `abox exec` 进容器采集，仅运行中的容器显示「详情」入口，可手动重新读取。
 - **版本号**：abox 二进制 `v0.3.8.1`，App `0.3.4+p1`（versionCode 313）。
 
 ---

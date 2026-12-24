@@ -28,6 +28,7 @@
     <string name="abox_name_source_required">The alias and the source path cannot be empty</string>
     <string name="abox_pick_source">Choose a rootfs source first</string>
     <string name="abox_rootfs_cmd_missing">Every abox on this device is too old to have the rootfs command: run Install in the Install card to refresh the bundled binary, then try again</string>
+    <string name="abox_transfer_cmd_missing">The abox binary on this device is too old to support backup/import: upgrade the abox binary in Settings → Install, then try again</string>
     <!-- 1=dst -->
     <string name="abox_unpacked">Unpacked to %1$s</string>
 

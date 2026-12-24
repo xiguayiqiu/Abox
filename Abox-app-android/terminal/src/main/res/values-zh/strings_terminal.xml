@@ -35,4 +35,22 @@
     <string name="local_shell_no_root">没有 root 权限，只能使用普通 shell。</string>
     <!-- 虚拟机控制台（abox vm console -n <别名>） -->
     <string name="vm_console_title">%1$s · 虚拟机控制台</string>
+
+    <!-- 右侧工具侧边栏（折叠分组）与软件源 -->
+    <string name="tools_title">工具</string>
+    <string name="mirrors_title">软件源</string>
+    <string name="mirrors_restore">恢复默认软件源</string>
+    <string name="mirrors_hint">切换后请刷新软件包索引（apt update / apk update / pacman -Sy 等）。</string>
+    <string name="mirrors_distro_line">%1$s · %2$s</string>
+    <string name="mirrors_current">当前：%1$s</string>
+    <string name="mirrors_default">默认软件源</string>
+    <string name="mirrors_selected">%1$s ✓</string>
+    <string name="mirrors_switching">正在切换到 %1$s…</string>
+    <string name="mirrors_switched">已切换到 %1$s</string>
+    <string name="mirrors_restored">已恢复默认软件源</string>
+    <string name="mirrors_restoring">正在恢复默认软件源…</string>
+    <string name="mirrors_detecting">正在检测发行版…</string>
+    <string name="mirrors_unsupported">无法切换软件源：%1$s</string>
+    <string name="mirrors_none">该发行版暂无内置镜像源</string>
+    <string name="mirrors_unavailable">读不到当前容器信息</string>
 </resources>

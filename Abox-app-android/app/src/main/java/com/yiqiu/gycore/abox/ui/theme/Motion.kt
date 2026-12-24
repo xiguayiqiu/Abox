@@ -1,6 +1,7 @@
 package com.yiqiu.gycore.abox.ui.theme
 
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.unit.IntOffset
 
@@ -36,11 +37,14 @@ object Motion {
     /** 统一的缓动曲线：FastOutSlowIn 是最接近 Material 手感的默认值。 */
     val Ease = FastOutSlowInEasing
 
-    /** 按压进场（按下）的动画规格。 */
-    fun pressIn() = tween<Float>(durationMillis = PressInMs, easing = Ease)
+    /** 按压进场（按下）：Android 17 的柔性弹簧，快速收下去。 */
+    fun pressIn() = spring<Float>(dampingRatio = 1f, stiffness = 1000f)
 
-    /** 按压回弹（松开）的动画规格。 */
-    fun pressOut() = tween<Float>(durationMillis = PressOutMs, easing = Ease)
+    /** 按压回弹（松开）：带一点过冲的空间弹簧（M3 Expressive spatial default，stiffness 380）。 */
+    fun pressOut() = spring<Float>(dampingRatio = 0.55f, stiffness = 380f)
+
+    /** M3 Expressive 控件形变/位置弹簧（如开关滑块、滑块把手宽度）。 */
+    fun spatial(dampingRatio: Float = 0.7f) = spring<Float>(dampingRatio = dampingRatio, stiffness = 380f)
 
     /** 通用 200ms 过渡动画规格。 */
     fun transition() = tween<Float>(durationMillis = TransitionMs, easing = Ease)

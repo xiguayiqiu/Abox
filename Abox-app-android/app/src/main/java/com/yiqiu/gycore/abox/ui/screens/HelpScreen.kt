@@ -1,5 +1,6 @@
 package com.yiqiu.gycore.abox.ui.screens
 
+import com.yiqiu.gycore.abox.ui.AdaptiveScrollColumn
 import com.yiqiu.gycore.abox.ui.components.tapClick
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -51,8 +52,8 @@ fun HelpScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         modifier = modifier,
     ) { insets ->
         val ctx = LocalContext.current
-        Column(
-            Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(16.dp),
+        AdaptiveScrollColumn(
+            modifier = Modifier.padding(insets),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(

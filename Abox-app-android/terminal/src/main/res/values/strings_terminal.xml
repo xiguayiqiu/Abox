@@ -35,4 +35,22 @@
     <string name="local_shell_no_root">No root access; normal shell only.</string>
     <!-- 虚拟机控制台（abox vm console -n <别名>） -->
     <string name="vm_console_title">%1$s · VM console</string>
+
+    <!-- 右侧工具侧边栏（折叠分组）与软件源 -->
+    <string name="tools_title">Tools</string>
+    <string name="mirrors_title">Software sources</string>
+    <string name="mirrors_restore">Restore default sources</string>
+    <string name="mirrors_hint">After switching, refresh the package index (e.g. apt update / apk update / pacman -Sy).</string>
+    <string name="mirrors_distro_line">%1$s · %2$s</string>
+    <string name="mirrors_current">Current: %1$s</string>
+    <string name="mirrors_default">Default sources</string>
+    <string name="mirrors_selected">%1$s ✓</string>
+    <string name="mirrors_switching">Switching to %1$s…</string>
+    <string name="mirrors_switched">Switched to %1$s</string>
+    <string name="mirrors_restored">Default sources restored</string>
+    <string name="mirrors_restoring">Restoring default sources…</string>
+    <string name="mirrors_detecting">Detecting distribution…</string>
+    <string name="mirrors_unsupported">Cannot switch sources: %1$s</string>
+    <string name="mirrors_none">No built-in mirror for this distribution</string>
+    <string name="mirrors_unavailable">Container info unavailable</string>
 </resources>

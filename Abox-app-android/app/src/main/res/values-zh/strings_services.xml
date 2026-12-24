@@ -28,6 +28,7 @@
     <string name="abox_name_source_required">别名与来源路径不能为空</string>
     <string name="abox_pick_source">请先选择 rootfs 来源</string>
     <string name="abox_rootfs_cmd_missing">设备上的 abox 都太旧、没有 rootfs 命令：请在「安装」卡片重新安装内置二进制后重试</string>
+    <string name="abox_transfer_cmd_missing">设备上的 abox 太旧、没有 backup/import 命令：请在「设置 → 安装」中升级 abox 二进制后重试</string>
     <!-- 1=dst -->
     <string name="abox_unpacked">已解包到 %1$s</string>
 

@@ -9,6 +9,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -19,7 +20,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
+import com.yiqiu.gycore.abox.ui.AdaptiveScrollColumn
+import com.yiqiu.gycore.abox.ui.components.ExpressiveCheckbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -148,8 +150,9 @@ private fun ConsentScreen(
         loadingLicense = false
     }
 
-    Column(
-        Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp),
+    AdaptiveScrollColumn(
+        modifier = Modifier.systemBarsPadding(),
+        maxWidth = 680.dp,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -235,7 +238,8 @@ private fun ConsentScreen(
         }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = checked, onCheckedChange = { checked = it })
+            ExpressiveCheckbox(checked = checked, onCheckedChange = { checked = it })
+            androidx.compose.foundation.layout.Spacer(Modifier.width(10.dp))
             Text(stringResource(R.string.welcome_consent_agree_check), style = MaterialTheme.typography.bodyMedium)
         }
 

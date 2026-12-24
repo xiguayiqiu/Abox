@@ -160,6 +160,19 @@ class TermPrefs(context: Context) {
         get() = sp.getInt("bell_vibration", 60).coerceIn(0, 100)
         set(v) = sp.edit().putInt("bell_vibration", v.coerceIn(0, 100)).apply()
 
+    /**
+     * 音量键行为：
+     * - [VOLUME_FUNCTION]（默认，沿用旧行为）：音量上键开关左侧会话侧边栏、音量下键开关右侧工具
+     *   侧边栏，按键事件整段吞掉，不调系统音量；
+     * - [VOLUME_VOLUME]：还原系统音量调节，侧边栏只能用顶栏按钮或边缘滑出。
+     */
+    var volumeKeys: String
+        get() = sp.getString(KEY_VOLUME_KEYS, VOLUME_FUNCTION)
+            ?.takeIf { it in VOLUME_KEY_MODES } ?: VOLUME_FUNCTION
+        set(v) = sp.edit()
+            .putString(KEY_VOLUME_KEYS, if (v in VOLUME_KEY_MODES) v else VOLUME_FUNCTION)
+            .apply()
+
     /** 滚动行上限（回滚缓冲）。 */
     var scrollback: Int
         get() = sp.getInt("scrollback", 2000)
@@ -203,6 +216,12 @@ class TermPrefs(context: Context) {
         const val LEVEL_NORMAL = "normal"
         const val LEVEL_HEAVY = "heavy"
         val KEY_HAPTICS_LEVELS = listOf(LEVEL_OFF, LEVEL_LIGHT, LEVEL_NORMAL, LEVEL_HEAVY)
+
+        // 音量键行为，顺序就是设置页里的选项顺序。
+        const val VOLUME_FUNCTION = "function"
+        const val VOLUME_VOLUME = "volume"
+        val VOLUME_KEY_MODES = listOf(VOLUME_FUNCTION, VOLUME_VOLUME)
+        private const val KEY_VOLUME_KEYS = "volume_keys"
 
         private const val KEY_HAPTICS_LEVEL = "key_haptics_level"
         private const val LEGACY_KEY_HAPTICS = "key_haptics"

@@ -24,6 +24,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.FrameLayout
 import android.widget.TextView
@@ -85,6 +86,22 @@ class TerminalActivity : AppCompatActivity() {
     private lateinit var drawerInstance: TextView
     private lateinit var drawerNew: TextView
     private var drawerOpen = false
+    // 右侧软件源侧栏
+    private lateinit var mirrorPanel: View
+    private lateinit var mirrorSectionHeader: View
+    private lateinit var mirrorSectionBody: View
+    private lateinit var mirrorSectionArrow: ImageView
+    private var mirrorSectionExpanded = true
+    private lateinit var mirrorDistro: TextView
+    private lateinit var mirrorCurrent: TextView
+    private lateinit var mirrorOptions: LinearLayout
+    private lateinit var mirrorRestore: TextView
+    private lateinit var mirrorHint: TextView
+    private var mirrorOpen = false
+    private var mirrorState: MirrorState? = null
+    private var mirrorLoading = false
+    private var mirrorBusy = false
+    private var mirrorNotice = ""
     /** 是否手势导航：只在第一次拿到窗口 inset 时判定，隐藏导航栏后 inset 变 0 也不会误判。 */
     private var gestureNavMode: Boolean? = null
     private var liveSessions: List<AboxSession> = emptyList()
@@ -356,22 +373,52 @@ class TerminalActivity : AppCompatActivity() {
         sessionStrip = findViewById(R.id.session_strip)
         drawer = findViewById(R.id.session_drawer)
         drawerPanel = findViewById(R.id.drawer_panel)
+        // 大屏上抽屉放宽到 320dp：284dp 是手机比例，平板/折叠屏展开后显得太窄
+        resources.displayMetrics.let { dm ->
+            if (dm.widthPixels / dm.density >= 600f) {
+                drawerPanel.layoutParams = drawerPanel.layoutParams.apply {
+                    width = (320 * dm.density).toInt()
+                }
+            }
+        }
         drawerInstance = findViewById(R.id.drawer_instance)
         drawerNew = findViewById(R.id.drawer_new)
         drawerPanel.padForCutoutAndSystemBars()
+        mirrorPanel = findViewById(R.id.mirror_panel)
+        mirrorSectionHeader = findViewById(R.id.mirror_section_header)
+        mirrorSectionBody = findViewById(R.id.mirror_section_body)
+        mirrorSectionArrow = findViewById(R.id.mirror_section_arrow)
+        mirrorSectionHeader.setOnClickListener { setMirrorSectionExpanded(!mirrorSectionExpanded) }
+        setMirrorSectionExpanded(mirrorSectionExpanded)
+        mirrorDistro = findViewById(R.id.mirror_distro)
+        mirrorCurrent = findViewById(R.id.mirror_current)
+        mirrorOptions = findViewById(R.id.mirror_options)
+        mirrorRestore = findViewById(R.id.mirror_restore)
+        mirrorHint = findViewById(R.id.mirror_hint)
+        mirrorPanel.padForCutoutAndSystemBars()
         applySystemBackShieldEnvironment()
         drawer.addDrawerListener(object : androidx.drawerlayout.widget.DrawerLayout.SimpleDrawerListener() {
             override fun onDrawerOpened(drawerView: View) {
-                drawerOpen = true
-                refreshSessions()
+                if (drawerView === mirrorPanel) {
+                    mirrorOpen = true
+                    if (localShell || consoleVm.isNotEmpty()) showMirrorUnavailable() else refreshMirrors()
+                } else {
+                    drawerOpen = true
+                    refreshSessions()
+                }
             }
 
             override fun onDrawerClosed(drawerView: View) {
-                drawerOpen = false
+                if (drawerView === mirrorPanel) {
+                    mirrorOpen = false
+                } else {
+                    drawerOpen = false
+                }
             }
         })
         // Activity 因换肤 recreate 时 DrawerLayout 会把开合状态一起恢复，这里跟上
         drawerOpen = drawer.isDrawerOpen(drawerPanel)
+        mirrorOpen = drawer.isDrawerOpen(mirrorPanel)
         // 返回手势排除要在布局完成后算高度（见 applyBackGestureShield 的说明）
         drawer.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             applySystemBackShieldEnvironment()
@@ -383,9 +430,15 @@ class TerminalActivity : AppCompatActivity() {
             setSessionDrawer(false)
         }
         findViewById<View>(R.id.btn_sessions).setOnClickListener { toggleSessionDrawer() }
+        findViewById<View>(R.id.btn_mirror).setOnClickListener { toggleMirrorDrawer() }
+        mirrorRestore.setOnClickListener { restoreMirror() }
         // 串口控制台模式：只有一条管道，没有会话可切，入口直接藏掉
         if (consoleVm.isNotEmpty()) {
             findViewById<View>(R.id.btn_sessions).visibility = View.GONE
+        }
+        // 本地 shell / 虚拟机控制台没有 Linux 发行版，软件源入口没意义
+        if (consoleVm.isNotEmpty() || localShell) {
+            findViewById<View>(R.id.btn_mirror).visibility = View.GONE
         }
         // setTextSize 传 mRenderer==null 时默认用 MONOSPACE 字体；字体族随后由 applyAppearance 套用
         terminalView.setTerminalViewClient(bridge)
@@ -464,11 +517,17 @@ class TerminalActivity : AppCompatActivity() {
         rebuildKeyRows()
     }
 
-    /** 音量下键开关会话侧边栏；整段吞掉，避免同时触发系统音量。 */
+    /**
+     * 音量键：默认当功能键用——音量上键开关左侧会话侧边栏，音量下键开关右侧工具侧边栏，
+     * 整段吞掉避免同时触发系统音量；终端设置里切到「还原音量调节」后放行给系统。
+     */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+        val code = event.keyCode
+        if (prefs.volumeKeys == TermPrefs.VOLUME_FUNCTION &&
+            (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN)
+        ) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                toggleSessionDrawer()
+                if (code == KeyEvent.KEYCODE_VOLUME_UP) toggleSessionDrawer() else toggleMirrorDrawer()
             }
             return true
         }
@@ -488,6 +547,189 @@ class TerminalActivity : AppCompatActivity() {
         } else {
             drawer.closeDrawer(drawerPanel)
         }
+    }
+
+    // ==================== 右侧软件源侧栏 ====================
+
+    private fun toggleMirrorDrawer() {
+        if (mirrorOpen) {
+            drawer.closeDrawer(mirrorPanel)
+            return
+        }
+        if (drawerOpen) drawer.closeDrawer(drawerPanel)
+        mirrorNotice = ""
+        drawer.openDrawer(mirrorPanel)
+        if (localShell || consoleVm.isNotEmpty()) {
+            showMirrorUnavailable()
+            return
+        }
+        refreshMirrors()
+    }
+
+    /** 本地 shell / 虚拟机控制台里没有容器可换源：直接把「不可用」写在面板上。 */
+    private fun showMirrorUnavailable() {
+        mirrorDistro.text = ""
+        mirrorCurrent.text = ""
+        mirrorOptions.removeAllViews()
+        mirrorHint.text = getString(R.string.mirrors_unavailable)
+        mirrorRestore.isEnabled = false
+        mirrorRestore.alpha = 0.4f
+    }
+
+    /** 右侧边栏的分组折叠：每个功能一块「组头 + 组体」，以后加新功能照同一结构往下排。 */
+    private fun setMirrorSectionExpanded(expanded: Boolean) {
+        mirrorSectionExpanded = expanded
+        mirrorSectionBody.visibility = if (expanded) View.VISIBLE else View.GONE
+        mirrorSectionArrow.animate()
+            .rotation(if (expanded) 180f else 0f)
+            .setDuration(160)
+            .start()
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun selectableItemBackground(): android.graphics.drawable.Drawable? {
+        val tv = android.util.TypedValue()
+        theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true)
+        return if (tv.resourceId != 0) getDrawable(tv.resourceId) else null
+    }
+
+    /** 检测容器里的发行版、包管理器与当前软件源；阻塞调用放后台线程。 */
+    private fun refreshMirrors() {
+        if (mirrorLoading || mirrorBusy || instanceName.isBlank() || localShell || consoleVm.isNotEmpty()) return
+        mirrorLoading = true
+        mirrorNotice = ""
+        mirrorDistro.text = getString(R.string.mirrors_detecting)
+        mirrorCurrent.text = ""
+        mirrorOptions.removeAllViews()
+        mirrorRestore.alpha = 0.4f
+        mirrorRestore.isEnabled = false
+        mirrorHint.text = getString(R.string.mirrors_hint)
+        val name = instanceName
+        Thread {
+            val st = runCatching { MirrorManager.detect(name) }.getOrNull()
+            main.post {
+                mirrorLoading = false
+                if (name != instanceName) return@post
+                mirrorState = st
+                renderMirrors(st)
+            }
+        }.start()
+    }
+
+    private fun renderMirrors(st: MirrorState?) {
+        mirrorOptions.removeAllViews()
+        if (st == null) {
+            mirrorDistro.text = ""
+            mirrorCurrent.text = ""
+            mirrorHint.text = getString(R.string.mirrors_unavailable)
+            mirrorRestore.alpha = 0.4f
+            mirrorRestore.isEnabled = false
+            return
+        }
+        val mgr = st.family.label
+        mirrorDistro.text = if (st.distro.isNotBlank() || mgr.isNotBlank()) {
+            getString(R.string.mirrors_distro_line, st.distro.ifBlank { "Linux" }, mgr.ifBlank { "?" })
+        } else ""
+        val currentLabel = MirrorManager.optionsFor(st.family, st.id)
+            .firstOrNull { it.id == st.currentId }?.label ?: getString(R.string.mirrors_default)
+        mirrorCurrent.text = getString(R.string.mirrors_current, currentLabel)
+
+        val options = MirrorManager.optionsFor(st.family, st.id)
+        for (opt in options) {
+            val selected = opt.id == st.currentId
+            val row = TextView(this).apply {
+                text = if (selected) getString(R.string.mirrors_selected, opt.label) else opt.label
+                textSize = 15f
+                setTextColor(getColor(if (selected) R.color.term_action_fg else R.color.key_fg))
+                setPadding(dp(16), dp(14), dp(16), dp(14))
+                background = selectableItemBackground()
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { applyMirror(opt) }
+            }
+            mirrorOptions.addView(row)
+        }
+        mirrorHint.text = when {
+            mirrorNotice.isNotEmpty() -> mirrorNotice
+            !st.supported -> getString(
+                R.string.mirrors_unsupported,
+                st.error.ifBlank { "unsupported" },
+            )
+            st.error.isNotEmpty() -> getString(R.string.mirrors_unsupported, st.error)
+            options.isEmpty() -> getString(R.string.mirrors_none)
+            else -> getString(R.string.mirrors_hint)
+        }
+        val restoreOn = st.restoreAvailable && !mirrorBusy
+        mirrorRestore.isEnabled = restoreOn
+        mirrorRestore.isClickable = restoreOn
+        mirrorRestore.alpha = if (restoreOn) 1f else 0.4f
+    }
+
+    private fun applyMirror(opt: MirrorOption) {
+        val st = mirrorState ?: return
+        if (mirrorBusy || mirrorLoading || !st.supported) return
+        mirrorBusy = true
+        mirrorNotice = ""
+        mirrorHint.text = getString(R.string.mirrors_switching, opt.label)
+        mirrorRestore.isEnabled = false
+        mirrorRestore.alpha = 0.4f
+        val name = instanceName
+        Thread {
+            val (ok, msg) = runCatching { MirrorManager.apply(name, st, opt) }
+                .getOrElse { false to (it.message ?: "") }
+            val next = if (ok) runCatching { MirrorManager.detect(name) }.getOrNull() else null
+            main.post {
+                mirrorBusy = false
+                if (name != instanceName) return@post
+                if (!ok) {
+                    mirrorNotice = msg
+                    renderMirrors(st)
+                    return@post
+                }
+                mirrorNotice = getString(R.string.mirrors_switched, opt.label)
+                toast(mirrorNotice)
+                if (next != null) {
+                    mirrorState = next
+                    renderMirrors(next)
+                } else {
+                    refreshMirrors()
+                }
+            }
+        }.start()
+    }
+
+    private fun restoreMirror() {
+        val st = mirrorState ?: return
+        if (mirrorBusy || mirrorLoading || !st.restoreAvailable) return
+        mirrorBusy = true
+        mirrorNotice = ""
+        mirrorHint.text = getString(R.string.mirrors_restoring)
+        mirrorRestore.isEnabled = false
+        mirrorRestore.alpha = 0.4f
+        val name = instanceName
+        Thread {
+            val (ok, msg) = runCatching { MirrorManager.restore(name) }
+                .getOrElse { false to (it.message ?: "") }
+            val next = if (ok) runCatching { MirrorManager.detect(name) }.getOrNull() else null
+            main.post {
+                mirrorBusy = false
+                if (name != instanceName) return@post
+                if (!ok) {
+                    mirrorNotice = msg
+                    renderMirrors(st)
+                    return@post
+                }
+                mirrorNotice = getString(R.string.mirrors_restored)
+                toast(mirrorNotice)
+                if (next != null) {
+                    mirrorState = next
+                    renderMirrors(next)
+                } else {
+                    refreshMirrors()
+                }
+            }
+        }.start()
     }
 
     /**
@@ -588,10 +830,15 @@ class TerminalActivity : AppCompatActivity() {
         var row: LinearLayout? = null
         for ((idx, k) in specialKeys.withIndex()) {
             if (idx % SpecialKeys.PER_ROW == 0) {
+                // 大屏（平板/折叠屏展开）上每行按键最宽 560dp 并居中，
+                // 否则 8 颗等宽键会横跨整块屏幕，手指要跨很远才够得着。
+                val dm = resources.displayMetrics
+                val maxRowPx = (560 * dm.density).toInt()
+                val rowWidth = if (dm.widthPixels > maxRowPx) maxRowPx else LinearLayout.LayoutParams.MATCH_PARENT
                 row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        rowWidth,
                         LinearLayout.LayoutParams.WRAP_CONTENT,
                     )
                 }
@@ -974,6 +1221,9 @@ class TerminalActivity : AppCompatActivity() {
         session = null
         currentAlive = false
         pendingKill.clear()
+        mirrorState = null
+        mirrorNotice = ""
+        if (mirrorOpen) refreshMirrors()
         startSession()
         refreshSessions()
     }
@@ -1102,6 +1352,10 @@ class TerminalActivity : AppCompatActivity() {
     private fun wireBack() {
         onBackPressedDispatcher.addCallback(this) {
             // 侧边栏开着时，返回键先收侧边栏，别直接弹「要不要退出」
+            if (mirrorOpen) {
+                drawer.closeDrawer(mirrorPanel)
+                return@addCallback
+            }
             if (drawerOpen) {
                 setSessionDrawer(false)
                 return@addCallback

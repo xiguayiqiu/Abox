@@ -13,8 +13,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -22,6 +23,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import com.yiqiu.gycore.abox.ui.components.AnimatedButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -31,7 +34,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import com.yiqiu.gycore.abox.ui.components.AnimatedSwitch
+import com.yiqiu.gycore.abox.ui.components.ExpressiveDivider
+import com.yiqiu.gycore.abox.ui.components.ExpressiveOptionChip
+import com.yiqiu.gycore.abox.ui.components.ExpressiveSwitchRow
 import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
 import com.yiqiu.gycore.abox.ui.components.fieldFeedback
 import androidx.compose.runtime.Composable
@@ -61,6 +66,7 @@ import com.yiqiu.gycore.abox.abox.VmStatus
 import com.yiqiu.gycore.abox.core.LanAddress
 import com.yiqiu.gycore.abox.core.Paths
 import com.yiqiu.gycore.abox.ui.AboxViewModel
+import com.yiqiu.gycore.abox.ui.AdaptivePage
 import com.yiqiu.gycore.abox.ui.components.MCard
 import com.yiqiu.gycore.abox.ui.components.Mono
 import com.yiqiu.gycore.abox.ui.components.PathPickerDialog
@@ -75,7 +81,7 @@ import kotlinx.coroutines.launch
  * 能力全在 abox 二进制里（`abox vm …`），这里只负责拼命令、解 JSON、渲染；
  * 运行中/已停止的判定也以 abox 的 `state` 为准，不在 Kotlin 里另算一套。
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun VmsScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
     val rows by vm.vms.collectAsState()
@@ -85,6 +91,7 @@ fun VmsScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
 
     var showAll by remember { mutableStateOf(true) }
+    var refreshing by remember { mutableStateOf(false) }
     var createOpen by remember { mutableStateOf(false) }
     var details by remember { mutableStateOf<VmRow?>(null) }
     var editing by remember { mutableStateOf<VmRow?>(null) }
@@ -97,9 +104,10 @@ fun VmsScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
     }
     LaunchedEffect(showAll) { vm.refreshVms(showAll) }
 
-    Box(modifier.fillMaxSize()) {
+    AdaptivePage(modifier, maxWidth = 1120.dp) {
+        Box(Modifier.fillMaxSize()) {
         Column(
-            Modifier.fillMaxSize().padding(16.dp),
+            Modifier.fillMaxSize().padding(com.yiqiu.gycore.abox.ui.adaptivePagePadding()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -133,11 +141,30 @@ fun VmsScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                 )
             }
 
+            PullToRefreshBox(
+                isRefreshing = refreshing,
+                onRefresh = {
+                    scope.launch {
+                        refreshing = true
+                        try {
+                            vm.refreshVms(showAll)
+                        } finally {
+                            refreshing = false
+                        }
+                    }
+                },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            ) {
             if (rows.isEmpty() && !loading) {
-                MCard(title = stringResource(R.string.vm_empty_title)) {}
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    MCard(title = stringResource(R.string.vm_empty_title)) {}
+                }
             } else {
-                LazyColumn(
-                    Modifier.weight(1f),
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 270.dp),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 88.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(rows, key = { it.name }) { row ->
@@ -184,6 +211,7 @@ fun VmsScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                     }
                 }
             }
+            }
         }
 
         FloatingActionButton(
@@ -191,6 +219,7 @@ fun VmsScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
         ) {
             Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.vm_create))
+        }
         }
     }
 
@@ -589,7 +618,7 @@ private fun CreateVmDialog(vm: AboxViewModel, onDismiss: () -> Unit, onDone: () 
                         )
                     }
                     Text(stringResource(R.string.vm_field_arch), style = MaterialTheme.typography.labelLarge)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         listOf("auto", "x86_64", "aarch64").forEach { a ->
                             TabLink(
                                 if (a == "auto") stringResource(R.string.vm_arch_auto) else a,
@@ -651,14 +680,12 @@ private fun CreateVmDialog(vm: AboxViewModel, onDismiss: () -> Unit, onDone: () 
                     AnimatedTextButton(onClick = { sharePickerOpen = true }, enabled = !starting) {
                         Text(stringResource(R.string.vm_pick_dir))
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        AnimatedSwitch(checked = tablet, onCheckedChange = { tablet = it }, enabled = !starting)
-                        Text(
-                            stringResource(R.string.vm_field_tablet),
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(start = 8.dp),
-                        )
-                    }
+                    ExpressiveSwitchRow(
+                        title = stringResource(R.string.vm_field_tablet),
+                        checked = tablet,
+                        onCheckedChange = { tablet = it },
+                        enabled = !starting,
+                    )
                     OutlinedTextField(
                         value = portsText,
                         onValueChange = { portsText = it },
@@ -668,23 +695,20 @@ private fun CreateVmDialog(vm: AboxViewModel, onDismiss: () -> Unit, onDone: () 
                         enabled = !starting,
                         modifier = Modifier.fillMaxWidth().fieldFeedback(),
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        AnimatedSwitch(checked = lan, onCheckedChange = { lan = it }, enabled = !starting)
-                        Text(
-                            stringResource(R.string.vm_lan_switch),
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(start = 8.dp),
-                        )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        AnimatedSwitch(checked = vnc, onCheckedChange = { vnc = it }, enabled = !starting)
-                        Text(
-                            stringResource(R.string.vm_vnc_switch),
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(start = 8.dp),
-                        )
-                        StatusChip(stringResource(R.string.vm_beta_label), Tone.STALE)
-                    }
+                    ExpressiveSwitchRow(
+                        title = stringResource(R.string.vm_lan_switch),
+                        checked = lan,
+                        onCheckedChange = { lan = it },
+                        enabled = !starting,
+                    )
+                    ExpressiveDivider()
+                    ExpressiveSwitchRow(
+                        title = stringResource(R.string.vm_vnc_switch),
+                        checked = vnc,
+                        onCheckedChange = { vnc = it },
+                        enabled = !starting,
+                        trailing = { StatusChip(stringResource(R.string.vm_beta_label), Tone.STALE) },
+                    )
                     if (error.isNotEmpty()) {
                         Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     }
@@ -808,13 +832,12 @@ private fun parsePorts(text: String): ParsedPorts {
 
 @Composable
 private fun TabLink(label: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
-    AnimatedTextButton(onClick = onClick, enabled = enabled) {
-        Text(
-            label,
-            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-        )
-    }
+    ExpressiveOptionChip(
+        label = label,
+        selected = selected,
+        onClick = onClick,
+        enabled = enabled,
+    )
 }
 
 @Composable
@@ -926,7 +949,7 @@ private fun EditVmDialog(vm: AboxViewModel, row: VmRow, onDismiss: () -> Unit, o
                         )
                     }
                     Text(stringResource(R.string.vm_field_arch), style = MaterialTheme.typography.labelLarge)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         listOf("auto", "x86_64", "aarch64").forEach { a ->
                             TabLink(if (a == "auto") stringResource(R.string.vm_arch_auto) else a, selected = arch == a) {
                                 arch = a
@@ -987,14 +1010,12 @@ private fun EditVmDialog(vm: AboxViewModel, row: VmRow, onDismiss: () -> Unit, o
                     AnimatedTextButton(onClick = { sharePickerOpen = true }, enabled = !busy) {
                         Text(stringResource(R.string.vm_pick_dir))
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        AnimatedSwitch(checked = tablet, onCheckedChange = { tablet = it }, enabled = !busy)
-                        Text(
-                            stringResource(R.string.vm_field_tablet),
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(start = 8.dp),
-                        )
-                    }
+                    ExpressiveSwitchRow(
+                        title = stringResource(R.string.vm_field_tablet),
+                        checked = tablet,
+                        onCheckedChange = { tablet = it },
+                        enabled = !busy,
+                    )
                     OutlinedTextField(
                         value = portsText,
                         onValueChange = { portsText = it },
@@ -1004,23 +1025,20 @@ private fun EditVmDialog(vm: AboxViewModel, row: VmRow, onDismiss: () -> Unit, o
                         enabled = !busy,
                         modifier = Modifier.fillMaxWidth().fieldFeedback(),
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        AnimatedSwitch(checked = lan, onCheckedChange = { lan = it }, enabled = !busy)
-                        Text(
-                            stringResource(R.string.vm_lan_switch),
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(start = 8.dp),
-                        )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        AnimatedSwitch(checked = vnc, onCheckedChange = { vnc = it }, enabled = !busy)
-                        Text(
-                            stringResource(R.string.vm_vnc_switch),
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(start = 8.dp),
-                        )
-                        StatusChip(stringResource(R.string.vm_beta_label), Tone.STALE)
-                    }
+                    ExpressiveSwitchRow(
+                        title = stringResource(R.string.vm_lan_switch),
+                        checked = lan,
+                        onCheckedChange = { lan = it },
+                        enabled = !busy,
+                    )
+                    ExpressiveDivider()
+                    ExpressiveSwitchRow(
+                        title = stringResource(R.string.vm_vnc_switch),
+                        checked = vnc,
+                        onCheckedChange = { vnc = it },
+                        enabled = !busy,
+                        trailing = { StatusChip(stringResource(R.string.vm_beta_label), Tone.STALE) },
+                    )
                     if (error.isNotEmpty()) {
                         Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     }
@@ -1175,14 +1193,12 @@ private fun DiskToolsDialog(vm: AboxViewModel, onDismiss: () -> Unit) {
                                 enabled = !busy,
                                 modifier = Modifier.fillMaxWidth().fieldFeedback(),
                             )
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                AnimatedSwitch(checked = growFS, onCheckedChange = { growFS = it }, enabled = !busy)
-                                Text(
-                                    stringResource(R.string.vm_disk_grow_fs),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier.padding(start = 8.dp),
-                                )
-                            }
+                            ExpressiveSwitchRow(
+                                title = stringResource(R.string.vm_disk_grow_fs),
+                                checked = growFS,
+                                onCheckedChange = { growFS = it },
+                                enabled = !busy,
+                            )
                         }
                         else -> {
                             OutlinedTextField(

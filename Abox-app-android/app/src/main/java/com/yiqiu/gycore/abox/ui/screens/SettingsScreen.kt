@@ -20,6 +20,7 @@ import com.yiqiu.gycore.abox.ui.components.AnimatedButton
 import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
 import androidx.compose.material3.MaterialTheme
 import com.yiqiu.gycore.abox.ui.components.AnimatedOutlinedButton
+import com.yiqiu.gycore.abox.ui.components.HardwareDevSwitch
 import com.yiqiu.gycore.abox.ui.components.AnimatedSwitch
 import com.yiqiu.gycore.abox.ui.components.fieldFeedback
 import androidx.compose.material3.OutlinedTextField
@@ -219,6 +220,12 @@ fun SettingsScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
             SwitchRow(stringResource(R.string.settings_default_net_title), settings.defaultNet) { v ->
                 vm.updateSettings { it.copy(defaultNet = v) }
             }
+            HardwareDevSwitch(
+                checked = settings.defaultOpenDev,
+                onCheckedChange = { v -> vm.updateSettings { it.copy(defaultOpenDev = v) } },
+                label = stringResource(R.string.settings_default_dev_title),
+                titleFirst = true,
+            )
             OutlinedTextField(
                 value = settings.defaultDns,
                 onValueChange = { v -> vm.updateSettings { it.copy(defaultDns = v) } },

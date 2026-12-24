@@ -206,6 +206,7 @@ func (d *supervisor) startHolder() error {
 			"--net", m.Net,
 			"--shares", string(shares),
 			"--init", string(init),
+			"--open-dev", fmt.Sprintf("%t", m.OpenDev),
 			"--self", selfPath(),
 			// holder 在 cgroup 命名空间里读到的是相对路径，算不出全局路径；
 			// 守护进程在命名空间外，把全局路径传过去当建组的退路父目录。

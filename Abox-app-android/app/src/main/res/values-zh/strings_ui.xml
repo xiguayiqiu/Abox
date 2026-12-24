@@ -112,7 +112,7 @@
     <string name="containers_start">启动</string>
     <string name="containers_edit">编辑</string>
     <string name="containers_delete_profile">删除方案</string>
-    <!-- 编辑方案是独立浮窗：别名是方案的键，编辑时不改 -->
+    <!-- 编辑方案是独立页面：别名是方案的键，编辑时不改 -->
     <string name="containers_edit_profile_title">编辑方案「%1$s」</string>
     <string name="containers_save_changes">保存修改</string>
     <string name="containers_profile_updated">方案已更新</string>
@@ -197,6 +197,11 @@
     <string name="containers_f_init_ph">runsvdir -P /etc/sv</string>
     <string name="containers_f_net_title">共享 Android 网络 (--net)</string>
     <string name="containers_f_net_sub">推荐开启，否则容器内无法上网</string>
+    <string name="containers_f_dev_title">硬件连接 (--open-dev)</string>
+    <string name="containers_dev_warn_title">开启硬件连接？</string>
+    <string name="containers_dev_warn_body">硬件连接功能会bind Android系统的/dev 会在容器中的/dev出现，因此如果你的程序是不可信的请不要打开！有黑砖风险！你确定要打开吗？</string>
+    <string name="containers_dev_warn_confirm">确定打开</string>
+    <string name="settings_default_dev_title">默认开启硬件连接 (--open-dev)</string>
     <string name="containers_f_dns">DNS（可选，逗号分隔）</string>
     <string name="containers_f_user">用户</string>
     <string name="containers_f_ports">暴露端口</string>

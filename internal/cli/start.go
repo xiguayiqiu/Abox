@@ -34,6 +34,7 @@ func newStartCmd() *cobra.Command {
 		initCmds  []string
 		noInit    bool
 		openNet   bool
+		openDev   bool
 		waitFor   time.Duration
 	)
 	cmd := &cobra.Command{
@@ -61,7 +62,12 @@ network namespace，容器里的服务 bind 0.0.0.0:<端口> 就已经能被局�
 
 --open-net 全局开放网络：跳过上面的拦截，局域网可访问容器里 bind 0.0.0.0 的
 全部端口（等同于旧的「声明只是展示」行为）。只对共享网络（--net）有意义，
-省略 --net 时不起作用。默认关闭——未声明端口的容器不被局域网访问。`,
+省略 --net 时不起作用。默认关闭——未声明端口的容器不被局域网访问。
+
+--open-dev 硬件连接：把 Android 系统的 /dev 绑定到容器的 /dev，容器里能直接
+看到并使用 Android 的全部设备节点（loop/dm、/dev/bus/usb、蓝牙、Wi-Fi 等）。
+默认关闭：容器只挂一份最小 /dev（null / zero / urandom / tty / console / ptmx 等
+标准字符设备），不绑定 Android 的 /dev，容器内碰不到块设备与 Android 硬件。`,
 		Args: cobra.RangeArgs(0, 2),
 		Example: `  abox rootfs alpine.tar.gz /data/adb/abox/alpine-rootfs   # 先解一个 rootfs 目录
   abox start -r /data/adb/abox/alpine-rootfs -n alpine
@@ -71,6 +77,7 @@ network namespace，容器里的服务 bind 0.0.0.0:<端口> 就已经能被局�
   abox start -r /data/adb/abox/alpine-rootfs -n alpine -u nobody  # 会话默认用 nobody 跑
   abox start -r /data/adb/abox/alpine-rootfs -n alpine --net -fd 8080,3000  # 声明对外暴露的端口
   abox start -r /data/adb/abox/alpine-rootfs -n alpine --net --open-net      # 全局开放：局域网可访问全部端口
+  abox start -r /data/adb/abox/alpine-rootfs -n alpine --open-dev            # 硬件连接：共享 Android 的 /dev
   abox start -r /data/adb/abox/alpine-rootfs -n alpine -x 'runsvdir -P /etc/sv'  # 就绪后自动起程序`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			mode := netDefaultWhenAbsent
@@ -106,7 +113,7 @@ network namespace，容器里的服务 bind 0.0.0.0:<端口> 就已经能被局�
 			if err != nil {
 				return err
 			}
-			return startInstance(name, source, mode, shares, shellArg, user, normalized, ports, init, noInit, openNet, waitFor)
+			return startInstance(name, source, mode, shares, shellArg, user, normalized, ports, init, noInit, openNet, openDev, waitFor)
 		},
 	}
 	cmd.Flags().StringVarP(&name, "name", "n", "", "运行别名（唯一标识，之后所有命令靠它找到实例）")
@@ -122,6 +129,8 @@ network namespace，容器里的服务 bind 0.0.0.0:<端口> 就已经能被局�
 		"声明对外开放的端口（局域网只放行这些，未声明的一律拒绝），逗号分隔或重复传")
 	cmd.Flags().BoolVar(&openNet, "open-net", false,
 		"全局开放网络：跳过端口拦截，局域网可访问容器里 bind 0.0.0.0 的全部端口（只对 --net 有意义）")
+	cmd.Flags().BoolVar(&openDev, "open-dev", false,
+		"硬件连接：把 Android 的 /dev 绑定进容器 /dev；默认关闭，容器只有最小设备集")
 	cmd.Flags().StringSliceVar(&dns, "dns", nil,
 		"容器用的上游 DNS，逗号分隔或重复传；默认按 114.114.114.114 / 223.5.5.5 / 网关 / 公共 DNS 顺序发现")
 	cmd.Flags().StringArrayVarP(&initCmds, "exec", "x", nil,
@@ -192,7 +201,7 @@ func normalizeDNS(in []string) ([]string, error) {
 	return out, nil
 }
 
-func startInstance(name, source, mode string, shares []string, shell, user string, dns []string, ports []int, init []string, noInit bool, openNet bool, waitFor time.Duration) error {
+func startInstance(name, source, mode string, shares []string, shell, user string, dns []string, ports []int, init []string, noInit bool, openNet bool, openDev bool, waitFor time.Duration) error {
 	if err := requireRoot(); err != nil {
 		return err
 	}
@@ -258,7 +267,7 @@ func startInstance(name, source, mode string, shares []string, shell, user strin
 	// rootfs 目录原地 chroot，不新建挂载点。
 	m := &inst.Meta{
 		Name: name, Image: source, Shell: shell, User: user, Net: mode,
-		Shares: parsed, DNS: dns, Ports: ports, OpenNet: openNet, Init: init, NoInit: noInit,
+		Shares: parsed, DNS: dns, Ports: ports, OpenNet: openNet, OpenDev: openDev, Init: init, NoInit: noInit,
 		Mount: source, State: inst.StateStarting, CreatedAt: time.Now(), Home: inst.Home(),
 	}
 	if err := m.Save(); err != nil {
@@ -270,6 +279,11 @@ func startInstance(name, source, mode string, shares []string, shell, user strin
 	}
 	if len(ports) > 0 {
 		fmt.Printf("  暴露端口   %s\n", portLine(ports))
+	}
+	if openDev {
+		fmt.Printf("  硬件连接   已开启（容器 /dev 共享 Android 设备）\n")
+	} else {
+		fmt.Printf("  硬件连接   关闭（容器使用最小 /dev；需要设备节点加 --open-dev）\n")
 	}
 	if len(init) > 0 {
 		fmt.Printf("  自启       --exec 的 %d 条（覆盖容器目录 %s）\n", len(init), inst.InitDirInContainer)
@@ -349,6 +363,9 @@ func printStarted(m *inst.Meta) {
 	}
 	if len(m.Ports) > 0 {
 		fmt.Printf("  暴露端口  %s（局域网只放行这些端口）\n", portLine(m.Ports))
+	}
+	if m.OpenDev {
+		fmt.Printf("  硬件连接  已开启（容器 /dev 共享 Android 设备）\n")
 	}
 	if line := initLine(m); line != "" {
 		fmt.Printf("  自启      %s\n", line)

@@ -124,6 +124,10 @@ type Meta struct {
 	// OpenNet 全局开放网络：为真时跳过 iptables 拦截，局域网可访问容器里
 	// bind 0.0.0.0 的全部端口（回到「声明只是展示」的旧行为）。只对共享网络有意义。
 	OpenNet bool `json:"open_net,omitempty"`
+	// OpenDev 硬件连接（--open-dev）：为真时把 Android 的 /dev 绑定进容器 /dev，
+	// 容器能看到 block/loop/bus 等全部设备节点；默认关闭，容器只挂一份最小 /dev
+	// （null/zero/urandom/tty/console 等标准节点），不暴露 Android 设备。
+	OpenDev bool `json:"open_dev,omitempty"`
 	// Init 是 --exec 声明的自启命令，实例就绪后按顺序各起一个分离会话。
 	// 一条都没写时 holder 会退回去扫容器里的 /etc/abox.init.d。
 	Init []string `json:"init,omitempty"`

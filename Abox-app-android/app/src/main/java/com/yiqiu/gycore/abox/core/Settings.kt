@@ -19,6 +19,8 @@ data class Settings(
     @SerialName("themeColor") val themeColor: String = "default",
     @SerialName("language") val language: String = "system",
     @SerialName("defaultNet") val defaultNet: Boolean = true,
+    /** 新建容器默认开启硬件连接（abox start --open-dev）。 */
+    @SerialName("defaultOpenDev") val defaultOpenDev: Boolean = false,
     @SerialName("defaultDns") val defaultDns: String = "",
     @SerialName("welcomeDone") val welcomeDone: Boolean = false,
     @SerialName("agreedAt") val agreedAt: String = "",

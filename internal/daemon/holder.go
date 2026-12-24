@@ -52,6 +52,8 @@ type holderOpts struct {
 	Self   string
 	Shares []inst.Share
 	Init   initSpec
+	// OpenDev 为真时把 Android 的 /dev 整棵绑定进容器；默认只建最小 /dev。
+	OpenDev bool
 	// CgroupBase 是 holder 自己所在的 cgroup（全局路径，相对 /sys/fs/cgroup）。
 	// 由守护进程算好传进来：holder 在 cgroup 命名空间里读到的是相对路径，
 	// 算不出全局路径，也就没法在它下面建退路组。
@@ -98,6 +100,7 @@ func RunHolder(args []string) error {
 		shares:   opts.Shares,
 		self:     opts.Self,
 		init:     opts.Init,
+		openDev:  opts.OpenDev,
 		cgBase:   opts.CgroupBase,
 		sessions: make(map[string]*session),
 		reaper:   newReaper(),
@@ -115,12 +118,13 @@ type holder struct {
 	shell  string
 	user   string
 	// acct 是 user 解析出来的容器账号；nil 就是 root（不改身份）。
-	acct   *passwd.User
-	net    string
-	self   string
-	shares []inst.Share
-	resolv string
-	init   initSpec
+	acct    *passwd.User
+	net     string
+	self    string
+	shares  []inst.Share
+	resolv  string
+	init    initSpec
+	openDev bool
 	// 容器启动时按标准登录流程抓到的环境：/etc/environment + 登录 shell 的 profile/rc。
 	// 非交互会话（exec、自启脚本）直接用它，等价于「在容器里登录一次再跑命令」。
 	bootEnv  []string
@@ -238,14 +242,27 @@ func (h *holder) prepareFS() error {
 	if err := mnt.MakePrivate("/"); err != nil {
 		return fmt.Errorf("隔离挂载传播: %w", err)
 	}
-	for _, d := range []string{"dev", "proc", "sys", "tmp", "run", "dev/pts", "dev/shm", "etc", "var"} {
+	for _, d := range []string{"dev", "proc", "sys", "tmp", "run", "etc", "var"} {
 		if err := mnt.EnsureDir(filepath.Join(h.rootfs, d), 0o755); err != nil {
 			return fmt.Errorf("创建容器目录 %s: %w", d, err)
 		}
 	}
-	// 设备节点直接借用宿主 /dev：发行版里没有 Android 的 loop/dm 设备。
-	if err := mnt.Bind("/dev", filepath.Join(h.rootfs, "dev"), true); err != nil {
-		return err
+	if h.openDev {
+		// --open-dev：硬件连接打开，把 Android 的 /dev 整棵借进容器。
+		// 发行版里没有 Android 的 loop/dm 设备，蓝牙/USB/Wi-Fi 也都在宿主 /dev 下。
+		if err := mnt.Bind("/dev", filepath.Join(h.rootfs, "dev"), true); err != nil {
+			return err
+		}
+		if err := mnt.EnsureDir(filepath.Join(h.rootfs, "dev/pts"), 0o755); err != nil {
+			return fmt.Errorf("创建容器目录 dev/pts: %w", err)
+		}
+		if err := mnt.EnsureDir(filepath.Join(h.rootfs, "dev/shm"), 0o755); err != nil {
+			return fmt.Errorf("创建容器目录 dev/shm: %w", err)
+		}
+	} else {
+		if err := h.mountMinimalDev(); err != nil {
+			return err
+		}
 	}
 	if err := mnt.Mount("devpts", filepath.Join(h.rootfs, "dev/pts"), "devpts", 0,
 		"mode=620,ptmxmode=0666,newinstance"); err != nil {
@@ -274,6 +291,75 @@ func (h *holder) prepareFS() error {
 		}
 	}
 	return h.writeResolv()
+}
+
+// minimalDevNode 是默认（未开 --open-dev）时容器 /dev 里提供的标准字符设备。
+type minimalDevNode struct {
+	name         string
+	major, minor uint32
+	mode         uint32
+}
+
+// minimalDevNodes 是默认最小 /dev：只够发行版与常见程序跑起来（stdin/stdout、
+// 终端、随机数），不包含任何块设备、loop/dm、bus/usb 或 Android 专有节点。
+var minimalDevNodes = []minimalDevNode{
+	{"null", 1, 3, 0o666},
+	{"zero", 1, 5, 0o666},
+	{"full", 1, 7, 0o666},
+	{"random", 1, 8, 0o666},
+	{"urandom", 1, 9, 0o666},
+	{"tty", 5, 0, 0o666},
+	{"console", 5, 1, 0o600},
+}
+
+// mountMinimalDev 在容器 /dev 上挂一份独立的 tmpfs 并填上最小设备集。
+//
+// 不绑定 Android 的 /dev 是默认隔离的一部分：容器内即使拿到 root，也看不到
+// Android 的块设备、loop/dm、USB/蓝牙等设备节点，避免误操作直刷分区或接管硬件。
+// 需要这些设备时由 --open-dev（App 里的硬件连接开关）显式打开。
+func (h *holder) mountMinimalDev() error {
+	devDir := filepath.Join(h.rootfs, "dev")
+	// 先挂 tmpfs 盖住 rootfs 里可能残留的 /dev 内容，容器退出时随挂载树一起卸掉。
+	if err := mnt.Mount("tmpfs", devDir, "tmpfs", uintptr(unix.MS_NOSUID), "mode=755"); err != nil {
+		return fmt.Errorf("挂载容器 /dev: %w", err)
+	}
+	for _, d := range []string{"pts", "shm"} {
+		if err := mnt.EnsureDir(filepath.Join(devDir, d), 0o755); err != nil {
+			return fmt.Errorf("创建容器目录 dev/%s: %w", d, err)
+		}
+	}
+	for _, n := range minimalDevNodes {
+		target := filepath.Join(devDir, n.name)
+		err := unix.Mknod(target, unix.S_IFCHR|n.mode, int(unix.Mkdev(n.major, n.minor)))
+		if err != nil {
+			// 某些 ROM 的 SELinux 策略会拦住 mknod：退回到绑定宿主同名的单个设备节点。
+			// 绑单节点不暴露 Android /dev 目录里的其它设备，效果等同。
+			if berr := mnt.BindFile(filepath.Join("/dev", n.name), target); berr != nil {
+				return fmt.Errorf("创建容器设备 /dev/%s 失败: %v（回退绑定宿主节点也失败: %w）",
+					n.name, err, berr)
+			}
+			continue
+		}
+		// mknod 受 umask 影响，权限位显式补一次，保证 /dev/null 等对普通用户可读写。
+		if err := os.Chmod(target, os.FileMode(n.mode)); err != nil {
+			return fmt.Errorf("设置容器设备 /dev/%s 权限: %w", n.name, err)
+		}
+	}
+	// /dev/ptmx 指向新 devpts 实例自带的 pts/ptmx，容器内开终端才落在自己的实例上。
+	if err := os.Symlink("pts/ptmx", filepath.Join(devDir, "ptmx")); err != nil {
+		return fmt.Errorf("创建容器 /dev/ptmx: %w", err)
+	}
+	for name, target := range map[string]string{
+		"fd":     "/proc/self/fd",
+		"stdin":  "/proc/self/fd/0",
+		"stdout": "/proc/self/fd/1",
+		"stderr": "/proc/self/fd/2",
+	} {
+		if err := os.Symlink(target, filepath.Join(devDir, name)); err != nil {
+			return fmt.Errorf("创建容器 /dev/%s: %w", name, err)
+		}
+	}
+	return nil
 }
 
 // bindShare 把 Android 目录共享进容器，容器侧路径不存在时创建。
@@ -669,6 +755,12 @@ func parseHolderArgs(args []string) (holderOpts, error) {
 			}
 		case "--cgroup-base":
 			o.CgroupBase = val
+		case "--open-dev":
+			b, err := strconv.ParseBool(val)
+			if err != nil {
+				return o, fmt.Errorf("解析 --open-dev 失败: %w", err)
+			}
+			o.OpenDev = b
 		}
 	}
 	if o.Rootfs == "" || o.Sock == "" {

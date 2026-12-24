@@ -129,6 +129,7 @@ class AboxCli(
             args.add(normalized)
         }
         if (req.openNet) args.add("--open-net")
+        if (req.openDev) args.add("--open-dev")
         return runText(120, args)
     }
 

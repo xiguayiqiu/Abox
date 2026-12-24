@@ -1,5 +1,8 @@
 package com.yiqiu.gycore.abox.ui.screens
 
+import android.app.Activity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -45,6 +48,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.yiqiu.gycore.abox.R
+import com.yiqiu.gycore.abox.CreateContainerActivity
+import com.yiqiu.gycore.abox.EditContainerActivity
 import com.yiqiu.gycore.abox.NetworkActivity
 import com.yiqiu.gycore.abox.ServicesActivity
 import com.yiqiu.gycore.abox.abox.InstanceRow
@@ -89,13 +94,10 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
     // 每次列表刷新时重新取一次：Wi-Fi 换了 IP，卡片上的地址也该跟着换
     val lan = remember(rows) { LanAddress.get() }
     var busy by remember { mutableStateOf("") }
-    var createOpen by remember { mutableStateOf(false) }
     var cloudOpen by remember { mutableStateOf(false) }
-    var presetSource by remember { mutableStateOf("") }
     // 已存的启动方案：建容器时勾了「存为方案」就一直写盘，但这一版原生界面从没把列表画出来过，
     // 于是「保存成功」之后用户在哪儿都看不到它（guide 里甚至写着「容器 → 已存方案 → 启动」）。
     var profiles by remember { mutableStateOf<List<StartRequest>>(emptyList()) }
-    var editing by remember { mutableStateOf<StartRequest?>(null) }
     // 删除方案要先问清楚：只删记录，还是连解出来的 rootfs 目录一起删
     var deleting by remember { mutableStateOf<StartRequest?>(null) }
     val scope = rememberCoroutineScope()
@@ -116,6 +118,24 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
     LaunchedEffect(Unit) { refresh() }
     // 进容器页探一次 root：无 root 设备上容器页要能提示 abox 不可用
     LaunchedEffect(Unit) { vm.refreshRoot() }
+
+    // 新建/编辑现在是独立 Activity：回来时把结果消息交给主界面 snackbar，并刷新列表。
+    val createLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        result.data?.getStringExtra(CreateContainerActivity.EXTRA_MESSAGE)
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { vm.setMessage(it) }
+        if (result.resultCode == Activity.RESULT_OK) scope.launch { refresh() }
+    }
+    val editLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        result.data?.getStringExtra(EditContainerActivity.EXTRA_MESSAGE)
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { vm.setMessage(it) }
+        if (result.resultCode == Activity.RESULT_OK) scope.launch { refresh() }
+    }
 
     /**
      * 按选择删方案：记录一定要删，rootfs 目录只在「彻底删除」时删。
@@ -280,6 +300,7 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                                                         },
                                                         ports = row.ports.joinToString(","),
                                                         openNet = row.openNet,
+                                                        openDev = row.openDev,
                                                         init = row.init.joinToString("\n"),
                                                     ),
                                                 )
@@ -374,7 +395,11 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                                     // 方案正在被同名实例跑着：改记录和删记录都会把跑着的容器连根抽掉，
                                     // 所以这两项在运行中直接禁用，先停实例再动方案。
                                     AnimatedTextButton(
-                                        onClick = { editing = pr },
+                                        onClick = {
+                                            editLauncher.launch(
+                                                EditContainerActivity.intent(ctx, pr.name),
+                                            )
+                                        },
                                         enabled = busy.isEmpty() && st != "running",
                                     ) { Text(stringResource(R.string.containers_edit)) }
                                     AnimatedTextButton(
@@ -407,7 +432,7 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
         }
 
         FloatingActionButton(
-            onClick = { presetSource = ""; createOpen = true },
+            onClick = { createLauncher.launch(CreateContainerActivity.intent(ctx)) },
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
         ) {
             Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.containers_create_container))
@@ -419,28 +444,10 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
             vm = vm,
             onDismiss = { cloudOpen = false },
             onDownloaded = { path ->
-                // 下完直接回填到新建容器表单：压缩包会在建容器时交给 abox rootfs 解包
-                presetSource = path
-                createOpen = true
+                // 下完直接进新建容器页：压缩包会在创建时交给 abox rootfs 解包
+                cloudOpen = false
+                createLauncher.launch(CreateContainerActivity.intent(ctx, path))
             },
-        )
-    }
-
-    if (createOpen) {
-        CreateProfileDialog(
-            vm = vm,
-            initialSource = presetSource,
-            onDismiss = { createOpen = false },
-            onDone = { scope.launch { refresh() } },
-        )
-    }
-
-    editing?.let { target ->
-        EditProfileDialog(
-            vm = vm,
-            original = target,
-            onDismiss = { editing = null },
-            onDone = { scope.launch { refresh() } },
         )
     }
 

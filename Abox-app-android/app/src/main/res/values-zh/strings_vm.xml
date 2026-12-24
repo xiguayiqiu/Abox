@@ -26,9 +26,15 @@
     <string name="vm_runtime_uninstall_running">卸载运行时前请先停止运行中的虚拟机。</string>
     <string name="vm_runtime_not_embedded">这个 APK 没有内置 QEMU 运行时（构建前先跑 make qemu）。</string>
     <string name="vm_runtime_loading">正在检查运行时…</string>
-    <string name="vm_runtime_pkvm_avf">Android 虚拟化（pKVM + AVF）</string>
-    <string name="vm_runtime_pkvm_supported">支持</string>
-    <string name="vm_runtime_pkvm_unsupported">不支持</string>
+    <string name="vm_runtime_ready">已就绪</string>
+    <string name="vm_runtime_not_installed">未安装</string>
+    <string name="vm_runtime_accel">加速方式</string>
+    <string name="vm_runtime_host_arch">宿主架构</string>
+    <string name="vm_runtime_default_arch_value">默认 %1$s</string>
+    <string name="vm_runtime_guest_arches">客户机架构</string>
+    <string name="vm_runtime_none">无</string>
+    <string name="vm_runtime_virtfs_label">目录共享</string>
+    <string name="vm_runtime_root">安装目录</string>
 
     <!-- 列表 -->
     <string name="vm_empty_title">还没有虚拟机</string>

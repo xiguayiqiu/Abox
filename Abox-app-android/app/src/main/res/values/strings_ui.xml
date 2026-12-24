@@ -111,7 +111,7 @@
     <string name="containers_start">Start</string>
     <string name="containers_edit">Edit</string>
     <string name="containers_delete_profile">Delete profile</string>
-    <!-- Editing a profile is its own dialog: the alias is the key and stays fixed -->
+    <!-- Editing a profile is its own page: the alias is the key and stays fixed -->
     <string name="containers_edit_profile_title">Edit profile \"%1$s\"</string>
     <string name="containers_save_changes">Save changes</string>
     <string name="containers_profile_updated">Profile updated</string>
@@ -196,6 +196,11 @@
     <string name="containers_f_init_ph">runsvdir -P /etc/sv</string>
     <string name="containers_f_net_title">Share Android network (--net)</string>
     <string name="containers_f_net_sub">Recommended, otherwise the container has no network access</string>
+    <string name="containers_f_dev_title">Hardware connection (--open-dev)</string>
+    <string name="containers_dev_warn_title">Enable hardware connection?</string>
+    <string name="containers_dev_warn_body">Hardware connection binds Android\'s /dev into the container\'s /dev, so those device nodes will show up under /dev inside the container. If the programs you run there are untrusted, do not enable this! There is a risk of bricking the device! Are you sure you want to enable it?</string>
+    <string name="containers_dev_warn_confirm">Enable</string>
+    <string name="settings_default_dev_title">Enable hardware connection by default (--open-dev)</string>
     <string name="containers_f_dns">DNS (optional, comma separated)</string>
     <string name="containers_f_user">User</string>
     <string name="containers_f_ports">Exposed ports</string>

@@ -151,6 +151,8 @@ data class InstanceRow(
     val ports: List<Int> = emptyList(),
     /** 全局开放网络（--open-net）：跳过端口拦截，局域网可访问容器里全部端口。 */
     @SerialName("open_net") val openNet: Boolean = false,
+    /** 硬件连接（--open-dev）：把 Android 的 /dev 绑定进容器 /dev；默认关闭。 */
+    @SerialName("open_dev") val openDev: Boolean = false,
     // 实例记录的默认用户；重启时要带回去，否则一次重启就把 -u 抹成 root
     val user: String = "",
     val state: String = "",
@@ -196,6 +198,8 @@ data class StartRequest(
     val ports: String = "",
     // 全局开放网络（abox start --open-net）：跳过端口拦截，局域网可访问全部端口。
     val openNet: Boolean = false,
+    // 硬件连接（abox start --open-dev）：把 Android 的 /dev 绑定进容器 /dev；默认关闭。
+    val openDev: Boolean = false,
     /** 自启命令（abox start -x），一行一条，顺序就是执行顺序。
      *  留空 = 不声明，改由容器里的 /etc/abox.init.d 决定——所以「空」是有意义的状态。 */
     val init: String = "",

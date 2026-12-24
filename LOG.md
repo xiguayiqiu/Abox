@@ -7,6 +7,33 @@ App 的 `+pN`（如 `0.3+p1`）只是 App 自己的修订号，不参与 abox �
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 ---
+# 2026-12-24（Abox v0.3.8.1 / App 0.3.4+p1）
+
+### 变更
+- **默认不再把 Android 的 `/dev` 绑定进容器**：此前容器启动时总是把宿主 `/dev` 整棵 bind
+  进容器，容器里的 root 能看到块设备、loop/dm、`/dev/bus/usb`、蓝牙与无线网卡等全部 Android
+  设备节点。现在默认改为在容器 `/dev` 挂一份独立 tmpfs，只创建最小标准字符设备集
+  （null/zero/full/random/urandom/tty/console/ptmx 及 stdin/stdout/stderr/fd 链接，
+  devpts 与 tmpfs /dev/shm 照旧独立挂载）；mknod 被 ROM 的 SELinux 拦住时自动退回绑定同名单个
+  宿主设备节点。容器看不到 Android 的块设备与硬件节点，降低误刷分区/接管硬件的风险。
+- **`abox start --open-dev` 显式打开硬件连接**：只有传了这个参数，才恢复旧行为——把 Android
+  系统的 `/dev` 绑定到容器 `/dev`。开关状态写进实例 `meta.json` 的 `open_dev`，`ps -j`/`status`
+  可直接读到，重启实例时按记录保留。
+- **App 同步支持硬件连接开关**：新建/编辑容器浮窗新增「硬件连接 (--open-dev)」开关，随方案
+  存进 `profiles.json`，启动与重启时透传 `--open-dev`；设置页「容器」组新增「默认开启硬件连接」
+  （`defaultOpenDev`），只影响新建容器的默认值。`InstanceRow` 解析 `open_dev`，重启容器保留原值。
+- **App 新建/编辑容器改为独立 Activity**：原来的 `CreateProfileDialog` / `EditProfileDialog`
+  两个 AlertDialog 拆成 `CreateContainerActivity` / `EditContainerActivity` 整页表单，字段可以
+  正常滚动、键盘不被弹窗高度挤压；保存成功通过 Activity Result 回传消息并刷新容器页，失败在
+  页内 snackbar 提示；解包/复制进行中按返回会被拦住，避免半截操作被丢掉。
+- **硬件连接开关增加风险确认**：在新建/编辑页与设置页的默认值开关里，只要从关切换到开，先弹出
+  确认浮窗（提示会 bind Android 的 `/dev` 到容器 `/dev`、不可信程序不要打开、有黑砖风险），
+  确认后才真正打开，取消保持关闭；从开切换到关不拦。两处共用 `HardwareDevSwitch` 组件。
+- **首页 QEMU 运行时卡片去掉「Android 虚拟化（pKVM + AVF）」一行**：不再在运行时卡片展示 pKVM + AVF 支持状态与详情，对应字符串一并删除。
+- **首页 QEMU 运行时卡片重排**：标题右侧直接显示「已就绪 / 未安装」状态；正文改为与安装卡片一致的「标签靠左 + 胶囊靠右」逐行布局：加速方式（KVM/TCG）、宿主架构（必要时带默认兜底架构）、客户机架构、目录共享（9p）、安装目录（等宽路径单独占行）；重装/卸载仍在卡片底部，卸载确认浮窗改为返回键不误关。不再展示 `QEMU emulator version ...` 版本原文。
+- **版本号**：abox 二进制 `v0.3.8.1`，App `0.3.4+p1`（versionCode 313）。
+
+---
 # 2026-12-23（Abox v0.3.8\ App 0.3.2+p3）
 
 ### 变更

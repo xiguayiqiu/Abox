@@ -18,11 +18,13 @@
   <a href="https://developer.android.com/jetpack/compose"><img src="https://img.shields.io/badge/Abox%20App-Kotlin%20%C2%B7%20Compose%20M3-7F52FF" alt="Abox 主程序：Kotlin + Jetpack Compose Material 3"></a>
 </p>
 
-> **⚠️ 从 v0.3.2 起容器能直接接管一部分 Android 硬件，非必要不要用！**
+> **⚠️ 打开硬件连接（`--open-dev`）后容器能直接接管一部分 Android 硬件，非必要不要用！**
 >
-> 容器 bind 宿主 `/dev`、共享网络栈时还能直接看到无线网卡（wlan0）、USB 主机设备与部分
-> 蓝牙节点，容器里就是 root 也拿得到它们——这是刻意放开的能力（v0.3.2 之前硬件节点被藏起来，
-> wifite 这类工具才「找不到设备」）。代价是容器里的操作会把硬件留在 Android 系统不认识的
+> 默认情况下容器只使用独立的最小 `/dev`（null/zero/urandom/tty 等标准字符设备），
+> 不绑定 Android 的 `/dev`；只有 `abox start --open-dev` 或 App 里打开「硬件连接」开关时，
+> 才会把宿主 `/dev` 绑进容器。开关打开后配合共享网络栈，容器里还能直接看到无线网卡
+> （wlan0）、USB 主机设备与部分蓝牙节点，容器里就是 root 也拿得到它们——这是刻意放开的能力
+>（默认关闭，需要时显式开启）。代价是容器里的操作会把硬件留在 Android 系统不认识的
 > 坏状态：**Wi-Fi 打不开、蓝牙连不上、网络掉线、USB 设备失效**。这**不是硬件损坏**，
 > 重启 Android 就能恢复，但在那之前手机就是「炸」了的状态。请只在确实需要做安全测试时才碰
 > 这些能力，日常跑容器**别对 Android 独占的硬件做它没准备好的事**；用完 `abox stop`，
@@ -127,6 +129,11 @@ abox start alpine-rootfs -n alpine -net -fd 8080,3000  # 声明对外开放的�
   全部端口（等同于旧的「声明只是展示」行为）。只对 `--net` 有意义，省略 `--net` 时不起
   作用。运行中切换用 `abox net -n <别名> --open / --closed`，立即生效、不用重启实例；
   App 的容器「网络」页也有同一个开关。默认关闭——未声明端口的容器不被局域网访问。
+- `--open-dev` **硬件连接**：把 Android 的 `/dev` 绑定到容器的 `/dev`，容器里能直接使用
+  Android 的全部设备节点（loop/dm、`/dev/bus/usb`、蓝牙、Wi-Fi 等）。**默认关闭**：容器只挂
+  独立 tmpfs 上的最小 `/dev`（null / zero / full / random / urandom / tty / console / ptmx 与
+  stdin/stdout/stderr/fd 链接），不暴露 Android 的块设备与硬件节点。只改启动参数，不热切换；
+  App 的容器新建/编辑页（独立 Activity）与设置页有同一个「硬件连接」开关，打开前会弹出黑砖风险确认；按实例记录进 `meta.json` 的 `open_dev`。
 - 同一个 rootfs 目录同一时刻只能被一个实例使用。
 
 ### 窗口尺寸（vim 不错位的关键）

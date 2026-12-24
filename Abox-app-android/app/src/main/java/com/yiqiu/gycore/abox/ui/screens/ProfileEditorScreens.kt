@@ -1,5 +1,6 @@
 package com.yiqiu.gycore.abox.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -18,16 +20,22 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import com.yiqiu.gycore.abox.ui.components.AnimatedButton
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import com.yiqiu.gycore.abox.ui.components.AnimatedIconButton
 import com.yiqiu.gycore.abox.ui.components.fieldFeedback
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
 import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
 import com.yiqiu.gycore.abox.ui.components.AnimatedSwitch
 import androidx.compose.runtime.Composable
@@ -59,8 +67,9 @@ import com.yiqiu.gycore.abox.ui.AboxViewModel
 import com.yiqiu.gycore.abox.ui.components.Mono
 import com.yiqiu.gycore.abox.ui.components.PathPickerDialog
 import com.yiqiu.gycore.abox.ui.components.PortChip
-import com.yiqiu.gycore.abox.ui.components.dialogStayOpen
+import com.yiqiu.gycore.abox.ui.components.HardwareDevSwitch
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -70,7 +79,7 @@ private const val UNPACK_LOG_KEEP = 200
 /**
  * 建与改共用的落盘动作：压缩包先解成目录，再把方案写进 profiles.json。
  *
- * 两个浮窗各管各的表单与文案，机制只留这一份——「解出来的目录才是方案的 source」、
+ * 新建/编辑两个页面共用这一份落盘机制——「解出来的目录才是方案的 source」、
  * 「shares 表单上没有输入框要原样带过去」这类细节，正是分头写才会漂掉的。
  * 都不启动实例：启动是方案列表里那个「启动」按钮的事。
  */
@@ -80,6 +89,7 @@ private suspend fun saveProfile(
     source: String,
     net: Boolean,
     openNet: Boolean,
+    openDev: Boolean,
     dns: String,
     shell: String,
     user: String,
@@ -105,6 +115,7 @@ private suspend fun saveProfile(
         source = unpacked.data ?: source,
         net = net,
         openNet = openNet,
+        openDev = openDev,
         shares = shares,
         dns = dns,
         shell = shell,
@@ -234,176 +245,123 @@ private fun UnpackProgress(
     }
 }
 
+/** 新建/编辑共用的表单初值；各字段与 StartRequest 一一对应。 */
+private data class ProfileFormDefaults(
+    val title: String,
+    val name: String,
+    val source: String,
+    val net: Boolean,
+    val openNet: Boolean,
+    val openDev: Boolean,
+    val dns: String,
+    val shell: String,
+    val user: String,
+    val ports: List<Int>,
+    val init: String,
+    val shares: List<String>,
+    val submitLabel: String,
+    val successText: String,
+    // 编辑时的旧别名：改名是搬家，ProfileStore 要靠它把旧键删掉；新建时为 null
+    val replacing: String?,
+)
+
 /**
- * 新建方案：空白表单，别名要填。
+ * 新建方案页：独立整页 Activity，空白表单，别名要填。
  *
- * 与「编辑方案」是两个浮窗而不是一个带开关的：新建要起别名、要能带云仓库下来的来源，
- * 编辑的别名是方案的键、根本不该改——合成一个的话，两边都得靠 if 假装对方不存在。
+ * 以前是容器页里的 AlertDialog，表单字段一多就被弹窗高度挤成一条缝；拆成整页后
+ * 键盘与滚动都给表单，返回手势就是取消，保存成功回传消息并关闭页面刷新列表。
  */
 @Composable
-fun CreateProfileDialog(
+fun CreateProfileScreen(
     vm: AboxViewModel,
     initialSource: String,
-    onDismiss: () -> Unit,
-    onDone: () -> Unit,
+    onBack: () -> Unit,
+    onSaved: (String) -> Unit,
 ) {
-    var name by remember { mutableStateOf("") }
-    var source by remember { mutableStateOf(initialSource) }
-    var net by remember { mutableStateOf(vm.settings.value.defaultNet) }
-    var openNet by remember { mutableStateOf(false) }
-    var dns by remember { mutableStateOf(vm.settings.value.defaultDns) }
-    var shell by remember { mutableStateOf("") }
-    var user by remember { mutableStateOf("") }
-    var ports by remember { mutableStateOf<List<Int>>(emptyList()) }
-    // 默认填 arun init：App 建容器时装的就是它，浮窗里写出来才和实际跑的一致
-    var init by remember { mutableStateOf(Paths.ARUN_INIT_CMD) }
-    var shares by remember { mutableStateOf<List<String>>(emptyList()) }
-    var busy by remember { mutableStateOf(false) }
-    var unpackPercent by remember { mutableStateOf<Int?>(null) }
-    var browseOpen by remember { mutableStateOf(false) }
-    val unpackLines = remember { mutableStateListOf<String>() }
-    val bodyScroll = rememberScrollState()
-    val logScroll = rememberScrollState()
-    val scope = rememberCoroutineScope()
-    val unpackFailedText = stringResource(R.string.containers_unpack_failed)
-    val savedText = stringResource(R.string.containers_profile_saved)
-    val saveFailedText = stringResource(R.string.containers_profile_save_failed)
-
-    LaunchedEffect(unpackLines.size, busy) {
-        logScroll.scrollTo(logScroll.maxValue)
-        if (busy) bodyScroll.scrollTo(bodyScroll.maxValue)
-    }
-
-    if (browseOpen) {
-        PathPickerDialog(
-            vm = vm,
-            startPath = source.ifEmpty { "/sdcard/Download" },
-            title = stringResource(R.string.containers_pick_source),
-            onDismiss = { browseOpen = false },
-            onPick = { picked -> source = picked; browseOpen = false },
-        )
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        properties = dialogStayOpen(),
-        title = { Text(stringResource(R.string.containers_create_container)) },
-        text = {
-            Column(
-                Modifier.verticalScroll(bodyScroll),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text(stringResource(R.string.containers_f_alias)) },
-                    singleLine = true,
-                    modifier = Modifier.fieldFeedback(),
-                )
-                SourceField(vm = vm, source = source, onPick = { browseOpen = true }, onChange = { source = it })
-                OutlinedTextField(
-                    value = dns,
-                    onValueChange = { dns = it },
-                    label = { Text(stringResource(R.string.containers_f_dns)) },
-                    singleLine = true,
-                    modifier = Modifier.fieldFeedback(),
-                )
-                OutlinedTextField(
-                    value = shell,
-                    onValueChange = { shell = it },
-                    label = { Text("shell") },
-                    singleLine = true,
-                    modifier = Modifier.fieldFeedback(),
-                )
-                OutlinedTextField(
-                    value = user,
-                    onValueChange = { user = it },
-                    label = { Text(stringResource(R.string.containers_f_user)) },
-                    placeholder = { Text(stringResource(R.string.containers_f_user_ph)) },
-                    singleLine = true,
-                    modifier = Modifier.fieldFeedback(),
-                )
-                PortsField(ports = ports, onChange = { ports = it })
-                InitField(init = init, onChange = { init = it })
-                SharesField(vm = vm, shares = shares, onChange = { shares = it })
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = net, onCheckedChange = { net = it })
-                    Text(stringResource(R.string.containers_f_net_title))
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    AnimatedSwitch(checked = openNet, onCheckedChange = { openNet = it }, enabled = net)
-                    Text(
-                        stringResource(R.string.network_open_title),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
-                UnpackProgress(busy, unpackPercent, unpackLines, logScroll)
-            }
-        },
-        confirmButton = {
-            AnimatedButton(
-                enabled = !busy && name.isNotBlank() && source.isNotBlank(),
-                onClick = {
-                    busy = true
-                    unpackPercent = null
-                    unpackLines.clear()
-                    scope.launch {
-                        val res = saveProfile(
-                            vm = vm, name = name, source = source, net = net, openNet = openNet,
-                            dns = dns, shell = shell, user = user,
-                            ports = ports.joinToString(","), init = init, shares = shares,
-                            onLine = { line ->
-                                scope.launch {
-                                    if (unpackLines.size >= UNPACK_LOG_KEEP) unpackLines.removeAt(0)
-                                    unpackLines.add(line)
-                                }
-                            },
-                            onPercent = { pct ->
-                                scope.launch { unpackPercent = pct }
-                            },
-                        )
-                        busy = false
-                        if (!res.ok) {
-                            vm.setMessage(res.error ?: unpackFailedText)
-                            return@launch
-                        }
-                        vm.setMessage(savedText)
-                        onDismiss()
-                        onDone()
-                    }
-                },
-            ) { Text(stringResource(R.string.containers_create_profile)) }
-        },
-        dismissButton = { AnimatedTextButton(onClick = onDismiss) { Text(stringResource(R.string.containers_cancel)) } },
+    val settings = vm.settings.value
+    ProfileEditorPage(
+        vm = vm,
+        defaults = ProfileFormDefaults(
+            title = stringResource(R.string.containers_create_container),
+            name = "",
+            source = initialSource,
+            net = settings.defaultNet,
+            openNet = false,
+            openDev = settings.defaultOpenDev,
+            dns = settings.defaultDns,
+            shell = "",
+            user = "",
+            ports = emptyList(),
+            // 默认填 arun init：App 建容器时装的就是它，页面里写出来才和实际跑的一致
+            init = Paths.ARUN_INIT_CMD,
+            shares = emptyList(),
+            submitLabel = stringResource(R.string.containers_create_profile),
+            successText = stringResource(R.string.containers_profile_saved),
+            replacing = null,
+        ),
+        onBack = onBack,
+        onSaved = onSaved,
     )
 }
 
 /**
- * 编辑方案：改来源、网络、DNS、shell，别名不动。
+ * 编辑方案页：独立整页 Activity，改来源、网络、DNS、shell，别名不动（改名走 replacing 搬家）。
  *
- * 别名是 profiles.json 里的键，所以改名是**搬家**而不是改字段：要靠 `replacing` 让
- * ProfileStore 把旧键删掉，留着就会同时出现新旧两条。shares 表单上没有输入框也要原样带过去，
- * 否则编辑一次就抹一次用户配的共享目录。
+ * shares 表单上没有输入框也要原样带过去，否则编辑一次就抹一次用户配的共享目录。
  */
 @Composable
-fun EditProfileDialog(
+fun EditProfileScreen(
     vm: AboxViewModel,
     original: StartRequest,
-    onDismiss: () -> Unit,
-    onDone: () -> Unit,
+    onBack: () -> Unit,
+    onSaved: (String) -> Unit,
 ) {
-    var name by remember { mutableStateOf(original.name) }
-    var source by remember { mutableStateOf(original.source) }
-    var net by remember { mutableStateOf(original.net) }
-    var openNet by remember { mutableStateOf(original.openNet) }
-    var dns by remember { mutableStateOf(original.dns) }
-    var user by remember { mutableStateOf(original.user) }
-    var shell by remember { mutableStateOf(original.shell) }
-    var ports by remember { mutableStateOf(parsePortList(original.ports)) }
-    // 老方案里这一格是空的（当时靠容器目录 00-arun 兜底）：显示成默认值，
-    // 别让人对着一个空框猜「留空到底会发生什么」
-    var init by remember { mutableStateOf(original.init.ifBlank { Paths.ARUN_INIT_CMD }) }
-    var shares by remember { mutableStateOf(original.shares) }
+    ProfileEditorPage(
+        vm = vm,
+        defaults = ProfileFormDefaults(
+            title = stringResource(R.string.containers_edit_profile_title, original.name),
+            name = original.name,
+            source = original.source,
+            net = original.net,
+            openNet = original.openNet,
+            openDev = original.openDev,
+            dns = original.dns,
+            shell = original.shell,
+            user = original.user,
+            ports = parsePortList(original.ports),
+            // 老方案里这一格是空的（当时靠容器目录 00-arun 兜底）：显示成默认值，
+            // 别让人对着一个空框猜「留空到底会发生什么」
+            init = original.init.ifBlank { Paths.ARUN_INIT_CMD },
+            shares = original.shares,
+            submitLabel = stringResource(R.string.containers_save_changes),
+            successText = stringResource(R.string.containers_profile_updated),
+            replacing = original.name,
+        ),
+        onBack = onBack,
+        onSaved = onSaved,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProfileEditorPage(
+    vm: AboxViewModel,
+    defaults: ProfileFormDefaults,
+    onBack: () -> Unit,
+    onSaved: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var name by remember { mutableStateOf(defaults.name) }
+    var source by remember { mutableStateOf(defaults.source) }
+    var net by remember { mutableStateOf(defaults.net) }
+    var openNet by remember { mutableStateOf(defaults.openNet) }
+    var openDev by remember { mutableStateOf(defaults.openDev) }
+    var dns by remember { mutableStateOf(defaults.dns) }
+    var shell by remember { mutableStateOf(defaults.shell) }
+    var user by remember { mutableStateOf(defaults.user) }
+    var ports by remember { mutableStateOf(defaults.ports) }
+    var init by remember { mutableStateOf(defaults.init) }
+    var shares by remember { mutableStateOf(defaults.shares) }
     var busy by remember { mutableStateOf(false) }
     var unpackPercent by remember { mutableStateOf<Int?>(null) }
     var browseOpen by remember { mutableStateOf(false) }
@@ -411,14 +369,22 @@ fun EditProfileDialog(
     val bodyScroll = rememberScrollState()
     val logScroll = rememberScrollState()
     val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
     val unpackFailedText = stringResource(R.string.containers_unpack_failed)
-    val updatedText = stringResource(R.string.containers_profile_updated)
-    val saveFailedText = stringResource(R.string.containers_profile_save_failed)
 
+    // 保存失败等一次性提示在本页用 snackbar 显示（主界面的那个收不到本页 ViewModel 的消息）。
+    LaunchedEffect(Unit) {
+        vm.message.filterNotNull().collect {
+            snackbarHostState.showSnackbar(it)
+            vm.setMessage(null)
+        }
+    }
     LaunchedEffect(unpackLines.size, busy) {
         logScroll.scrollTo(logScroll.maxValue)
         if (busy) bodyScroll.scrollTo(bodyScroll.maxValue)
     }
+    // 解包/复制进行到一半按返回直接退出页面会把半截工作丢掉；忙时吃掉返回，等它结束。
+    BackHandler(enabled = busy) {}
 
     if (browseOpen) {
         PathPickerDialog(
@@ -430,99 +396,132 @@ fun EditProfileDialog(
         )
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        properties = dialogStayOpen(),
-        title = { Text(stringResource(R.string.containers_edit_profile_title, name)) },
-        text = {
-            Column(
-                Modifier.verticalScroll(bodyScroll),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text(stringResource(R.string.containers_f_alias)) },
-                    singleLine = true,
-                    modifier = Modifier.fieldFeedback(),
-                )
-                SourceField(vm = vm, source = source, onPick = { browseOpen = true }, onChange = { source = it })
-                OutlinedTextField(
-                    value = dns,
-                    onValueChange = { dns = it },
-                    label = { Text(stringResource(R.string.containers_f_dns)) },
-                    singleLine = true,
-                    modifier = Modifier.fieldFeedback(),
-                )
-                OutlinedTextField(
-                    value = shell,
-                    onValueChange = { shell = it },
-                    label = { Text("shell") },
-                    singleLine = true,
-                    modifier = Modifier.fieldFeedback(),
-                )
-                OutlinedTextField(
-                    value = user,
-                    onValueChange = { user = it },
-                    label = { Text(stringResource(R.string.containers_f_user)) },
-                    placeholder = { Text(stringResource(R.string.containers_f_user_ph)) },
-                    singleLine = true,
-                    modifier = Modifier.fieldFeedback(),
-                )
-                PortsField(ports = ports, onChange = { ports = it })
-                InitField(init = init, onChange = { init = it })
-                SharesField(vm = vm, shares = shares, onChange = { shares = it })
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = net, onCheckedChange = { net = it })
-                    Text(stringResource(R.string.containers_f_net_title))
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    AnimatedSwitch(checked = openNet, onCheckedChange = { openNet = it }, enabled = net)
-                    Text(
-                        stringResource(R.string.network_open_title),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
-                UnpackProgress(busy, unpackPercent, unpackLines, logScroll)
-            }
-        },
-        confirmButton = {
-            AnimatedButton(
-                enabled = !busy && name.isNotBlank() && source.isNotBlank(),
-                onClick = {
-                    busy = true
-                    unpackPercent = null
-                    unpackLines.clear()
-                    scope.launch {
-                        val res = saveProfile(
-                            vm = vm, name = name.trim(), source = source, net = net, openNet = openNet,
-                            dns = dns, shell = shell, user = user,
-                            ports = ports.joinToString(","), init = init, shares = shares,
-                            replacing = original.name,
-                            onLine = { line ->
-                                scope.launch {
-                                    if (unpackLines.size >= UNPACK_LOG_KEEP) unpackLines.removeAt(0)
-                                    unpackLines.add(line)
-                                }
-                            },
-                            onPercent = { pct ->
-                                scope.launch { unpackPercent = pct }
-                            },
+    Scaffold(
+        modifier = modifier,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = { Text(defaults.title) },
+                navigationIcon = {
+                    AnimatedIconButton(onClick = { if (!busy) onBack() }, enabled = !busy) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            stringResource(R.string.common_back),
                         )
-                        busy = false
-                        if (!res.ok) {
-                            vm.setMessage(res.error ?: unpackFailedText)
-                            return@launch
-                        }
-                        vm.setMessage(updatedText)
-                        onDismiss()
-                        onDone()
                     }
                 },
-            ) { Text(stringResource(R.string.containers_save_changes)) }
+            )
         },
-        dismissButton = { AnimatedTextButton(onClick = onDismiss) { Text(stringResource(R.string.containers_cancel)) } },
-    )
+    ) { insets ->
+        Column(
+            Modifier.fillMaxSize().padding(insets).verticalScroll(bodyScroll).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text(stringResource(R.string.containers_f_alias)) },
+                singleLine = true,
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth().fieldFeedback(),
+            )
+            SourceField(vm = vm, source = source, enabled = !busy, onPick = { browseOpen = true }, onChange = { source = it })
+            OutlinedTextField(
+                value = dns,
+                onValueChange = { dns = it },
+                label = { Text(stringResource(R.string.containers_f_dns)) },
+                singleLine = true,
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth().fieldFeedback(),
+            )
+            OutlinedTextField(
+                value = shell,
+                onValueChange = { shell = it },
+                label = { Text("shell") },
+                singleLine = true,
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth().fieldFeedback(),
+            )
+            OutlinedTextField(
+                value = user,
+                onValueChange = { user = it },
+                label = { Text(stringResource(R.string.containers_f_user)) },
+                placeholder = { Text(stringResource(R.string.containers_f_user_ph)) },
+                singleLine = true,
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth().fieldFeedback(),
+            )
+            PortsField(ports = ports, onChange = { ports = it })
+            InitField(init = init, onChange = { init = it })
+            SharesField(vm = vm, shares = shares, onChange = { shares = it })
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = net, onCheckedChange = { net = it }, enabled = !busy)
+                Text(stringResource(R.string.containers_f_net_title))
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AnimatedSwitch(checked = openNet, onCheckedChange = { openNet = it }, enabled = net && !busy)
+                Text(
+                    stringResource(R.string.network_open_title),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            HardwareDevSwitch(
+                checked = openDev,
+                onCheckedChange = { openDev = it },
+                enabled = !busy,
+            )
+            UnpackProgress(busy, unpackPercent, unpackLines, logScroll)
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AnimatedTextButton(onClick = onBack, enabled = !busy) {
+                    Text(stringResource(R.string.containers_cancel))
+                }
+                AnimatedButton(
+                    enabled = !busy && name.isNotBlank() && source.isNotBlank(),
+                    onClick = {
+                        busy = true
+                        unpackPercent = null
+                        unpackLines.clear()
+                        scope.launch {
+                            val res = saveProfile(
+                                vm = vm,
+                                name = if (defaults.replacing != null) name.trim() else name,
+                                source = source,
+                                net = net,
+                                openNet = openNet,
+                                openDev = openDev,
+                                dns = dns,
+                                shell = shell,
+                                user = user,
+                                ports = ports.joinToString(","),
+                                init = init,
+                                shares = shares,
+                                replacing = defaults.replacing,
+                                onLine = { line ->
+                                    scope.launch {
+                                        if (unpackLines.size >= UNPACK_LOG_KEEP) unpackLines.removeAt(0)
+                                        unpackLines.add(line)
+                                    }
+                                },
+                                onPercent = { pct ->
+                                    scope.launch { unpackPercent = pct }
+                                },
+                            )
+                            busy = false
+                            if (!res.ok) {
+                                vm.setMessage(res.error ?: unpackFailedText)
+                                return@launch
+                            }
+                            onSaved(defaults.successText)
+                        }
+                    },
+                ) { Text(defaults.submitLabel) }
+            }
+        }
+    }
 }
 
 /** 来源输入框：浏览按钮放尾部图标槽，单独占一列会把输入框挤成半宽。 */
@@ -530,12 +529,14 @@ fun EditProfileDialog(
 private fun SourceField(
     vm: AboxViewModel,
     source: String,
+    enabled: Boolean = true,
     onChange: (String) -> Unit,
     onPick: () -> Unit,
 ) {
     OutlinedTextField(
         value = source,
         onValueChange = onChange,
+        enabled = enabled,
         label = { Text(stringResource(R.string.containers_f_source)) },
         singleLine = true,
         // 浏览走 su，能看到应用自己读不到的 /data

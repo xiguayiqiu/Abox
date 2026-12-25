@@ -20,7 +20,7 @@ import com.yiqiu.gycore.abox.ui.theme.AboxTheme
  * 写盘由 [SpecialKeysScreen] 每次改动即时做；`:terminal` 那侧在 onResume 重读，
  * 所以没有回调通道也照样生效。
  */
-class SpecialKeysActivity : AppCompatActivity() {
+class SpecialKeysActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()

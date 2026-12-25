@@ -37,7 +37,6 @@ import com.yiqiu.gycore.abox.ui.components.ChipRow
 import com.yiqiu.gycore.abox.ui.components.MCard
 import com.yiqiu.gycore.abox.ui.components.Mono
 import com.yiqiu.gycore.abox.ui.components.OtherTerminalsCard
-import com.yiqiu.gycore.abox.ui.components.QemuRuntimeCard
 import com.yiqiu.gycore.abox.ui.components.StatusChip
 import com.yiqiu.gycore.abox.ui.components.Tone
 import kotlinx.coroutines.launch
@@ -52,7 +51,7 @@ fun StatusScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val rootAvail by vm.rootAvailable.collectAsState()
 
-    // QEMU 虚拟机与第三方终端体检依赖 root，无 root 时这两张卡片不显示。
+    // 第三方终端体检依赖 root，无 root 时这张卡片不显示。
     val hasRoot = rootAvail == true
 
     var refreshing by remember { mutableStateOf(false) }
@@ -60,10 +59,7 @@ fun StatusScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
         refreshing = true
         try {
             vm.refreshRoot()
-            if (vm.rootAvailable.value == true) {
-                vm.refreshEnv()
-                vm.refreshVmEnv()
-            }
+            if (vm.rootAvailable.value == true) vm.refreshEnv()
         } finally {
             refreshing = false
         }
@@ -149,11 +145,8 @@ fun StatusScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
 
         InstallCard(vm)
 
-        // 只有 root 模式才有 QEMU 运行时与第三方终端体检这两张卡片
-        if (hasRoot) {
-            QemuRuntimeCard(vm)
-            OtherTerminalsCard(vm)
-        }
+        // 只有 root 模式才有第三方终端体检卡片
+        if (hasRoot) OtherTerminalsCard(vm)
     }
     }
 }

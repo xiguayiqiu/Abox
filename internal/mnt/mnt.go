@@ -2,6 +2,7 @@
 package mnt
 
 import (
+	"abox/internal/i18n"
 	"errors"
 	"fmt"
 	"os"
@@ -14,7 +15,7 @@ import (
 // EnsureDir 保证目录存在。
 func EnsureDir(path string, mode os.FileMode) error {
 	if path == "" {
-		return errors.New("空路径")
+		return errors.New(i18n.T("空路径", "empty path"))
 	}
 	return os.MkdirAll(path, mode)
 }
@@ -163,7 +164,7 @@ func Unmount(target string, force bool) error {
 	}
 	if err := unix.Unmount(target, flags); err != nil && !errors.Is(err, unix.EINVAL) {
 		if !errors.Is(err, unix.ENOENT) && !errors.Is(err, unix.EINVAL) {
-			return fmt.Errorf("卸载 %s: %w", target, err)
+			return i18n.Errorf("卸载 %s: %w", "unmount %s: %w", target, err)
 		}
 	}
 	return nil

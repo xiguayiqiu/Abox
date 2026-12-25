@@ -41,12 +41,14 @@ public class TerminalSession extends TerminalOutput {
      * A queue written to from a separate thread when the process outputs, and read by main thread to process by
      * terminal emulator.
      */
-    final ByteQueue mProcessToTerminalIOQueue = new ByteQueue(4096);
+    // 64KB 缓冲：vim 这类全屏程序启动/重绘会瞬间吐出大量字节，
+    // 主线程解码稍慢时给生产端留足余量，避免背压一路堆到 UML 的 con0 复用队列。
+    final ByteQueue mProcessToTerminalIOQueue = new ByteQueue(65536);
     /**
      * A queue written to from the main thread due to user interaction, and read by another thread which forwards by
      * writing to the {@link #mTerminalFileDescriptor}.
      */
-    final ByteQueue mTerminalToProcessIOQueue = new ByteQueue(4096);
+    final ByteQueue mTerminalToProcessIOQueue = new ByteQueue(65536);
     /** Buffer to write translate code points into utf8 before writing to mTerminalToProcessIOQueue */
     private final byte[] mUtf8InputBuffer = new byte[5];
 

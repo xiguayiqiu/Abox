@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"abox/internal/i18n"
 	"bufio"
 	"encoding/json"
 	"errors"
@@ -35,10 +36,10 @@ func (h *holder) resolveUser() error {
 	}
 	u, err := passwd.Lookup(h.rootfs, h.user)
 	if err != nil {
-		return fmt.Errorf("会话默认用户不可用: %w", err)
+		return i18n.Errorf("会话默认用户不可用: %w", "Session default user unavailable: %w", err)
 	}
 	h.acct = u
-	fmt.Fprintf(os.Stderr, "abox holder(%s): 默认用户 %s uid=%d gid=%d\n", h.name, u.Name, u.UID, u.GID)
+	i18n.Fprintf(os.Stderr, "abox holder(%s): 默认用户 %s uid=%d gid=%d\n", "abox holder(%s): default user %s uid=%d gid=%d\n", h.name, u.Name, u.UID, u.GID)
 	return nil
 }
 
@@ -157,7 +158,7 @@ type holder struct {
 
 // serve 读网络编排 → 准备文件系统 → 监听 socket → 循环接受会话请求。
 func (h *holder) serve() error {
-	fmt.Fprintf(os.Stderr, "abox holder(%s): 启动，rootfs=%s net=%s\n", h.name, h.rootfs, h.net)
+	i18n.Fprintf(os.Stderr, "abox holder(%s): 启动，rootfs=%s net=%s\n", "abox holder(%s): starting, rootfs=%s net=%s\n", h.name, h.rootfs, h.net)
 	if err := h.resolveUser(); err != nil {
 		return err
 	}
@@ -173,7 +174,7 @@ func (h *holder) serve() error {
 		}
 	}
 	if err := h.prepareFS(); err != nil {
-		return fmt.Errorf("准备容器文件系统失败: %w", err)
+		return i18n.Errorf("准备容器文件系统失败: %w", "Failed to prepare container filesystem: %w", err)
 	}
 	// 先限额/归组，再交给会话入口做 seccomp：后面的登录环境抓取与所有会话都继承这些约束。
 	h.setupCgroups()
@@ -184,12 +185,12 @@ func (h *holder) serve() error {
 	// 用登录 shell 抓一次，供 exec 与自启使用。抓不到只记日志，不影响启动。
 	h.loadBootEnv()
 	if err := os.Remove(h.sock); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("清理旧会话 socket %s: %w", h.sock, err)
+		return i18n.Errorf("清理旧会话 socket %s: %w", "Failed to clean old session socket %s: %w", h.sock, err)
 	}
-	fmt.Fprintf(os.Stderr, "abox holder(%s): 文件系统与网络就绪，开始监听\n", h.name)
+	i18n.Fprintf(os.Stderr, "abox holder(%s): 文件系统与网络就绪，开始监听\n", "abox holder(%s): filesystem and network ready, listening\n", h.name)
 	ln, err := net.Listen("unix", h.sock)
 	if err != nil {
-		return fmt.Errorf("监听 %s 失败: %w", h.sock, err)
+		return i18n.Errorf("监听 %s 失败: %w", "Failed to listen on %s: %w", h.sock, err)
 	}
 	h.ln = ln
 	_ = os.Chmod(h.sock, 0o660)
@@ -219,7 +220,7 @@ func (h *holder) watchSignals() {
 	signal.Notify(ch, unix.SIGTERM, unix.SIGINT, unix.SIGHUP)
 	go func() {
 		sig := <-ch
-		h.shutdown(fmt.Sprintf("收到 %s", sig))
+		h.shutdown(i18n.Sprintf("收到 %s", "Received %s", sig))
 	}()
 }
 
@@ -227,11 +228,11 @@ func (h *holder) watchSignals() {
 func readSpec(r io.Reader) (specMsg, error) {
 	line, err := bufio.NewReader(r).ReadString('\n')
 	if err != nil {
-		return specMsg{}, fmt.Errorf("读取网络编排失败: %w", err)
+		return specMsg{}, i18n.Errorf("读取网络编排失败: %w", "Failed to read network orchestration: %w", err)
 	}
 	var spec specMsg
 	if err := json.Unmarshal([]byte(line), &spec); err != nil {
-		return specMsg{}, fmt.Errorf("解析网络编排失败: %w", err)
+		return specMsg{}, i18n.Errorf("解析网络编排失败: %w", "Failed to parse network orchestration: %w", err)
 	}
 	return spec, nil
 }
@@ -240,11 +241,11 @@ func readSpec(r io.Reader) (specMsg, error) {
 func (h *holder) prepareFS() error {
 	// 先切断传播，容器内的挂载不会漏回 Android 侧。
 	if err := mnt.MakePrivate("/"); err != nil {
-		return fmt.Errorf("隔离挂载传播: %w", err)
+		return i18n.Errorf("隔离挂载传播: %w", "Isolate mount propagation: %w", err)
 	}
 	for _, d := range []string{"dev", "proc", "sys", "tmp", "run", "etc", "var"} {
 		if err := mnt.EnsureDir(filepath.Join(h.rootfs, d), 0o755); err != nil {
-			return fmt.Errorf("创建容器目录 %s: %w", d, err)
+			return i18n.Errorf("创建容器目录 %s: %w", "Failed to create container directory %s: %w", d, err)
 		}
 	}
 	if h.openDev {
@@ -254,10 +255,10 @@ func (h *holder) prepareFS() error {
 			return err
 		}
 		if err := mnt.EnsureDir(filepath.Join(h.rootfs, "dev/pts"), 0o755); err != nil {
-			return fmt.Errorf("创建容器目录 dev/pts: %w", err)
+			return i18n.Errorf("创建容器目录 dev/pts: %w", "Failed to create container directory dev/pts: %w", err)
 		}
 		if err := mnt.EnsureDir(filepath.Join(h.rootfs, "dev/shm"), 0o755); err != nil {
-			return fmt.Errorf("创建容器目录 dev/shm: %w", err)
+			return i18n.Errorf("创建容器目录 dev/shm: %w", "Failed to create container directory dev/shm: %w", err)
 		}
 	} else {
 		if err := h.mountMinimalDev(); err != nil {
@@ -292,7 +293,7 @@ func (h *holder) prepareFS() error {
 	}
 	// bash 的启动脚本放 /run（刚挂上的 tmpfs）：交互 bash 用它一次读全 profile 与 ~/.bashrc。
 	if err := writeBashStartup(filepath.Join(h.rootfs, "run")); err != nil {
-		fmt.Fprintf(os.Stderr, "abox holder(%s): 写入 bash 启动文件失败，交互 bash 退回仅登录配置: %v\n", h.name, err)
+		i18n.Fprintf(os.Stderr, "abox holder(%s): 写入 bash 启动文件失败，交互 bash 退回仅登录配置: %v\n", "abox holder(%s): failed to write bash startup files, interactive bash falls back to login config only: %v\n", h.name, err)
 	}
 	return h.writeResolv()
 }
@@ -325,11 +326,11 @@ func (h *holder) mountMinimalDev() error {
 	devDir := filepath.Join(h.rootfs, "dev")
 	// 先挂 tmpfs 盖住 rootfs 里可能残留的 /dev 内容，容器退出时随挂载树一起卸掉。
 	if err := mnt.Mount("tmpfs", devDir, "tmpfs", uintptr(unix.MS_NOSUID), "mode=755"); err != nil {
-		return fmt.Errorf("挂载容器 /dev: %w", err)
+		return i18n.Errorf("挂载容器 /dev: %w", "Failed to mount container /dev: %w", err)
 	}
 	for _, d := range []string{"pts", "shm"} {
 		if err := mnt.EnsureDir(filepath.Join(devDir, d), 0o755); err != nil {
-			return fmt.Errorf("创建容器目录 dev/%s: %w", d, err)
+			return i18n.Errorf("创建容器目录 dev/%s: %w", "Failed to create container directory dev/%s: %w", d, err)
 		}
 	}
 	for _, n := range minimalDevNodes {
@@ -339,19 +340,19 @@ func (h *holder) mountMinimalDev() error {
 			// 某些 ROM 的 SELinux 策略会拦住 mknod：退回到绑定宿主同名的单个设备节点。
 			// 绑单节点不暴露 Android /dev 目录里的其它设备，效果等同。
 			if berr := mnt.BindFile(filepath.Join("/dev", n.name), target); berr != nil {
-				return fmt.Errorf("创建容器设备 /dev/%s 失败: %v（回退绑定宿主节点也失败: %w）",
+				return i18n.Errorf("创建容器设备 /dev/%s 失败: %v（回退绑定宿主节点也失败: %w）", "Failed to create container device /dev/%s: %v (fallback bind of host node also failed: %w)",
 					n.name, err, berr)
 			}
 			continue
 		}
 		// mknod 受 umask 影响，权限位显式补一次，保证 /dev/null 等对普通用户可读写。
 		if err := os.Chmod(target, os.FileMode(n.mode)); err != nil {
-			return fmt.Errorf("设置容器设备 /dev/%s 权限: %w", n.name, err)
+			return i18n.Errorf("设置容器设备 /dev/%s 权限: %w", "Failed to set permissions on container device /dev/%s: %w", n.name, err)
 		}
 	}
 	// /dev/ptmx 指向新 devpts 实例自带的 pts/ptmx，容器内开终端才落在自己的实例上。
 	if err := os.Symlink("pts/ptmx", filepath.Join(devDir, "ptmx")); err != nil {
-		return fmt.Errorf("创建容器 /dev/ptmx: %w", err)
+		return i18n.Errorf("创建容器 /dev/ptmx: %w", "Failed to create container /dev/ptmx: %w", err)
 	}
 	for name, target := range map[string]string{
 		"fd":     "/proc/self/fd",
@@ -360,7 +361,7 @@ func (h *holder) mountMinimalDev() error {
 		"stderr": "/proc/self/fd/2",
 	} {
 		if err := os.Symlink(target, filepath.Join(devDir, name)); err != nil {
-			return fmt.Errorf("创建容器 /dev/%s: %w", name, err)
+			return i18n.Errorf("创建容器 /dev/%s: %w", "Failed to create container /dev/%s: %w", name, err)
 		}
 	}
 	return nil
@@ -369,7 +370,7 @@ func (h *holder) mountMinimalDev() error {
 // bindShare 把 Android 目录共享进容器，容器侧路径不存在时创建。
 func (h *holder) bindShare(s inst.Share) error {
 	if _, err := os.Stat(s.Host); err != nil {
-		return fmt.Errorf("共享目录 %s 不可用: %w", s.Host, err)
+		return i18n.Errorf("共享目录 %s 不可用: %w", "Shared directory %s unavailable: %w", s.Host, err)
 	}
 	return mnt.Bind(s.Host, filepath.Join(h.rootfs, filepath.Clean("/"+s.Guest)), true)
 }
@@ -395,19 +396,19 @@ func (h *holder) writeResolv() error {
 		return nil
 	}
 	if err := unlinkDangling(target); err != nil {
-		fmt.Fprintf(os.Stderr, "abox holder(%s): 处理 %s 的软链失败: %v\n", h.name, target, err)
+		i18n.Fprintf(os.Stderr, "abox holder(%s): 处理 %s 的软链失败: %v\n", "abox holder(%s): failed to handle symlink %s: %v\n", h.name, target, err)
 	}
 	path := filepath.Join(filepath.Dir(h.sock), "resolv.conf")
 	if err := os.WriteFile(path, []byte(h.resolv), 0o644); err != nil {
 		// 连实例目录都写不了就不是「发行版自己的配置难搞」，是真出问题，保持致命
-		return fmt.Errorf("写实例 resolv.conf: %w", err)
+		return i18n.Errorf("写实例 resolv.conf: %w", "Failed to write instance resolv.conf: %w", err)
 	}
 	if err := mnt.BindFile(path, target); err == nil {
 		return nil
 	}
 	if err := os.WriteFile(target, []byte(h.resolv), 0o644); err != nil {
-		fmt.Fprintf(os.Stderr, "abox holder(%s): 容器 DNS 没补上(%v)；实例继续启动，"+
-			"容器里会解析不了域名，可用 --dns 指定或设 ABOX_DNS\n", h.name, err)
+		i18n.Fprintf(os.Stderr, "abox holder(%s): 容器 DNS 没补上(%v)；实例继续启动，", "abox holder(%s): container DNS not added (%v); instance continues starting,"+
+			i18n.T("容器里会解析不了域名，可用 --dns 指定或设 ABOX_DNS\n", "domain names will not resolve in the container; specify --dns or set ABOX_DNS\n"), h.name, err)
 	}
 	return nil
 }
@@ -453,15 +454,15 @@ func (h *holder) handleConn(c *wire.Conn) {
 		h.opStatus(c)
 	case "shutdown":
 		_ = c.WriteEvent(wire.Event{Kind: wire.KindOK})
-		go func() { sleepMs(80); h.shutdown("收到 shutdown 请求") }()
+		go func() { sleepMs(80); h.shutdown(i18n.T("收到 shutdown 请求", "Received shutdown request")) }()
 	default:
-		_ = c.WriteEvent(wire.Event{Kind: wire.KindError, Message: "未知操作 " + req.Op})
+		_ = c.WriteEvent(wire.Event{Kind: wire.KindError, Message: i18n.T("未知操作 ", "Unknown operation ") + req.Op})
 	}
 }
 
 func (h *holder) opExec(c *wire.Conn, req wire.Request) {
 	if len(req.Argv) == 0 {
-		_ = c.WriteEvent(wire.Event{Kind: wire.KindError, Message: "exec 需要至少一条命令"})
+		_ = c.WriteEvent(wire.Event{Kind: wire.KindError, Message: i18n.T("exec 需要至少一条命令", "exec needs at least one command")})
 		return
 	}
 	id := req.Session
@@ -559,7 +560,7 @@ func (h *holder) sessionsSnapshot() []*session {
 func (h *holder) opKill(c *wire.Conn, req wire.Request) {
 	s := h.session(req.Session)
 	if s == nil {
-		_ = c.WriteEvent(wire.Event{Kind: wire.KindError, Message: "会话 " + req.Session + " 不存在"})
+		_ = c.WriteEvent(wire.Event{Kind: wire.KindError, Message: i18n.T("会话 ", "Session ") + req.Session + i18n.T(" 不存在", " does not exist")})
 		return
 	}
 	// 先按「把终端关掉」发 SIGHUP：交互式 shell 会忽略 SIGTERM（防止被误杀），
@@ -576,8 +577,8 @@ func (h *holder) opKill(c *wire.Conn, req wire.Request) {
 	}
 	if !s.processGone() && !s.finished() {
 		_ = c.WriteEvent(wire.Event{Kind: wire.KindError,
-			Message: "会话 " + s.id + " 收到 SIGKILL 后仍在（进程多半卡在不可中断状态），" +
-				"要清干净只能 abox stop -n " + h.name + " --force"})
+			Message: i18n.T("会话 ", "Session ") + s.id + i18n.T(" 收到 SIGKILL 后仍在（进程多半卡在不可中断状态），", " still exists after SIGKILL (process likely stuck in uninterruptible state),") +
+				i18n.T("要清干净只能 abox stop -n ", " the only way to clear it is abox stop -n ") + h.name + " --force"})
 		return
 	}
 	_ = c.WriteEvent(wire.Event{Kind: wire.KindOK, Session: s.id})
@@ -596,7 +597,7 @@ func (h *holder) opResize(c *wire.Conn, req wire.Request) {
 	s := h.session(id)
 	if s == nil || s.finished() {
 		_ = c.WriteEvent(wire.Event{Kind: wire.KindError,
-			Message: "会话 " + id + " 不存在（abox sessions -n " + h.name + " 看现有会话）"})
+			Message: i18n.T("会话 ", "Session ") + id + i18n.T(" 不存在（abox sessions -n ", " does not exist (see abox sessions -n ") + h.name + i18n.T(" 看现有会话）", " for existing sessions)")})
 		return
 	}
 	if err := s.resize(req.Cols, req.Rows); err != nil {
@@ -647,7 +648,7 @@ func (h *holder) shutdown(reason string) {
 	}
 	h.mu.Unlock()
 
-	fmt.Fprintf(os.Stderr, "abox holder(%s) 退出：%s\n", h.name, reason)
+	i18n.Fprintf(os.Stderr, "abox holder(%s) 退出：%s\n", "abox holder(%s) exited: %s\n", h.name, reason)
 	for _, s := range list {
 		s.kill(unix.SIGTERM)
 	}
@@ -722,26 +723,26 @@ func parseHolderArgs(args []string) (holderOpts, error) {
 			o.Net = val
 		case "--shares":
 			if err := json.Unmarshal([]byte(val), &o.Shares); err != nil {
-				return o, fmt.Errorf("解析共享目录失败: %w", err)
+				return o, i18n.Errorf("解析共享目录失败: %w", "Failed to parse shared directories: %w", err)
 			}
 		case "--self":
 			o.Self = val
 		case "--init":
 			if err := json.Unmarshal([]byte(val), &o.Init); err != nil {
-				return o, fmt.Errorf("解析自启配置失败: %w", err)
+				return o, i18n.Errorf("解析自启配置失败: %w", "Failed to parse init config: %w", err)
 			}
 		case "--cgroup-base":
 			o.CgroupBase = val
 		case "--open-dev":
 			b, err := strconv.ParseBool(val)
 			if err != nil {
-				return o, fmt.Errorf("解析 --open-dev 失败: %w", err)
+				return o, i18n.Errorf("解析 --open-dev 失败: %w", "Failed to parse --open-dev: %w", err)
 			}
 			o.OpenDev = b
 		}
 	}
 	if o.Rootfs == "" || o.Sock == "" {
-		return o, errors.New("__holder 需要 --rootfs 与 --sock")
+		return o, errors.New(i18n.T("__holder 需要 --rootfs 与 --sock", "__holder requires --rootfs and --sock"))
 	}
 	if o.Init.Mode == "" {
 		// 旧守护进程不会传 --init：默认按容器目录走
@@ -803,17 +804,17 @@ func pickInitScripts(rootfs string) (run []string, skipped []string) {
 		case strings.HasPrefix(name, "."):
 			continue // 编辑器留下的 .swp/.orig 之类，不值得单独解释
 		case strings.HasSuffix(name, ".disabled"), strings.HasSuffix(name, "~"):
-			skipped = append(skipped, rel+" 已停用（后缀 .disabled / ~）")
+			skipped = append(skipped, rel+i18n.T(" 已停用（后缀 .disabled / ~）", " disabled (suffix .disabled / ~)"))
 			continue
 		}
 		// 符号链接要跟到目标：rc.d 那套「启用=建软链」的做法在这里照样能用。
 		st, serr := os.Stat(filepath.Join(rootfs, rel))
 		if serr != nil || st.IsDir() {
-			skipped = append(skipped, rel+" 指向不存在或是目录")
+			skipped = append(skipped, rel+i18n.T(" 指向不存在或是目录", " points to a non-existent path or is a directory"))
 			continue
 		}
 		if st.Mode()&0o111 == 0 {
-			skipped = append(skipped, rel+" 没有可执行位（chmod +x "+rel+"）")
+			skipped = append(skipped, rel+i18n.T(" 没有可执行位（chmod +x ", " lacks executable bit (chmod +x ")+rel+i18n.T("）", ")"))
 			continue
 		}
 		run = append(run, rel)
@@ -828,7 +829,7 @@ func pickInitScripts(rootfs string) (run []string, skipped []string) {
 // 就全有了。ABox 多做一套期望态只会多出第二个要 debug 的监督器。
 func (h *holder) startInit() {
 	if h.init.Mode == initModeOff {
-		fmt.Fprintf(os.Stderr, "abox holder(%s): 已按 --no-init 跳过自启\n", h.name)
+		i18n.Fprintf(os.Stderr, "abox holder(%s): 已按 --no-init 跳过自启\n", "abox holder(%s): init skipped by --no-init\n", h.name)
 		return
 	}
 	var items []initItem
@@ -840,7 +841,7 @@ func (h *holder) startInit() {
 	default:
 		run, skipped := pickInitScripts(h.rootfs)
 		for _, rel := range skipped {
-			fmt.Fprintf(os.Stderr, "abox holder(%s): 自启跳过 %s\n", h.name, rel)
+			i18n.Fprintf(os.Stderr, "abox holder(%s): 自启跳过 %s\n", "abox holder(%s): init skipped %s\n", h.name, rel)
 		}
 		for _, rel := range run {
 			items = append(items, initItem{
@@ -852,7 +853,7 @@ func (h *holder) startInit() {
 		return
 	}
 	if len(items) > inst.MaxInitEntries {
-		fmt.Fprintf(os.Stderr, "abox holder(%s): 自启条目 %d 个，只起前 %d 个\n",
+		i18n.Fprintf(os.Stderr, "abox holder(%s): 自启条目 %d 个，只起前 %d 个\n", "abox holder(%s): %d init entries, only starting the first %d\n",
 			h.name, len(items), inst.MaxInitEntries)
 		items = items[:inst.MaxInitEntries]
 	}
@@ -868,10 +869,10 @@ func (h *holder) startInit() {
 			LoginEnv: true,
 		})
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "abox holder(%s): 自启 %d) %s 起不来: %v\n", h.name, n, it.Show, err)
+			i18n.Fprintf(os.Stderr, "abox holder(%s): 自启 %d) %s 起不来: %v\n", "abox holder(%s): init %d) %s failed to start: %v\n", h.name, n, it.Show, err)
 			continue
 		}
-		fmt.Fprintf(os.Stderr, "abox holder(%s): 自启 %d) %s -> pid=%d 日志 %s\n",
+		i18n.Fprintf(os.Stderr, "abox holder(%s): 自启 %d) %s -> pid=%d 日志 %s\n", "abox holder(%s): init %d) %s -> pid=%d log %s\n",
 			h.name, n, it.Show, s.pid, log)
 	}
 }

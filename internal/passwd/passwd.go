@@ -6,8 +6,8 @@
 package passwd
 
 import (
+	"abox/internal/i18n"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -31,19 +31,19 @@ type User struct {
 // 空名字交给调用方自己处理（约定是 root），这里不猜默认值。
 func Lookup(rootfs, name string) (*User, error) {
 	if name == "" {
-		return nil, errors.New("用户名为空")
+		return nil, errors.New(i18n.T("用户名为空", "username is empty"))
 	}
 	byName := name
 	asUID, uidErr := strconv.Atoi(name)
 	if rootfs == "" {
-		return nil, errors.New("需要 rootfs 目录才能查用户")
+		return nil, errors.New(i18n.T("需要 rootfs 目录才能查用户", "rootfs directory is required to look up users"))
 	}
 	data, err := os.ReadFile(filepath.Join(rootfs, "etc", "passwd"))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("%s 里没有 etc/passwd，这不是一个发行版目录", rootfs)
+			return nil, i18n.Errorf("%s 里没有 etc/passwd，这不是一个发行版目录", "%s has no etc/passwd; this is not a distribution directory", rootfs)
 		}
-		return nil, fmt.Errorf("读 %s/etc/passwd: %w", rootfs, err)
+		return nil, i18n.Errorf("读 %s/etc/passwd: %w", "failed to read %s/etc/passwd: %w", rootfs, err)
 	}
 
 	var found *User
@@ -65,7 +65,7 @@ func Lookup(rootfs, name string) (*User, error) {
 		break
 	}
 	if found == nil {
-		return nil, fmt.Errorf("容器里没有用户 %q（%s/etc/passwd 找不到）", name, rootfs)
+		return nil, i18n.Errorf("容器里没有用户 %q（%s/etc/passwd 找不到）", "no user %q in the container (not found in %s/etc/passwd)", name, rootfs)
 	}
 	found.Groups = append(found.Groups, found.GID)
 	found.addGroups(rootfs)

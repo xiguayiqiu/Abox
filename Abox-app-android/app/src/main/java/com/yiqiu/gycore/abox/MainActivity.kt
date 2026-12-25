@@ -30,7 +30,7 @@ import com.yiqiu.gycore.abox.ui.theme.AboxTheme
  * 条件没解除就进不去主界面——AboxApp 在 pending 期间只占一屏空白，
  * 因为三个主页面一挂上就会发 cli.info() 那次 su 调用。
  */
-class MainActivity : AppCompatActivity() {
+class MainActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()

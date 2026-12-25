@@ -25,7 +25,7 @@ import kotlinx.coroutines.launch
  * 没同意时它渲染不出来，这里不需要再造一道检查。
  * 两条命令各跑一次：doctor 给逐项细节，check 给「能不能跑」的结论，两者不互相替代。
  */
-class DoctorActivity : AppCompatActivity() {
+class DoctorActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()

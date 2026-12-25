@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/%E5%8D%8F%E8%AE%AE-GPL--3.0-blue" alt="开源协议 GPL-3.0"></a>
-  <img src="https://img.shields.io/badge/%E7%89%88%E6%9C%AC-v0.3.7-2ea44f" alt="版本 v0.3.7">
+  <img src="https://img.shields.io/badge/%E7%89%88%E6%9C%AC-v0.3.11-2ea44f" alt="版本 v0.3.11">
   <a href="https://go.dev"><img src="https://img.shields.io/badge/%E8%AF%AD%E8%A8%80-Go%201.27-00ADD8?logo=go&logoColor=white" alt="Go 1.27"></a>
   <img src="https://img.shields.io/badge/%E5%BD%A2%E6%80%81-%E5%8D%95%E4%B8%AA%E9%9D%99%E6%80%81%E4%BA%8C%E8%BF%9B%E5%88%B6%20%C2%B7%20%E6%97%A0%20cgo-6b7280" alt="单个静态二进制，CGO_ENABLED=0">
   <img src="https://img.shields.io/badge/%E8%BF%90%E8%A1%8C%E4%BA%8E-Android%20(%E5%B7%B2%20Root)%20%C2%B7%20Linux-8bc34a" alt="运行于已 Root 的 Android 与 Linux 桌面">
@@ -87,16 +87,17 @@ abox stop -n alpine             # 停止并回收（挂载、登记一起清）
 不确定这台机器能不能跑，先问一句（终端下 `check`/`doctor` 按级别着色，管道与 `-j` 输出始终是纯文本，`ABOX_COLOR=0` 可强制关闭）：
 
 ```bash
-abox check          # 只看结论：能不能跑、以什么方式跑、内核空间、进程隔离与 pKVM+AVF 状态
-abox doctor         # 要看细节：root/SELinux、8 项内核命名空间逐项分类、进程隔离、pKVM+AVF、DNS 上游、实例残留
+abox check          # 只看结论：能不能跑、以什么方式跑、内核空间、进程隔离
+abox doctor         # 要看细节：root/SELinux、8 项内核命名空间逐项分类、进程隔离、DNS 上游、实例残留
 ```
 ## 日常怎么用
 
 ### 启动与来源
 
 ```bash
-abox start <rootfs 目录> -n <别名> [--net] [-u <用户>] [-s <android目录>] [-fd <端口,…>] [--dns 223.5.5.5]
+abox start <rootfs 目录> -n <别名> [--net] [-u <用户>] [-s <android目录>] [-fd <端口,…>] [--dns 223.5.5.5] [--uml]
 abox start -r alpine-rootfs -n alpine      # 显式指定 rootfs 目录
+abox start -r alpine-rootfs -n alpine --uml # User-Mode Linux 模式（独立内核跑在用户态）
 abox start alpine-rootfs -n alpine -s /sdcard/Download            # 内部存储目录 → 容器 /storage
 abox start alpine-rootfs -n alpine -s /data/x:/mnt/x             # 其余宿主路径 → 同路径（可显式指定）
 abox start alpine-rootfs -n alpine -u nobody        # 会话默认用容器里的 nobody 跑（留空=root）
@@ -129,8 +130,12 @@ abox start alpine-rootfs -n alpine -net -fd 8080,3000  # 声明对外开放的�
   network namespace**，容器里的服务 `bind 0.0.0.0:<端口>` 就已经能被局域网直连——
   所以实例启动时 abox 会按 `-fd` 下发 iptables 规则：**局域网只放行声明的端口，未声明的
   一律拒绝**（本机访问与已建立的连接不受影响），实例停止时规则一并回收；没有 `-fd` 时
-  局域网访问全部拒绝，要对外开放就把端口加进 `-fd`。非法端口（非数字、越界、空项）
-  在启动前就拒绝。
+  局域网访问全部拒绝，要对外开放就把端口加进 `-fd`。UML 模式还支持
+  `-fd <宿主端口>:<容器端口>`（如 `2222:22`）的端口映射：宿主监听 `2222`、转发到容器的 `22`，
+  多个 UML 容器对外提供同一服务（两个 ssh 的 22、nginx 与 apache2 的 80）时给它们分配不同的
+  宿主端口即可，App 卡片会显示 `2222→22` 这类映射胶囊。宿主端口被其它运行中实例或进程占用时
+  启动直接报错并给出改端口建议，不会静默丢弃映射。非法端口（非数字、越界、空项、同一宿主端口
+  映射到不同容器端口）在启动前就拒绝。
 - `--open-net` **全局开放网络**：跳过上面的拦截，局域网可访问容器里 `bind 0.0.0.0` 的
   全部端口（等同于旧的「声明只是展示」行为）。只对 `--net` 有意义，省略 `--net` 时不起
   作用。运行中切换用 `abox net -n <别名> --open / --closed`，立即生效、不用重启实例；
@@ -140,6 +145,30 @@ abox start alpine-rootfs -n alpine -net -fd 8080,3000  # 声明对外开放的�
   独立 tmpfs 上的最小 `/dev`（null / zero / full / random / urandom / tty / console / ptmx 与
   stdin/stdout/stderr/fd 链接），不暴露 Android 的块设备与硬件节点。只改启动参数，不热切换；
   App 的容器新建/编辑页（独立 Activity）与设置页有同一个「硬件连接」开关，打开前会弹出黑砖风险确认；按实例记录进 `meta.json` 的 `open_dev`。
+- `--uml` **User-Mode Linux 模式**：把一份独立的 ARM64 Linux 内核当作普通用户态进程运行，
+  rootfs 目录经 hostfs 直接成为客户机根目录，客户机有自己的 PID、挂载与网络视图，
+  隔离强于默认的类 chroot 模式，但每次系统调用都要经宿主陷入，**有明显性能牺牲**。
+  实例模式记在 `meta.json` 的 `mode`（`uml` / `chroot`），`abox ps -j` 与 App 容器卡片都会显示。
+  UML 客户机按实例别名设置 UTS 主机名（`HOSTNAME` 与 `/etc/hosts` 同步），`--net` 通过
+  `vec0:transport=fd` 网卡与宿主用户态 NAT 桥接 Android 网络（不依赖宿主 TAP/iptables），
+  `-fd` 声明的端口由宿主监听并转发进客户机，局域网其它设备可直接访问；每个 UML 客户机内部
+  IP 都是 `10.0.2.15`，但各自跑独立内核、有独立网络栈，彼此不可见也不会 IP 冲突，对外靠宿主
+  监听端口区分——同一服务的端口用 `-fd <宿主端口>:<容器端口>` 错开即可（例如容器1 `-fd 2222:22`、
+  容器2 `-fd 2223:22`）；  不支持 `--open-dev` 与 `--open-net`（端口开放靠 `-fd`）。内核随 App 内置，安装时先落到
+  `/data/local/abox/uml/linux.uml`，建容器时再写进容器自己的 `/boot/linux.uml`，UML 启动直接执行
+  容器 `/boot` 里的这份内核（老容器缺文件时自动补齐）；可用 `ABOX_UML_KERNEL` 与
+  `ABOX_UML_MEM`（默认 `512M`）覆盖；
+  `enter` / `shell` / `exec` / `stop` / `sessions` / `resize` 的用法与类 chroot 模式一致，
+  `--shell` 与登录环境/profile/rc 加载也与类 chroot 模式共用同一套逻辑。
+- `--native-init` **使用发行版原版服务管理器**：arun 休息、不参与服务管理，
+  由发行版自带的 systemd / OpenRC / runit / SysV init 接管；**只有 UML 模式才能开启**，
+  类 chroot 模式固定使用 arun。App 新建/编辑页有同名的「使用发行版原版服务管理器」开关
+  （仅在 UML 开启时可操作；开启时不装 arun、停用已有的 `00-arun`，
+  服务页改用 `systemctl` / `rc-service` / `sv` / `service` 图形化列出并管理发行版服务，
+  运行时探测管理器是否真正可用，systemd 未作 PID 1 时自动回退到 `service`），
+  记在 `meta.json` 的 `native_init`。UML 下 OpenRC 会自动建 `/run/openrc/softlevel`
+  以允许在非 PID 1 环境启停服务，runit 会自动建 `/run/runit` 并通过 `/etc/service`
+  拉起 `runsvdir`，因此 Alpine / Void 等发行版的服务能直接图形化管理。
 - 同一个 rootfs 目录同一时刻只能被一个实例使用。
 
 ### 窗口尺寸（vim 不错位的关键）
@@ -309,110 +338,6 @@ $ abox start -r alpine-rootfs -n t9 -net mode=nwic
 abox: 独立网络空间（--net mode=nwic）已移除：veth + NAT + DNS 中继整条链路都不再支持。
 ```
 
-## QEMU 虚拟机（abox vm）
-
-容器共享 Android 内核；有些东西必须一整套自己的内核才能跑（不同内核版本、systemd、
-需要独立网络栈的服务）。`abox vm` 用 QEMU 跑一台**无 GUI** 的标准 Linux 虚拟机：
-串口就是它的控制台，端口映射是访问虚拟机内部服务的入口。
-
-前提是设备上有 QEMU 运行时。`make qemu` 会用 NDK 把 QEMU 交叉编译成 Android arm64
-运行时（只带 x86_64 与 aarch64 两个客户机目标）：第三方依赖全部静态编入，QEMU 自身
-动态链接 bionic 的 libc/libm（Android 上静态 bionic 会因为 TLS 段对齐与自搬迁问题直接崩掉，
-这条路实测不可用）。产物是 `dist/qemu-android-arm64.tar.gz`；打进 APK 后，App「状态」页的
-「QEMU 运行时」卡片可以把它装到 `/data/local/abox/qemu`。
-
-**设备是否支持 Android 的 pKVM + AVF**（Android 侧受保护虚拟机能力）由
-`abox check` / `abox doctor` / `abox vm env` 一并探测：检查 bootloader 属性
-`ro.boot.hypervisor.vm.supported`、`ro.boot.hypervisor.protected_vm.supported`、`/dev/kvm`
-能否打开以及 `com.android.virt`（AVF APEX）是否存在，结果在 `pkvm_avf` 字段并展示在 App
-的设备检测页与运行时卡片。不支持不影响 abox 容器或 QEMU；它只是说明能否用 Android 自带的
-受保护虚拟机能力，`abox vm` 仍走自己的 QEMU 运行时。
-
-标准装法是「空白磁盘 + Linux 安装 ISO」：第一次启动从光盘引导，在安装器里把系统装进磁盘；
-装好后收回 ISO，之后就从磁盘引导。已有系统的磁盘不必再选 ISO。
-
-```bash
-# 1) 把安装 ISO 推到设备；建虚拟机只填容量，磁盘自动落成 Images/<别名>.qcow2
-adb push debian-12.iso /data/local/Abox/Images/
-abox vm create -n debian --size 8G \
-  --iso /data/local/Abox/Images/debian-12.iso -p 2222:22 --vnc
-
-# 2) 启动并在 App 的「桌面」里完成安装（挂 ISO 会自动开 VNC）
-abox vm start -n debian -i /data/local/Abox/Images/debian.qcow2 -p 2222:22
-
-# 3) 装好后收回光盘，改从磁盘引导
-abox vm stop -n debian
-abox vm edit -n debian --clear-iso
-abox vm start -n debian -i /data/local/Abox/Images/debian.qcow2 -p 2222:22
-
-# 4) 用起来
-abox vm console -n debian        # 虚拟机控制台（hvc0，Ctrl-] 脱离；终端尺寸实时同步）
-abox vm resize -n debian --cols 80 --rows 24   # 手动把终端网格推给客户机
-ssh -p 2222 root@<手机IP>        # 端口映射：宿主 2222 → 虚拟机 22
-abox vm ps | abox vm status -n debian
-```
-
-也可以用现成的云镜像（Alpine 官方云镜像带 cloud-init）：`--root-password` 会生成种子盘
-在第一次开机设置 root 密码，不需要 ISO，也不需要新建磁盘：
-
-```bash
-curl -LO https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/cloud/alpine-3.21.10-x86_64-bios-cloudinit-r0.qcow2
-adb push alpine-3.21.10-x86_64-bios-cloudinit-r0.qcow2 /data/local/Abox/Images/
-abox vm start -n alpine -i /data/local/Abox/Images/alpine-3.21.10-x86_64-bios-cloudinit-r0.qcow2 \
-  -p 2222:22 --root-password 'your-pass'
-```
-
-网络是独立的：虚拟机有自己的网络栈（QEMU 用户态网络 10.0.2.0/24），宿主与局域网
-只能通过 `-p 宿主端口:客户机端口` 访问虚拟机里的服务。
-
-VNC 是**可选**的（平时默认不开）：需要图形界面时加 `--vnc`；挂安装 ISO 时会自动打开
-（boot menu 与安装器都在视频控制台上）。QEMU 会挂显示设备、USB 键盘与绝对坐标指针，并在
-`127.0.0.1:5900` 起 VNC，App 的虚拟机卡片上直接点「桌面」用自带客户端打开
-（独立的 `:vnc` 模块，RFB 3.8，带屏幕按键条；也可用「键盘」调出输入法）。
-输入支持触摸与实体键鼠：触控模式点按左键、长按右键、双指滚动/右键，工具条可切到
-「触摸板」模式用滑动移动光标；USB/蓝牙鼠标接上手机后悬停、左右中键与滚轮都能直接用，
-USB/蓝牙键盘的字符、方向/功能键与修饰键也按正常的按下/抬起发给虚拟机。
-开启「局域网可访问」（`--lan`）时 VNC 会绑到 `0.0.0.0`，同网段设备可直接连
-`手机IP:5900`——VNC 没有密码，只建议在可信网络里开。
-x86_64 客户机用标准 VGA，aarch64 用 ramfb，确保 ARM UEFI 固件阶段也有 framebuffer 输出；
-启用 VNC 时会自动挂载 USB 键盘与平板指针，避免 ARM 客机缺少默认键鼠设备。映射默认只绑 127.0.0.1
-（只有手机本机能连），加 `--lan` 才绑 0.0.0.0——对局域网开放时记得自己收紧虚拟机里的服务。
-
-官方云镜像靠 cloud-init 初始化。`--root-password` 会自动生成一个卷标为 `cidata` 的
-种子盘（ISO）并挂成第二块盘；也可以 `abox vm seed -o seed.iso ...` 单独生成。
-cloud-init 只在第一次开机执行。镜像文件名里带 `aarch64/arm64` 或 `x86_64/amd64` 时会
-自动选架构，也可以用 `--arch` 明确指定。
-
-引导方式按架构自动选：x86_64 用随包带的 SeaBIOS；aarch64 的官方云镜像都是 UEFI，
-运行时里带了 edk2 固件并会自动挂上。安装 ISO 在 x86_64 上挂成 IDE 光驱，aarch64 的
-`virt` 机型没有 IDE，挂成 USB 光驱（edk2 带 USB 驱动）；两种都由固件优先从光盘引导。
-`--iso` 随时可以用 `abox vm edit --clear-iso` 收回。也可以用 `--kernel/--initrd/--append` 直接引导。
-
-不少 aarch64 安装 ISO（比如 Alpine）的 GRUB 只把控制台留在串口，进入 GRUB 后 VNC 可能显示
-QEMU 的 “Display output is not active.”。abox 在 aarch64 + ISO 启动时会自动从 ISO 的 GRUB
-配置里取出内核与 initramfs，直接引导并补上 `console=tty0`（串口同时保留），
-所以 VNC 里能看到安装器；提取失败时才回退到固件引导。
-
-设备模拟可以按需换（App 的新建/编辑窗口里同样能选）：
-
-- **芯片组** `--machine`：`q35`（x86_64 默认）/ `pc`（i440fx）/ `virt`（aarch64 默认）/ `auto`。
-- **网卡** `--nic`：`virtio`（默认）/ `e1000` / `e1000e` / `rtl8139` / `none`。
-- **声卡** `--sound`：`none`（默认）/ `hda` / `ac97` / `virtio`。宿主端用 QEMU 的
-  `none` 音频后端：客户机里能看到并驱动声卡，但没有声音输出（Android 上没有 ALSA/PulseAudio）。
-- **Android 目录共享** `--share <目录>`：走 virtio-9p，挂载标签固定 `hostshare`。
-  客户机里执行 `mount -t 9p -o trans=virtio,version=9p2000.L hostshare /mnt` 即可读写。
-  需要新版 QEMU 运行时（带 9p；旧运行时 `abox vm env` 会拒绝 `--share`，到「状态」页重装）。
-- **USB 平板** `--tablet`（新虚拟机默认开）：给客户机绝对坐标指针；启用 VNC 时会自动挂载，
-  确保远程鼠标可控。关闭 VNC 时可用 `--tablet=false` 关闭。
-
-运行时的磁盘工具（纯用户态，不需要 loop）：
-
-```bash
-abox vm disk resize /data/local/Abox/Images/debian.qcow2 --size 16G   # 扩容（连文件系统一起）
-abox vm disk info /data/local/Abox/Images/debian.qcow2                # 容量/文件系统信息
-abox vm disk format data.raw --label data                            # 格式化已有 raw 镜像
-```
-
 ## 出问题怎么办
 
 | 现象 | 原因 | 怎么办 |
@@ -426,7 +351,7 @@ abox vm disk format data.raw --label data                            # 格式化
 | App 显示「运行中」，但 `abox ps` 说没有实例、`enter` 连不上会话 | 状态目录会随权限变：`/data/adb` 是 `0700 root`，非 root 连探测都失败，`abox` 就退到 `/data/local/tmp/abox`；App 的每条命令都走 `su -c`（root），所以它看得见、你的 shell 看不见 | 用 root 执行：`su -c 'abox ps'`（或 `ABOX_HOME=/data/adb/abox abox -n <别名> enter`）。现在报「没有实例」时会直接写清 abox 版本、二进制路径、uid 与状态目录，另一个目录里有几个实例也一并点出来 |
 | 崩溃 / 断电后 `ps` 里出现「残留」条目 | 容器挂载还占着系统资源 | `abox stop all`（连残留挂载与登记一起回收） |
 | vim/vi 里状态行画在屏幕中间、退出后满屏错位 | 容器里的 PTY 还停在 80x24：App 与网页终端是管道客户端，abox 问不到它们的尺寸 | 装本版 abox + 本版 App（建会话带 `--rows/--cols`，尺寸变了走 `abox resize`）；应急可在终端顶部点「适配」 |
-| 换一台设备不确定能不能用 | 内核配置差异很大 | 先 `abox check`（结论），再 `abox doctor`（细节）；内核空间 8 项全部支持是最佳情况；`进程隔离` 行会说明 cgroup + seccomp user_notif 是否生效或为何退让；`pKVM + AVF` 行给出 Android 虚拟化能力是否可用及缺项 |
+| 换一台设备不确定能不能用 | 内核配置差异很大 | 先 `abox check`（结论），再 `abox doctor`（细节）；内核空间 8 项全部支持是最佳情况；`进程隔离` 行会说明 cgroup + seccomp user_notif 是否生效或为何退让 |
 
 ## 能力边界（诚实版）
 
@@ -467,8 +392,9 @@ abox vm disk format data.raw --label data                            # 格式化
 - **⚠️ 从 v0.3.2 起容器能直接接管一部分 Android 硬件，非必要不要用**：详见文首醒目标记——
   容器里的操作会把硬件留在 Android 系统不认识的坏状态（Wi-Fi 打不开、蓝牙连不上、网络掉线、
   USB 设备失效），重启 Android 才能恢复。日常跑容器别碰这些能力。
-- **没有端口转发，只有放行名单**：共享网络下 `-fd` 是局域网放行名单（未声明端口被
-  iptables 拒绝），本机访问与已建立的连接不受影响。独立网络空间（省略 `--net`）里只有 `lo`，
+- **类 chroot 没有端口转发，只有放行名单**：共享网络下 `-fd` 是局域网放行名单（未声明端口被
+  iptables 拒绝），本机访问与已建立的连接不受影响；UML 例外，它用 `-fd <宿主端口>:<容器端口>`
+  在宿主侧做真正的端口转发（见「--uml」一节）。独立网络空间（省略 `--net`）里只有 `lo`，
   没有 veth 可转发，容器端口对外不可达；要暴露服务请用 `--net` + `bind 0.0.0.0` + `-fd`，
   或 `adb forward`、ssh/frp 这类出站隧道。
 - **磁盘模式（ext4/loop）已连实现一起删除**：`abox img` 命令组、`abox start -i`、
@@ -476,16 +402,6 @@ abox vm disk format data.raw --label data                            # 格式化
   rootfs 目录（`abox rootfs` 解压）。原因：部分原厂 ROM 让 userspace 新建的 loop 全部 I/O 失败，
   磁盘方式在这些机器上无解，而目录模式不依赖 loop、通用性最好（少掉的内置工具也让
   Android 二进制从 13MB 降到 6.4MB）。
-- **虚拟机没有本地 GUI**：宿主上没有图形窗口，交互面是虚拟机控制台（`abox vm console`，
-  走 virtio-console / hvc0，终端网格尺寸实时同步客户机）与
-  按需打开的 VNC（`--vnc`，App 自带客户端；挂安装 ISO 时自动开启）。
-  手机内核没有 KVM 时是全模拟（TCG），x86_64 客户机会明显慢；aarch64 客户机在支持
-  `/dev/kvm` 的内核上能接近原生，但多数 Android 内核没有 KVM（`abox vm env` 会给出结论）。
-  `abox check` / `abox doctor` 的 `pkvm_avf` 另外报告设备是否具备 Android pKVM + AVF
-  受保护虚拟机能力（bootloader 属性、`/dev/kvm` 与 `com.android.virt` APEX），它与
-  `abox vm` 使用的 QEMU 是两套东西，不支持不会阻止容器或虚拟机运行。
-- **种子盘依赖镜像里的 cloud-init**：不带 cloud-init 的镜像要么自己准备好账号，
-  要么用 `--kernel/--initrd/--append` 直接引导跑自己的 init。种子只在第一次开机生效。
 - **状态目录要落在真实存储**：放 `tmpfs` 上的状态会随重启丢失；放 `/data/local/tmp` 时
   Android 11+ 会在开机后清理掉（默认值已经改成 `/data/adb/abox`）；放 `/sdcard`（fuse）时
   chroot 需要的权限与设备节点不支持，abox 会直接拒绝并提示改用 `-s` 共享进去。
@@ -503,22 +419,6 @@ abox -n <别名> enter | shell [会话号] | exec=<命令> [-j]
 abox sessions -n <别名> [-j] [--kill <会话号>] [--force]   # 列会话 / 结束会话
 abox -n <别名> resize [--session <会话号>] --rows <行> --cols <列>   # 把窗口尺寸同步给会话
 abox stop -n <别名> [--force] [--keep] | abox stop all
-abox vm env [-j]                     # QEMU 运行时与 pKVM+AVF 状态（装没装、架构、KVM、Android 虚拟化）
-abox vm create -n <别名> --size 8G [--iso <安装盘>] [-i <已有镜像>] [-p 宿主:客户机[:tcp|udp]]... [--lan] [--vnc]
-    [--machine auto|q35|pc|virt] [--nic auto|virtio|e1000|e1000e|rtl8139|none]
-    [--sound none|hda|ac97|virtio] [--share <目录>] [--tablet[=false]]   # 只建方案
-abox vm start -n <别名> -i <镜像> [--iso <安装盘>] [-p 宿主:客户机[:tcp|udp]]... [--lan] [--vnc]
-    [--mem MB] [--cpu N] [--arch auto|x86_64|aarch64] [--root-password P] [--ssh-key 公钥]
-    [--machine ...] [--nic ...] [--sound ...] [--share <目录>] [--tablet[=false]]
-abox vm ps [-a] [-j] | abox vm status -n <别名> [-j] | abox vm stop -n <别名> [--force] [--forget] [--delete-image]
-abox vm console -n <别名>             # 虚拟机控制台（hvc0，Ctrl-] 脱离）
-abox vm resize -n <别名> --cols N --rows M   # 把终端网格实时推给客户机（SIGWINCH 重绘）
-abox vm seed -o <iso> --hostname <名> --root-password <密码> [--ssh-key 公钥]   # cloud-init 种子盘
-abox vm edit -n <别名> [--mem MB] [--cpu N] [--arch ...] [--image ...] [--iso ...] [--clear-iso] [-p 宿主:客户机]... [--clear-ports] [--lan[=false]] [--vnc[=false]]
-    [--machine ...] [--nic ...] [--sound ...] [--share <目录>|--clear-share] [--tablet[=false]]
-abox vm disk resize <镜像> --size <容量> [--grow-fs=false]
-abox vm disk format <raw 镜像> [--label 名]
-abox vm disk info <镜像> [-j]
 abox version | abox --help | abox completion zsh
 ```
 

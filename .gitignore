@@ -44,21 +44,16 @@ Thumbs.db
 /Arun/arun
 /Arun/bin/
 
-# QEMU 源码与工具链不入库，但 make clean 会保留（离线编译就靠它们）：
-#   _dl/ 源码包、_src/ 解压后的源码树、_venv/ meson+ninja
-# 真正可丢的编译产物只有 _build/ _prefix/ _toolchain/ _*.log（qemu-clean 删的就是这些）
-/qemu-src/_dl/
-/qemu-src/_src/
-/qemu-src/_build/
-/qemu-src/_prefix/
-/qemu-src/_toolchain/
-/qemu-src/_venv/
-/qemu-src/_*.log
-# 旧位置（v0.3.5 之前）的残留，顺手忽略掉
-/third_party/qemu/
+# UML 内核源码包（256M）走 Git LFS 入库，clone 后即可离线编译；_build/_src/_dl 解压产物不入库
+# make clean 保留 _dl/_src（离线编译就靠它们）
+/uml-src/_dl/*
+!/uml-src/_dl/linux-um-arm64.tar.gz
+/uml-src/_src/
+/uml-src/_build/
+/uml-src/_*.log
 
-# 内置 QEMU 运行时（make qemu 的产物，体积大，走构建依赖而非入库）
-/Abox-app-android/app/src/main/assets/qemu-runtime.bin
+# 内置 UML 内核（make 的产物，体积大，走构建依赖而非入库）
+/Abox-app-android/app/src/main/assets/uml-kernel.bin
 # make app 拷进 assets 的二进制（make clean 删、make app 重新生成，不入库）
 /Abox-app-android/app/src/main/assets/abox
 /Abox-app-android/app/src/main/assets/abox.version

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"abox/internal/i18n"
 	"errors"
 	"fmt"
 	"os"
@@ -18,13 +19,13 @@ import (
 func newRootfsCmd() *cobra.Command {
 	var force bool
 	cmd := &cobra.Command{
-		Use:   "rootfs <压缩包或目录> <解压路径>",
-		Short: "把 rootfs 压缩包/目录解压成可 chroot 的目录",
+		Use:   i18n.T("rootfs <压缩包或目录> <解压路径>", "rootfs <archive or directory> <target directory>"),
+		Short: i18n.T("把 rootfs 压缩包/目录解压成可 chroot 的目录", "Unpack a rootfs archive/directory into a chrootable directory"),
 		Args:  cobra.ExactArgs(2),
-		Long: `把 tar / tar.gz / tar.xz / tar.zst 压缩包解压到目标目录；源是目录时整树复制。
+		Long: i18n.T(`把 tar / tar.gz / tar.xz / tar.zst 压缩包解压到目标目录；源是目录时整树复制。
 
 解出来的目录就是唯一来源，直接 abox start -r 启动。
-设备节点/FIFO 等特殊文件会被跳过并在统计里说明。目标目录非空时需要 --force 确认。`,
+设备节点/FIFO 等特殊文件会被跳过并在统计里说明。目标目录非空时需要 --force 确认。`, "Unpacks tar / tar.gz / tar.xz / tar.zst archives into a target directory; when the source is a directory, copies the tree.\n\nThe unpacked directory is the only source; start it directly with abox start -r.\nSpecial files like device nodes/FIFOs are skipped and reported in the summary. A non-empty target requires --force."),
 		Example: `  abox rootfs alpine.tar.gz /data/local/Abox/Rootfs/alpine
   abox start -r /data/local/Abox/Rootfs/alpine -n alpine --net`,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -56,12 +57,12 @@ func newRootfsCmd() *cobra.Command {
 			if err := img.Extract(src, dst, opt); err != nil {
 				return err
 			}
-			fmt.Printf("rootfs 已解压到 %s\n", dst)
-			hint("启动：abox start -r %s -n <别名> --net", dst)
+			i18n.Printf("rootfs 已解压到 %s\n", "rootfs unpacked to %s\n", dst)
+			hint(i18n.T("启动：abox start -r %s -n <别名> --net", "Start with: abox start -r %s -n <alias> --net"), dst)
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&force, "force", false, "允许解压进非空目录（同名条目覆盖）")
+	cmd.Flags().BoolVar(&force, "force", false, i18n.T("允许解压进非空目录（同名条目覆盖）", "Allow unpacking into a non-empty directory (same-name entries overwritten)"))
 	return cmd
 }
 
@@ -74,7 +75,7 @@ func checkUnpackTarget(dst string, force bool) error {
 		return err
 	}
 	if len(ents) > 0 && !force {
-		return fmt.Errorf("目标目录 %s 非空；确认要覆盖解压请加 --force", dst)
+		return i18n.Errorf("目标目录 %s 非空；确认要覆盖解压请加 --force", "Target directory %s is not empty; pass --force to overwrite", dst)
 	}
 	return nil
 }

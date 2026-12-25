@@ -1,7 +1,7 @@
 package cli
 
 import (
-	"fmt"
+	"abox/internal/i18n"
 	"strings"
 )
 
@@ -31,11 +31,11 @@ func misuseHint(word, alias string) string {
 	}
 	w := strings.ToLower(strings.Trim(word, "/"))
 	if form, ok := operationForms[w]; ok {
-		return fmt.Sprintf("%q 是操作名，不是 rootfs 目录。要进入已经启动的实例请写：%s",
+		return i18n.Sprintf("%q 是操作名，不是 rootfs 目录。要进入已经启动的实例请写：%s", "%q is an operation name, not a rootfs directory. To enter a running instance: %s",
 			word, useForm(form, alias))
 	}
 	if best, dist := nearestOperation(w); best != "" && dist <= 2 && len(w) >= 3 {
-		return fmt.Sprintf("%q 既不是存在的来源，也不是已知命令；是不是想输入 %s？正确写法：%s",
+		return i18n.Sprintf("%q 既不是存在的来源，也不是已知命令；是不是想输入 %s？正确写法：%s", "%q is neither an existing source nor a known command; did you mean %s? Correct form: %s",
 			word, best, useForm(operationForms[best], alias))
 	}
 	return ""
@@ -47,7 +47,7 @@ func useForm(form, alias string) string {
 		return form
 	}
 	if alias == "" {
-		alias = "<别名>"
+		alias = i18n.T("<别名>", "<alias>")
 	}
 	return strings.ReplaceAll(form, "%s", alias)
 }
@@ -116,12 +116,12 @@ func unknownOperationMessage(args []string) (string, bool) {
 		}
 	}
 	if best, dist := nearestOperation(strings.ToLower(word)); best != "" && dist <= 2 {
-		return fmt.Sprintf("%q 不是已知操作；是不是想输入 %s？正确写法：%s",
+		return i18n.Sprintf("%q 不是已知操作；是不是想输入 %s？正确写法：%s", "%q is not a known operation; did you mean %s? Correct form: %s",
 			word, best, useForm(operationForms[best], alias)), true
 	}
-	return fmt.Sprintf("%q 不是已知操作。实例级操作有：exec=<命令>、enter、shell [会话号]、"+
-		"sessions（列会话/结束会话），"+
-		"生命周期用 abox start / stop / ps / status（abox --help 看全部）", word), true
+	return i18n.Sprintf("%q 不是已知操作。实例级操作有：exec=<命令>、enter、shell [会话号]、", "%q is not a known operation. Instance-level operations: exec=<command>, enter, shell [session id],"+
+		i18n.T("sessions（列会话/结束会话），", "sessions (list/end sessions),")+
+		i18n.T("生命周期用 abox start / stop / ps / status（abox --help 看全部）", "lifecycle uses abox start / stop / ps / status (abox --help for all)"), word), true
 }
 
 // looksLikeAlias 判断 `abox <词> enter` 里那个词是不是别名（而不是路径或开关）。

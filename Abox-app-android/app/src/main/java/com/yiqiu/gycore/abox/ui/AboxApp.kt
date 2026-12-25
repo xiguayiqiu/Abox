@@ -55,18 +55,16 @@ import com.yiqiu.gycore.abox.core.SettingsProblem
 import com.yiqiu.gycore.abox.ui.components.Mono
 import com.yiqiu.gycore.abox.ui.screens.SettingsScreen
 import com.yiqiu.gycore.abox.ui.screens.ContainersScreen
-import com.yiqiu.gycore.abox.ui.screens.VmsScreen
 import com.yiqiu.gycore.abox.ui.screens.StatusScreen
 import kotlinx.coroutines.flow.filterNotNull
 
-private enum class Tab { STATUS, CONTAINERS, VMS, SETTINGS }
+private enum class Tab { STATUS, CONTAINERS, SETTINGS }
 
 private data class NavSpec(val tab: Tab, val icon: Int, val label: Int)
 
 private val NAV_ITEMS = listOf(
     NavSpec(Tab.STATUS, R.drawable.ic_dashboard, R.string.nav_status),
     NavSpec(Tab.CONTAINERS, R.drawable.ic_box, R.string.nav_containers),
-    NavSpec(Tab.VMS, R.drawable.ic_vm, R.string.nav_vms),
     NavSpec(Tab.SETTINGS, R.drawable.ic_settings, R.string.nav_settings),
 )
 
@@ -222,7 +220,6 @@ fun AboxApp(vm: AboxViewModel, onWelcomePending: () -> Unit = {}) {
                 when (tab) {
                     Tab.STATUS -> StatusScreen(vm, content)
                     Tab.CONTAINERS -> ContainersScreen(vm, content)
-                    Tab.VMS -> VmsScreen(vm, content)
                     Tab.SETTINGS -> SettingsScreen(vm, content)
                 }
             }

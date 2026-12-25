@@ -5,9 +5,9 @@
 package wire
 
 import (
+	"abox/internal/i18n"
 	"encoding/binary"
 	"encoding/json"
-	"fmt"
 	"io"
 	"sync"
 	"time"
@@ -136,7 +136,7 @@ func (c *Conn) Close() error { return c.rw.Close() }
 // WriteFrame 写出一帧。
 func (c *Conn) WriteFrame(t FrameType, payload []byte) error {
 	if len(payload) > MaxFrame {
-		return fmt.Errorf("帧长度 %d 超过上限 %d", len(payload), MaxFrame)
+		return i18n.Errorf("帧长度 %d 超过上限 %d", "frame length %d exceeds limit %d", len(payload), MaxFrame)
 	}
 	buf := make([]byte, 5+len(payload))
 	buf[0] = byte(t)
@@ -169,7 +169,7 @@ func (c *Conn) ReadFrame() (FrameType, []byte, error) {
 	}
 	n := binary.BigEndian.Uint32(head[1:5])
 	if n > MaxFrame {
-		return 0, nil, fmt.Errorf("帧长度 %d 超过上限 %d", n, MaxFrame)
+		return 0, nil, i18n.Errorf("帧长度 %d 超过上限 %d", "frame length %d exceeds limit %d", n, MaxFrame)
 	}
 	payload := make([]byte, n)
 	if _, err := io.ReadFull(c.rw, payload); err != nil {
@@ -186,7 +186,7 @@ func (c *Conn) ReadRequest() (Request, error) {
 		return req, err
 	}
 	if t != FrameReq {
-		return req, fmt.Errorf("期望请求帧，实际类型 %d", t)
+		return req, i18n.Errorf("期望请求帧，实际类型 %d", "expected request frame, got type %d", t)
 	}
 	return req, json.Unmarshal(payload, &req)
 }
@@ -199,7 +199,7 @@ func (c *Conn) ReadEvent() (Event, error) {
 		return ev, err
 	}
 	if t != FrameEvent {
-		return ev, fmt.Errorf("期望事件帧，实际类型 %d", t)
+		return ev, i18n.Errorf("期望事件帧，实际类型 %d", "expected event frame, got type %d", t)
 	}
 	return ev, json.Unmarshal(payload, &ev)
 }

@@ -42,6 +42,10 @@ ARUNDOK_ZH  := $(OUT)/arun.zh.txt
 ARUN_PAYLOAD := p11
 ARUNVERSION := $(shell sed -n 's/^const VERSION = "\(.*\)"/\1/p' $(ARUNDIR)/main.go)
 
+# UML（User-Mode Linux）：ARM64 bionic 静态内核，随 APK 装到 /data/local/abox/uml/linux.uml
+UML_DIR    := uml-src
+UML_KERNEL := $(OUT)/linux.uml
+
 # Abox App：主程序是 Kotlin 原生（Compose + Material 3），产物名就是发布资产名 Aboxapp-<App 版本>.apk。
 APPNATIVE  := Abox-app-android
 APPVERSION := $(shell sed -n 's/^[[:space:]]*versionName "\(.*\)"/\1/p' $(APPNATIVE)/app/build.gradle)
@@ -62,7 +66,7 @@ gobuild = CGO_ENABLED=0 GOOS=$(1) GOARCH=$(2)$(if $(3), GOARM=$(3)) go build $(G
 
 .DEFAULT_GOAL := build
 
-.PHONY: help build android android-arm64 android-arm32 arun arun-arm64 arun-arm arun-man arun-host host test vet fmt lint e2e clean install 	push push-check install-device version app app-install app-clean qemu qemu-clean vm-e2e
+.PHONY: help build android android-arm64 android-arm32 arun arun-arm64 arun-arm arun-man arun-host host test vet fmt lint e2e clean install 	push push-check install-device version app app-install app-clean uml uml-clean
 
 help: ## 显示可用目标
 	@echo "abox $(VERSION)  目标平台: Android arm64（本机 $(HOSTOS)/$(HOSTARCH) 只用于测试）"
@@ -71,6 +75,7 @@ help: ## 显示可用目标
 	@echo ""
 	@echo "  产物: $(ANDROID64) / $(ANDROID32) 是 Android 可执行文件；$(ARUN64) / $(ARUN32) 是容器内的 arun ($(ARUNVERSION))；$(HOSTBIN)/$(BIN) 是 PC 测试用的"
 	@echo "        $(APK) 是 Abox 主程序（Kotlin 原生）安装包，make app 生成"
+	@echo "        $(UML_KERNEL) 是 ARM64 UML 内核（make uml 生成，随 APK 安装）"
 	@echo "  不确定设备该用哪个：make push-check（会打印设备 ABI 与需要的架构）"
 
 build: android-arm64 ## 默认：构建 Android arm64 可执行文件
@@ -150,9 +155,6 @@ e2e: ## 本机 root 端到端验证（先 make host；需要 sudo 和一个 root
 	@test -x $(HOSTBIN)/$(BIN) || { echo "先执行 make host 生成 $(HOSTBIN)/$(BIN)"; exit 1; }
 	ABOX_BIN=$(CURDIR)/$(HOSTBIN)/$(BIN) ./scripts/e2e.sh
 
-vm-e2e: host ## 本机验证 abox vm（用假 QEMU 跑通 start/ps/status/console/stop；需要 sudo）
-	@sudo ABOX=$(CURDIR)/$(HOSTBIN)/$(BIN) ./scripts/vm-e2e.sh
-
 install: host ## 安装 PC 版本到 /usr/local/bin（sudo make install）
 	install -D -m 0755 $(HOSTBIN)/$(BIN) /usr/local/bin/$(BIN)
 	@echo "已安装 $(BIN) $(VERSION)（$(HOSTOS)/$(HOSTARCH)）到 /usr/local/bin"
@@ -163,11 +165,11 @@ push: ## 按设备 ABI 选产物，rename 覆盖 + md5 校验（arm64/armv7/x86_
 push-check: ## 只检查设备 ABI 与本地产物是否匹配，不推送
 	@./scripts/push.sh --check
 
-clean: app-clean qemu-clean ## 彻底清理编译产物（Go/App/QEMU），保留全部源码与工具链 → 可完全离线重编
+clean: app-clean uml-clean ## 彻底清理编译产物（Go/App/UML），保留全部源码与工具链 → 可完全离线重编
 	rm -rf $(HOSTBIN) $(OUT)
-	@echo "已清理 $(HOSTBIN)/ $(OUT)/、App 构建目录与嵌入 assets、QEMU 编译产物（约 3GB）"
-	@echo "保留：Go/App 源码、$(QEMU_DIR)/{build.sh,patches,patches-fs,setjmp-aarch64,_dl,_src,_venv}（离线编译所需）"
-	@echo "重新构建：make（abox）→ make app（APK，缺 QEMU 运行时会自动先编）"
+	@echo "已清理 $(HOSTBIN)/ $(OUT)/、App 构建目录与嵌入 assets、UML 编译产物"
+	@echo "保留：Go/App 源码、$(UML_DIR)/{build.sh,_dl,_src}（离线编译所需）"
+	@echo "重新构建：make（abox）→ make app（APK，缺 UML 内核会自动先编）"
 
 version: ## 打印版本
 	@echo $(VERSION)
@@ -195,30 +197,23 @@ install-device: android-arm64 ## 推 arm64 二进制到设备唯一落点 /data/
 # ---------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------
-# QEMU 运行时 —— 从源码交叉编译（NDK / bionic / 静态链接），abox vm 用它跑虚拟机
+# UML 内核 —— ARCH=um SUBARCH=arm64，bionic 静态链接，abox --uml 用它跑容器
 # ---------------------------------------------------------------------------
-QEMU_DIR := qemu-src
-QEMU_TAR := $(OUT)/qemu-android-arm64.tar.gz
+uml: ## 交叉编译 ARM64 bionic UML 内核，产物 dist/linux.uml
+	@cd $(UML_DIR) && ./build.sh all
+	@ls -lh $(UML_KERNEL) | awk '{print "     大小: "$$5}'
 
-qemu: ## 交叉编译 QEMU 运行时（Android arm64，静态），产物 dist/qemu-android-arm64.tar.gz
-	@cd $(QEMU_DIR) && ./build.sh all
-	@ls -lh $(QEMU_TAR) | awk '{print "     大小: "$$5}'
+$(UML_KERNEL):
+	@echo "dist/linux.uml 不存在，先交叉编译 UML 内核（离线，源码在 $(UML_DIR)/_dl）..."
+	@$(MAKE) --no-print-directory uml
 
-# dist 里没有运行时才构建（只在文件缺失时触发，不会每次 app 都重编）：
-# 源码包常驻 $(QEMU_DIR)/_dl，所以这一步可以完全离线跑
-$(QEMU_TAR):
-	@echo "dist/qemu-android-arm64.tar.gz 不存在，先交叉编译 QEMU 运行时（离线，源码在 $(QEMU_DIR)/_dl）..."
-	@$(MAKE) --no-print-directory qemu
-
-qemu-clean: ## 清 QEMU 编译产物（_build/_prefix/_toolchain/日志 ≈3GB），保留源码 _dl+_src 与 _venv → 离线可重编
-	@rm -rf $(QEMU_DIR)/_build $(QEMU_DIR)/_prefix $(QEMU_DIR)/_toolchain $(QEMU_DIR)/_*.log
-	@# 旧位置（v0.3.5 之前在 third_party/qemu）的残留，没有脚本引用了，顺手清掉
-	@rm -rf third_party/qemu
-	@echo "已清编译产物；保留：$(QEMU_DIR)/_dl（源码包）$(QEMU_DIR)/_src（源码树）$(QEMU_DIR)/_venv（meson/ninja）→ 仍可离线重编"
-	@echo "重新构建：make qemu"
+uml-clean: ## 清 UML 编译产物，保留 _dl/_src 以便离线重编
+	@cd $(UML_DIR) && ./build.sh clean || true
+	@rm -f $(UML_KERNEL)
+	@echo "已清理 UML 内核编译产物；保留 $(UML_DIR)/_dl 与 _src → 仍可离线重编"
 
 
-app: android-arm64 arun-arm64 arun-man $(QEMU_TAR) ## 构建 Abox 主程序（Kotlin 原生）release APK，内置 abox / arun / QEMU 运行时，产物 dist/Aboxapp-<App 版本>.apk
+app: android-arm64 arun-arm64 arun-man $(UML_KERNEL) ## 构建 Abox 主程序（Kotlin 原生）release APK，内置 abox / arun / UML 内核，产物 dist/Aboxapp-<App 版本>.apk
 	@command -v java >/dev/null || [ -n "$(JAVA_HOME)" ] || { echo "缺少 JDK（Gradle 需要 17/21）"; exit 1; }
 	@echo "嵌入 abox $(VERSION)、arun $(ARUNVERSION) 到 $(APPNATIVE)/app/src/main/assets..."
 	@mkdir -p $(APPNATIVE)/app/src/main/assets
@@ -229,12 +224,10 @@ app: android-arm64 arun-arm64 arun-man $(QEMU_TAR) ## 构建 Abox 主程序（Ko
 	@cp $(ARUNDOK_ZH) $(APPNATIVE)/app/src/main/assets/arun.zh.txt
 	@echo $(ARUNVERSION)+$(ARUN_PAYLOAD) > $(APPNATIVE)/app/src/main/assets/arun.version
 	@# 欢迎页「查看完整条款」读的是这份随 APK 打包的副本，跟着仓库 LICENSE 走
-	@# QEMU 运行时是前置目标 $(QEMU_TAR)：dist 里没有就先离线交叉编译（源码常驻 $(QEMU_DIR)/_dl），
-	@# 所以 make app 出来的一定是完整 APK（abox + arun + QEMU 运行时），不会漏嵌
-	@# 资产名不能带 .gz：aapt2 会自动解压并改名，App 就找不到它了（内容仍是 gzip）
-	@cp $(QEMU_TAR) $(APPNATIVE)/app/src/main/assets/qemu-runtime.bin
-	@echo "嵌入 QEMU 运行时 $(QEMU_TAR)（$$(du -h $(QEMU_TAR) | cut -f1)）"
-	@rm -f $(APPNATIVE)/app/src/main/assets/qemu.tar.gz $(APPNATIVE)/app/src/main/assets/qemu.tar
+	@# UML 内核是前置目标 $(UML_KERNEL)：dist 里没有就先离线交叉编译（源码常驻 $(UML_DIR)/_dl），
+	@# 所以 make app 出来的一定是完整 APK（abox + arun + UML 内核），不会漏嵌
+	@cp $(UML_KERNEL) $(APPNATIVE)/app/src/main/assets/uml-kernel.bin
+	@echo "嵌入 UML 内核 $(UML_KERNEL)（$$(du -h $(UML_KERNEL) | cut -f1)）"
 	@cp LICENSE $(APPNATIVE)/app/src/main/assets/LICENSE.txt
 	@# 发行版 logo 的真相在 $(APPNATIVE)/scripts/distroLogos.ts 与 distroBrand.ts 两张表里；
 	@# 每次构建重新生成，避免「表里有、 drawable 没有」
@@ -256,7 +249,7 @@ app-install: app ## adb install 把 Abox 主程序（原生）装到已连接设
 
 # make app 会拷进 assets 的构建产物；clean 时一并删掉（LICENSE.txt 是仓库 LICENSE 的副本，留着）
 APP_ASSETS := $(addprefix $(APPNATIVE)/app/src/main/assets/,\
-	abox abox.version arun arun.8.gz arun.zh.txt arun.version qemu-runtime.bin qemu.tar.gz qemu.tar)
+	abox abox.version arun arun.8.gz arun.zh.txt arun.version uml-kernel.bin)
 
 app-clean: ## 清理 Abox 主程序（原生）构建中间产物与嵌入的 assets 二进制（不动 dist 里的 APK）
 	@rm -rf $(APPNATIVE)/app/build $(APPNATIVE)/build

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -36,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -54,6 +56,7 @@ import com.yiqiu.gycore.abox.R
 import com.yiqiu.gycore.abox.ServicesActivity
 import com.yiqiu.gycore.abox.abox.AboxCli
 import com.yiqiu.gycore.abox.abox.InstanceRow
+import com.yiqiu.gycore.abox.abox.PortMap
 import com.yiqiu.gycore.abox.abox.StartRequest
 import com.yiqiu.gycore.abox.core.LanAddress
 import com.yiqiu.gycore.abox.core.Paths
@@ -70,6 +73,7 @@ import com.yiqiu.gycore.abox.ui.components.LanChip
 import com.yiqiu.gycore.abox.ui.components.MCard
 import com.yiqiu.gycore.abox.ui.components.Mono
 import com.yiqiu.gycore.abox.ui.components.PathPickerDialog
+import com.yiqiu.gycore.abox.ui.components.PortChip
 import com.yiqiu.gycore.abox.ui.components.StatusChip
 import com.yiqiu.gycore.abox.ui.components.Tone
 import com.yiqiu.gycore.abox.ui.components.dialogStayOpen
@@ -77,10 +81,23 @@ import com.yiqiu.gycore.abox.ui.components.humanSize
 import com.yiqiu.gycore.abox.transfer.TransferKind
 import com.yiqiu.gycore.abox.transfer.TransferManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** 解包输出留最后这么多行：只留尾部足够看出跑到哪一步，又不会把对话框撑爆。 */
+/** UML 客户机 eth0 地址，与 internal/uml/nat.go 的 GuestIPStr 保持一致。 */
+private const val UML_GUEST_IP = "10.0.2.15"
+
+/** 开机/关机日志留最后这么多行：只留尾部看出跑到哪一步，又不会把对话框撑爆。 */
+private const val POWER_LOG_KEEP = 200
+
+/** 一次启动/停止操作的进度：null 表示没有正在展示的启停对话框。 */
+private data class PowerOp(
+    val name: String,
+    val starting: Boolean,
+    val running: Boolean = true,
+    val ok: Boolean = false,
+)
 
 @Composable
 private fun stateLabel(state: String): String = when (state) {
@@ -113,6 +130,10 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
     // 每次列表刷新时重新取一次：Wi-Fi 换了 IP，卡片上的地址也该跟着换
     val lan = remember(rows) { LanAddress.get() }
     var busy by remember { mutableStateOf("") }
+    // 启动/停止容器的进度与开机/关机日志：点按钮即亮出对话框，逐行跟随 abox 输出
+    var powerOp by remember { mutableStateOf<PowerOp?>(null) }
+    val powerLines = remember { mutableStateListOf<String>() }
+    val powerLogScroll = rememberScrollState()
     var cloudOpen by remember { mutableStateOf(false) }
     // 已存的启动方案：与同名实例合并成一张卡片，不再另起「已保存方案」分区
     var profiles by remember { mutableStateOf<List<StartRequest>>(emptyList()) }
@@ -147,6 +168,10 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
     LaunchedEffect(Unit) { refresh() }
     // 进容器页探一次 root：无 root 设备上容器页要能提示 abox 不可用
     LaunchedEffect(Unit) { vm.refreshRoot() }
+    // 开机/关机日志每来一行就滚到底部，不用手动拖
+    LaunchedEffect(powerLines.size) {
+        powerLogScroll.scrollTo(powerLogScroll.maxValue)
+    }
     // 备份/导入结束：刷新列表并提示结果（后台完成时回到页面也能看到）
     val finishedTransferId = remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(transfer?.id, transfer?.done) {
@@ -290,6 +315,10 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                         val running = state == "running"
                         val source = pr?.source?.ifBlank { null } ?: row?.image.orEmpty()
                         val distro = DistroDetect.detect(name, source)
+                        val umlMode = row?.mode?.let { it == "uml" } ?: pr?.uml ?: false
+                        // 网络信息只在运行中显示：容器停了地址与端口映射都不存在，别再摆出来
+                        val umlNetwork = running && umlMode && row?.net == "shared"
+                        val nativeInit = umlMode && (pr?.nativeInit ?: (row?.nativeInit == true))
 
                         MCard {
                             // 头部：发行版 logo + 别名 + 状态，一眼认出是哪个容器
@@ -310,11 +339,11 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                                 source,
                                 Modifier.padding(top = 6.dp),
                             )
-                            // 当前占用空间：rootfs 目录大小，算的时候先占位
-                            Row(
-                                Modifier.padding(top = 6.dp),
+                            // 占用 / 模式 / UML 网络胶囊：开启 UML 时额外显示客户机网络与 Android 本机（局域网）地址
+                            FlowRow(
+                                modifier = Modifier.padding(top = 6.dp),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 val used = sizes[source]
                                 StatusChip(
@@ -325,8 +354,29 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                                     },
                                     Tone.NEUTRAL,
                                 )
-                                if (pr != null) {
-                                    StatusChip(stringResource(R.string.containers_profile_tag), Tone.NEUTRAL)
+                                StatusChip(
+                                    stringResource(if (umlMode) R.string.containers_mode_uml else R.string.containers_mode_chroot),
+                                    if (umlMode) Tone.RUNNING else Tone.NEUTRAL,
+                                )
+                                if (umlNetwork) {
+                                    SelectionContainer {
+                                        LanChip(stringResource(R.string.containers_uml_net_label), UML_GUEST_IP)
+                                    }
+                                    if (lan.isNotEmpty()) {
+                                        SelectionContainer {
+                                            LanChip(stringResource(R.string.containers_host_net_label), lan)
+                                        }
+                                    }
+                                    // 端口映射胶囊：2222→22 表示连 Android 的 2222 进容器 22，
+                                    // 多个 UML 容器各占不同宿主端口，直观看出怎么连、不打架
+                                    if (row != null) {
+                                        val maps = row.portMap.ifEmpty { row.ports.map { PortMap(it, it) } }
+                                        maps.forEach { m ->
+                                            PortChip(
+                                                if (m.host == m.guest) ":${m.host}" else "${m.host}→${m.guest}",
+                                            )
+                                        }
+                                    }
                                 }
                             }
                             // 方案配置里的自启与用户：只有改过/配过才占一行
@@ -341,7 +391,7 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                                     modifier = Modifier.padding(top = 4.dp),
                                 )
                             }
-                            if (pr != null && pr.user.isNotBlank()) {
+                            if (pr != null && pr.uml && pr.user.isNotBlank()) {
                                 Text(
                                     stringResource(R.string.containers_profile_user, pr.user),
                                     style = MaterialTheme.typography.bodySmall,
@@ -349,56 +399,81 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                                     modifier = Modifier.padding(top = 4.dp),
                                 )
                             }
-                            // 网络与隔离：只对已有实例的行有值
-                            if (row != null && row.net == "shared" && lan.isNotEmpty()) {
-                                Row(
-                                    Modifier.padding(top = 4.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    SelectionContainer {
-                                        LanChip(
-                                            stringResource(R.string.containers_lan_label),
-                                            lan,
+                            // 网络与隔离只在运行中显示：容器停了地址、端口映射与隔离都不再存在。
+                            // UML 的地址胶囊已在上面（不重复显示），这里只补提示与隔离状态；
+                            // 类 chroot 沿用共享网络 / 回环提示。
+                            if (running) {
+                                if (umlNetwork) {
+                                    if (lan.isEmpty()) {
+                                        Text(
+                                            stringResource(R.string.containers_lan_none),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(top = 4.dp),
                                         )
                                     }
-                                    row.isolation?.let { iso ->
+                                    row?.isolation?.let { iso ->
                                         StatusChip(
                                             stringResource(
                                                 if (iso.guard) R.string.containers_iso_on
                                                 else R.string.containers_iso_off
                                             ),
                                             if (iso.guard) Tone.RUNNING else Tone.STALE,
+                                            modifier = Modifier.padding(top = 6.dp),
                                         )
                                     }
-                                }
-                            }
-                            if (row != null && row.net == "shared" && lan.isEmpty()) {
-                                Text(
-                                    stringResource(R.string.containers_lan_none),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(top = 4.dp),
-                                )
-                            }
-                            if (row != null && row.net != "shared") {
-                                Text(
-                                    stringResource(R.string.containers_lan_loopback),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(top = 4.dp),
-                                )
-                            }
-                            if (row != null && (row.net != "shared" || lan.isEmpty())) {
-                                row.isolation?.let { iso ->
-                                    StatusChip(
-                                        stringResource(
-                                            if (iso.guard) R.string.containers_iso_on
-                                            else R.string.containers_iso_off
-                                        ),
-                                        if (iso.guard) Tone.RUNNING else Tone.STALE,
-                                        modifier = Modifier.padding(top = 6.dp),
-                                    )
+                                } else {
+                                    if (row != null && row.net == "shared" && lan.isNotEmpty()) {
+                                        Row(
+                                            Modifier.padding(top = 4.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            SelectionContainer {
+                                                LanChip(
+                                                    stringResource(R.string.containers_lan_label),
+                                                    lan,
+                                                )
+                                            }
+                                            row.isolation?.let { iso ->
+                                                StatusChip(
+                                                    stringResource(
+                                                        if (iso.guard) R.string.containers_iso_on
+                                                        else R.string.containers_iso_off
+                                                    ),
+                                                    if (iso.guard) Tone.RUNNING else Tone.STALE,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (row != null && row.net == "shared" && lan.isEmpty()) {
+                                        Text(
+                                            stringResource(R.string.containers_lan_none),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(top = 4.dp),
+                                        )
+                                    }
+                                    if (row != null && row.net != "shared") {
+                                        Text(
+                                            stringResource(R.string.containers_lan_loopback),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(top = 4.dp),
+                                        )
+                                    }
+                                    if (row != null && (row.net != "shared" || lan.isEmpty())) {
+                                        row.isolation?.let { iso ->
+                                            StatusChip(
+                                                stringResource(
+                                                    if (iso.guard) R.string.containers_iso_on
+                                                    else R.string.containers_iso_off
+                                                ),
+                                                if (iso.guard) Tone.RUNNING else Tone.STALE,
+                                                modifier = Modifier.padding(top = 6.dp),
+                                            )
+                                        }
+                                    }
                                 }
                             }
                             // 动作在窄屏放不进一行：用 FlowRow 换行，避免中文标签一字一行竖起来
@@ -411,13 +486,32 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                                     AnimatedButton(
                                         onClick = {
                                             busy = name
+                                            powerLines.clear()
+                                            val op = PowerOp(row.name, starting = false)
+                                            powerOp = op
+                                            val begun = System.currentTimeMillis()
                                             scope.launch {
-                                                val r = c.cli.stop(row.name)
+                                                val r = c.cli.stop(row.name, onLine = { line ->
+                                                    scope.launch {
+                                                        if (powerLines.size >= POWER_LOG_KEEP) powerLines.removeAt(0)
+                                                        powerLines.add(line)
+                                                    }
+                                                })
+                                                // 操作太快也要让「正在关闭容器」亮够一眼
+                                                val minShow = 700 - (System.currentTimeMillis() - begun)
+                                                if (minShow > 0) delay(minShow)
                                                 if (!r.ok) {
                                                     vm.setMessage(r.error ?: uiContext.getString(R.string.containers_stop_failed, name))
                                                 }
+                                                val done = op.copy(running = false, ok = r.ok)
+                                                powerOp = done
                                                 busy = ""
                                                 refresh()
+                                                // 成功停留片刻让关机日志看得清，失败则保留对话框供排查
+                                                if (r.ok) {
+                                                    delay(1500)
+                                                    if (powerOp === done) powerOp = null
+                                                }
                                             }
                                         },
                                         enabled = busy.isEmpty(),
@@ -428,7 +522,7 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                                         enabled = busy.isEmpty(),
                                     ) { Text(stringResource(R.string.containers_open_terminal)) }
                                     AnimatedTextButton(
-                                        onClick = { ctx.startActivity(ServicesActivity.intent(ctx, name)) },
+                                        onClick = { ctx.startActivity(ServicesActivity.intent(ctx, name, nativeInit)) },
                                         enabled = busy.isEmpty(),
                                     ) { Text(stringResource(R.string.services_entry)) }
                                     AnimatedTextButton(
@@ -439,7 +533,7 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                                     AnimatedTextButton(
                                         onClick = {
                                             ctx.startActivity(
-                                                ContainerDetailActivity.intent(ctx, name, source, distro),
+                                                ContainerDetailActivity.intent(ctx, name, source, distro, umlMode),
                                             )
                                         },
                                         enabled = busy.isEmpty(),
@@ -448,6 +542,10 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                                     AnimatedButton(
                                         onClick = {
                                             busy = name
+                                            powerLines.clear()
+                                            val op = PowerOp(name, starting = true)
+                                            powerOp = op
+                                            val begun = System.currentTimeMillis()
                                             scope.launch {
                                                 // 有方案就用方案（保留 DNS、共享目录、用户、端口等全部设置）；
                                                 // 只有实例没方案时从实例记录重建请求，否则一次重启就抹回默认值。
@@ -465,22 +563,36 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                                                     ports = row?.ports.orEmpty().joinToString(","),
                                                     openNet = row?.openNet == true,
                                                     openDev = row?.openDev == true,
+                                                    uml = row?.mode == "uml",
+                                                    nativeInit = row?.mode == "uml" && row?.nativeInit == true,
                                                     init = row?.init.orEmpty().joinToString("\n"),
                                                 )
-                                                val r = c.cli.start(req)
+                                                val r = c.cli.start(req, onLine = { line ->
+                                                    scope.launch {
+                                                        if (powerLines.size >= POWER_LOG_KEEP) powerLines.removeAt(0)
+                                                        powerLines.add(line)
+                                                    }
+                                                })
+                                                // 操作太快也要让「正在启动容器」亮够一眼
+                                                val minShow = 700 - (System.currentTimeMillis() - begun)
+                                                if (minShow > 0) delay(minShow)
                                                 if (!r.ok) {
                                                     vm.setMessage(r.error ?: uiContext.getString(R.string.containers_start_failed, name))
                                                 }
+                                                val done = op.copy(running = false, ok = r.ok)
+                                                powerOp = done
                                                 busy = ""
                                                 refresh()
+                                                // 成功停留片刻让开机日志看得清，失败则保留对话框供排查
+                                                if (r.ok) {
+                                                    delay(1500)
+                                                    if (powerOp === done) powerOp = null
+                                                }
                                             }
                                         },
                                         enabled = busy.isEmpty() && source.isNotBlank(),
                                     ) { Text(stringResource(R.string.containers_start)) }
-                                    AnimatedTextButton(
-                                        onClick = { vm.openTerminal(name, -1) },
-                                        enabled = busy.isEmpty(),
-                                    ) { Text(stringResource(R.string.containers_open_terminal)) }
+                                    // 未启动的容器没有会话可接，终端入口只在运行中出现
                                     // 备份只对停止状态的容器开放：运行中文件系统在变，拷出来不可靠
                                     AnimatedTextButton(
                                         onClick = {
@@ -502,21 +614,23 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                                             onClick = { deleting = pr },
                                             enabled = busy.isEmpty(),
                                         ) { Text(stringResource(R.string.containers_delete_profile)) }
-                                        // 装入/重装 arun：创建时会自动装，失败/命令行建的/换新版时可手动补
-                                        AnimatedTextButton(
-                                            onClick = {
-                                                busy = name
-                                                scope.launch {
-                                                    val r = c.installer.installArun(pr.source, force = true)
-                                                    busy = ""
-                                                    vm.setMessage(
-                                                        if (r.ok) uiContext.getString(R.string.services_installed, r.data.orEmpty())
-                                                        else r.error ?: uiContext.getString(R.string.containers_arun_failed)
-                                                    )
-                                                }
-                                            },
-                                            enabled = busy.isEmpty() && pr.source.isNotBlank(),
-                                        ) { Text(stringResource(R.string.containers_install_arun)) }
+                                        // 装入/重装 arun：原版服务管理器开启时 arun 休息，不提供入口
+                                        if (!nativeInit) {
+                                            AnimatedTextButton(
+                                                onClick = {
+                                                    busy = name
+                                                    scope.launch {
+                                                        val r = c.installer.installArun(pr.source, force = true)
+                                                        busy = ""
+                                                        vm.setMessage(
+                                                            if (r.ok) uiContext.getString(R.string.services_installed, r.data.orEmpty())
+                                                            else r.error ?: uiContext.getString(R.string.containers_arun_failed)
+                                                        )
+                                                    }
+                                                },
+                                                enabled = busy.isEmpty() && pr.source.isNotBlank(),
+                                            ) { Text(stringResource(R.string.containers_install_arun)) }
+                                        }
                                     }
                                 }
                             }
@@ -827,6 +941,55 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                         },
                     ) { Text(stringResource(R.string.containers_transfer_close)) }
                 }
+            },
+        )
+    }
+
+    // 启动/停止容器的实时进度与开机/关机日志；点「启动」「停止」即刻亮出
+    powerOp?.let { op ->
+        AlertDialog(
+            onDismissRequest = { powerOp = null },
+            properties = dialogStayOpen(),
+            title = {
+                Text(
+                    stringResource(
+                        when {
+                            op.running && op.starting -> R.string.containers_power_starting
+                            op.running -> R.string.containers_power_stopping
+                            op.ok -> if (op.starting) R.string.containers_power_started else R.string.containers_power_stopped
+                            else -> if (op.starting) R.string.containers_start_failed else R.string.containers_stop_failed
+                        },
+                        op.name,
+                    ),
+                )
+            },
+            text = {
+                Column {
+                    Text(
+                        stringResource(
+                            if (op.starting) R.string.containers_power_boot_log
+                            else R.string.containers_power_shutdown_log,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (op.running) {
+                        LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+                    }
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
+                            .heightIn(max = 260.dp)
+                            .verticalScroll(powerLogScroll),
+                    ) {
+                        if (powerLines.isEmpty()) Mono(stringResource(R.string.containers_power_waiting))
+                        powerLines.forEach { Mono(it) }
+                    }
+                }
+            },
+            confirmButton = {
+                AnimatedButton(onClick = { powerOp = null }) { Text(stringResource(R.string.common_close)) }
             },
         )
     }

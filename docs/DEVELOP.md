@@ -29,61 +29,21 @@ make push               # 按设备 ABI 选产物，推到唯一落点 /data/loc
 make push-check         # 只检查设备 ABI 与本地产物是否匹配，不推送
 make dist               # arm64 + arm32 全部 Android 产物
 make install-device     # 推 arm64 产物到唯一落点并补 PATH 软链接，顺带清掉旧模块目录
-make clean              # 清编译产物（Go/App/QEMU ≈3GB），保留全部源码与工具链 → 可完全离线重编
-make qemu               # 用 NDK 交叉编译 QEMU 运行时（含 e2fsprogs 磁盘工具）→ dist/qemu-android-arm64.tar.gz
-make qemu-clean         # 清 QEMU 编译产物（_build/_prefix/_toolchain/日志），保留 _dl 源码包 + _src 源码树 + _venv
-sudo make vm-e2e        # 本机用「假 QEMU」验证 abox vm 全链路（21 项）
-```
-
+make clean              # 清编译产物（Go/App/UML），保留全部源码与工具链 → 可完全离线重编
+make uml                # 交叉编译 ARM64 bionic UML 内核 → dist/linux.uml
 > `make push` 的默认目标目录 `/data/local/abox/bin` 就是二进制的唯一落点，不存在就直接建——
 > 它不是管理器的模块目录，建出来不会在管理器列表里多出一个假「模块」。
 > 要推到别处直接调脚本：`scripts/push.sh --dir DIR`。
 
-QEMU 的交叉编译是独立的脚本 `qemu-src/build.sh`（`make qemu` 只是入口）：
-它需要 NDK 26（默认找 `~/Android/Sdk/ndk/26.3.11579264`，可用 `ANDROID_NDK_HOME` 覆盖）、
-python3；只有首次（`_dl/` 为空时）才需要网络去下载 QEMU 11.1.4 与 glib/pixman/libslirp 等源码包
-（全部校验 sha256），之后 `make qemu` / `make app` 全程离线。
-`./build.sh fstools` 单独构建 e2fsprogs（mke2fs/e2fsck/resize2fs/dumpe2fs），
-跟着运行时一起打包到 `bin/`；`abox vm disk` 用它们做格式化、扩容与信息查看。
-`qemu-src/` 的内容分两类，`make clean` 只删后者：
-
-- **离线编译所需（常驻，clean 不删）**：`build.sh`、`patches/`、`patches-fs/`、`setjmp-aarch64/`，
-  以及 `_dl/`（11 个源码包）、`_src/`（解压后的源码树，含 `qemu-11.1.4/`）、
-  `_venv/`（meson/ninja + QEMU configure 要用的 pycotap/qemu.qmp/setuptools/wheel）。
-  只要它们在，`make qemu` 一次网络都不用；`./build.sh fetch` 与 `extract` 在包已存在且哈希正确时直接跳过。
-- **编译产物（`make qemu-clean` 删掉，约 3GB）**：`_build/`、`_prefix/`、`_toolchain/`、`*.log`。
-
-### 离线编译的两个坑（都堵上了）
-
-源码包齐了不等于能断网编，还有两处默认会联网：
-
-1. **glib 的 meson wrap**：Android/bionic 没有 libintl，glib 回退到 `proxy-libintl`，
-   meson 对 wrap 的默认行为是联网下载。这个包不在 QEMU 那 10 个源码包里，已并入
-   `build.sh` 的 `WRAPS` 清单（同样进 `_dl`、同样校验 sha256），每次构建前由 `sync_wraps()`
-   拷进 `glib-2.90.2/subprojects/packagecache/`，meson 见到缓存就不联网。
-2. **QEMU 自建 pyvenv**：`configure` 会用 mkvenv 建 `pyvenv` 并装
-   `qemu.qmp/setuptools/wheel/pip` —— 后三个不在 QEMU 自带的 `python/wheels/` 里，
-   默认 `download=enabled` 会让 mkvenv 带 `--online` 去 PyPI。两道防线：
-   这几个包已预装进 `_venv`（mkvenv 把父环境的包当「系统包」直接复用，压根不发起安装），
-   并且 configure 传了 `--disable-download`（给 meson 加 `--wrap-mode=nodownload`，
-   也不再传 `--online`），漏网的联网企图会立刻报错而不是卡住。
-
-QEMU 自带的 subprojects（`keycodemapdb`、`berkeley-softfloat-3`、`libvhost-user` 等）
-与 11 个 rust crate 的 wrap 缓存都在发布包里，`libfdt`/`libslirp` 走我们 `_prefix` 的
-pkg-config，所以 QEMU 主体不需要任何下载。
-
-`make app` 把 `dist/qemu-android-arm64.tar.gz` 当前置目标：dist 里没有就先离线交叉编译出来，
-所以 `make app` 出来的一定是内置了 QEMU 运行时的完整 APK。
-依赖全部静态编入，
-QEMU 自身动态链接 bionic 的 libc/libm（静态 bionic 在 Android 17 上因 TLS 段对齐/自搬迁
-问题启动即崩）；设备上只拷 `bin/` 与 `share/qemu/` 两个目录，不需要带任何 .so。Android 适配补丁与 aarch64 的 setjmp 垫片
-取自 Termux 的 qemu 配方，放在 `qemu-src/patches/`。
-
-QEMU 以 `--without-default-features` 构建，只显式打开需要的功能；目录共享（virtio-9p）
-需要 `--enable-virtfs --enable-attr`，打包时会在 `share/abox/capabilities` 写 `virtfs=1`，
-`abox` 启动带 `--share` 的虚拟机前会检查这个标记，旧运行时直接拒绝并提示重装。
+UML 内核由 `uml-src/build.sh`（`make uml` 入口）交叉编译，`ARCH=um SUBARCH=arm64`、
+bionic 静态链接；`make app` 把它作为前置目标并嵌入 `assets/uml-kernel.bin`。
+App 安装时把内置内核写到 `/data/local/abox/uml/linux.uml`，建容器时再写进容器自己的
+`/boot/linux.uml`；UML 启动直接执行容器 `/boot` 里的这份内核（见 `internal/uml/uml.go`）。
+命令行可用 `abox start --uml --uml-kernel <路径>` 指定自定义内核，此时直接执行该路径、不覆写容器 `/boot/linux.uml`。
 
 产物一律进 `bin/` 与 `dist/`，两者都在 `.gitignore` 里；`git add -An` 应该只列出源码文件。
+UML 内核源码包 `uml-src/_dl/linux-um-arm64.tar.gz`（256M，超 GitHub 单文件上限）走 Git LFS
+（见 `.gitattributes`），clone 后执行 `git lfs pull` 即可离线 `make uml`；`_src/`、`_build/` 仍是本地产物、不入库。
 
 ## 两个必须成立的前提
 

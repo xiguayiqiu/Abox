@@ -18,7 +18,7 @@ import com.yiqiu.gycore.abox.ui.theme.AboxTheme
  * 复用 vm.container.cli 而不是自己再拼一套 su 逻辑。alias 由 Intent 传入——
  * 实例名是这个页的唯一输入。
  */
-class ServicesActivity : AppCompatActivity() {
+class ServicesActivity : BaseActivity() {
 
     private val vm: AboxViewModel by viewModels()
 
@@ -26,17 +26,21 @@ class ServicesActivity : AppCompatActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val alias = intent.getStringExtra(EXTRA_ALIAS).orEmpty()
+        val nativeInit = intent.getBooleanExtra(EXTRA_NATIVE_INIT, false)
         setContent {
             AboxTheme(themeMode = vm.settings.value.theme, themeColor = vm.settings.value.themeColor) {
-                ServicesScreen(vm = vm, alias = alias, onBack = { finish() })
+                ServicesScreen(vm = vm, alias = alias, nativeInit = nativeInit, onBack = { finish() })
             }
         }
     }
 
     companion object {
         private const val EXTRA_ALIAS = "alias"
+        private const val EXTRA_NATIVE_INIT = "native_init"
 
-        fun intent(context: Context, alias: String): Intent =
-            Intent(context, ServicesActivity::class.java).putExtra(EXTRA_ALIAS, alias)
+        fun intent(context: Context, alias: String, nativeInit: Boolean = false): Intent =
+            Intent(context, ServicesActivity::class.java)
+                .putExtra(EXTRA_ALIAS, alias)
+                .putExtra(EXTRA_NATIVE_INIT, nativeInit)
     }
 }

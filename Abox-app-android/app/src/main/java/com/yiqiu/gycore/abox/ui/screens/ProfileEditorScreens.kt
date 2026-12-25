@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
 import com.yiqiu.gycore.abox.ui.components.ExpressiveDivider
+import com.yiqiu.gycore.abox.ui.components.ExpressiveSlider
 import com.yiqiu.gycore.abox.ui.components.ExpressiveSwitchRow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -51,10 +52,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.yiqiu.gycore.abox.ui.components.AnimatedOutlinedButton
+import com.yiqiu.gycore.abox.abox.MemBudget
 import com.yiqiu.gycore.abox.fonts.StoragePerm
 import com.yiqiu.gycore.abox.ui.components.Chip
 import com.yiqiu.gycore.abox.ui.theme.Motion
@@ -69,6 +72,7 @@ import com.yiqiu.gycore.abox.ui.components.Mono
 import com.yiqiu.gycore.abox.ui.components.PathPickerDialog
 import com.yiqiu.gycore.abox.ui.components.PortChip
 import com.yiqiu.gycore.abox.ui.components.HardwareDevSwitch
+import com.yiqiu.gycore.abox.ui.components.UmlSwitch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
@@ -89,8 +93,10 @@ private suspend fun saveProfile(
     name: String,
     source: String,
     net: Boolean,
-    openNet: Boolean,
     openDev: Boolean,
+    uml: Boolean,
+    nativeInit: Boolean,
+    memMb: Int,
     dns: String,
     shell: String,
     user: String,
@@ -103,20 +109,30 @@ private suspend fun saveProfile(
     onPercent: (Int) -> Unit = {},
 ): Outcome<StartRequest> {
     val c = vm.container
+    val effectiveNativeInit = uml && nativeInit
     val unpacked = c.cli.unpackRootfs(source, name, onProgress = onLine, onPercent = onPercent)
     if (!unpacked.ok) return Outcome.fail(unpacked.error ?: "")
-    // 顺手把 arun 装进新容器：二进制 + /etc/arun.d + /etc/abox.init.d/00-arun。
-    // 这一步失败**不拦创建**——arun 只是让容器自带服务管理，装不上照样能用 abox 的
-    // -x 与 exec；把它变成硬失败只会让人因为一个附属功能建不出容器。
+    // 使用发行版原版服务管理器时 arun 休息：不装、并停用已有的 00-arun；
+    // 否则顺手把 arun 装进新容器。这一步失败**不拦创建**——arun 只是附属功能。
     val rootfs = unpacked.data ?: source
-    val withArun = c.installer.installArun(rootfs, session = "install")
-    if (!withArun.ok) onLine("arun: " + (withArun.error ?: ""))
+    if (effectiveNativeInit) {
+        val off = c.installer.disableArun(rootfs, session = "install")
+        if (!off.ok) onLine("arun: " + (off.error ?: ""))
+    } else {
+        val withArun = c.installer.installArun(rootfs, session = "install")
+        if (!withArun.ok) onLine("arun: " + (withArun.error ?: ""))
+    }
+    // UML 内核装进容器自己的 /boot/linux.uml；失败不拦创建，启动时会再兜底补一次
+    val withKernel = c.installer.installUmlKernelToRootfs(rootfs, session = "install")
+    if (!withKernel.ok) onLine("uml kernel: " + (withKernel.error ?: ""))
     val req = StartRequest(
         name = name,
         source = unpacked.data ?: source,
         net = net,
-        openNet = openNet,
         openDev = openDev,
+        uml = uml,
+        nativeInit = effectiveNativeInit,
+        memMb = if (uml) memMb else 0,
         shares = shares,
         dns = dns,
         shell = shell,
@@ -129,20 +145,35 @@ private suspend fun saveProfile(
 }
 
 
-/** 把「8080, 3000,,abc」这类原始串里能用的端口挑出来：去重升序，坏段忽略。 */
-private fun parsePortList(raw: String): List<Int> =
-    raw.split(",").mapNotNull { it.trim().toIntOrNull() }.filter { it in 1..65535 }.distinct().sorted()
+/** 解析一条 -fd 端口段：返回规范化后的「host」或「host:guest」，非法返回 null。 */
+private fun parsePortToken(token: String): String? {
+    val parts = token.split(":")
+    if (parts.size > 2) return null
+    val host = parts[0].toIntOrNull() ?: return null
+    val guest = if (parts.size == 2) (parts[1].toIntOrNull() ?: return null) else host
+    if (host !in 1..65535 || guest !in 1..65535) return null
+    return if (host == guest) host.toString() else "$host:$guest"
+}
+
+/** 把「8080, 2222:22, abc」里能用的挑出来：按宿主端口去重升序，坏段忽略。 */
+private fun parsePortList(raw: String): List<String> {
+    val byHost = sortedMapOf<Int, String>()
+    raw.split(",").forEach { piece ->
+        val norm = parsePortToken(piece.trim()) ?: return@forEach
+        byHost.putIfAbsent(norm.substringBefore(':').toInt(), norm)
+    }
+    return byHost.values.toList()
+}
 
 /**
  * 暴露端口的录入区：输入框 + 已添加的端口 chips（点 × 删）。
  *
- * 原来只有一个文本框，用户第一眼以为只能填一个端口——多端口这件事得摆在脸上。
- * 输入框支持一次粘贴 `8080,3000`：回车或「添加」都按逗号拆开逐个校验，
- * 有一个坏就整串不收并说明原因（半收半弃会让人以为端口已经生效了）。
+ * 支持「8080」与「2222:22」（宿主端口:容器端口）两种写法，一次可粘贴多个逗号分隔项；
+ * 回车或「添加」逐个校验，有一个坏就整串不收并说明原因。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PortsField(ports: List<Int>, onChange: (List<Int>) -> Unit) {
+private fun PortsField(ports: List<String>, onChange: (List<String>) -> Unit) {
     var text by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     val badText = stringResource(R.string.containers_ports_bad)
@@ -150,14 +181,25 @@ private fun PortsField(ports: List<Int>, onChange: (List<Int>) -> Unit) {
     fun commit(raw: String) {
         val tokens = raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
         if (tokens.isEmpty()) return
-        val parsed = tokens.map { token -> token.toIntOrNull() }
-        if (parsed.any { port -> port == null || port !in 1..65535 }) {
+        val parsed = tokens.map { parsePortToken(it) }
+        if (parsed.any { it == null }) {
             error = badText
             return
         }
+        val byHost = sortedMapOf<Int, String>()
+        ports.forEach { byHost[it.substringBefore(':').toInt()] = it }
+        parsed.filterNotNull().forEach { norm ->
+            val host = norm.substringBefore(':').toInt()
+            val prev = byHost[host]
+            if (prev != null && prev != norm) {
+                error = badText
+                return
+            }
+            byHost[host] = norm
+        }
         error = null
         text = ""
-        onChange((ports + parsed.filterNotNull()).distinct().sorted())
+        onChange(byHost.values.toList())
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -179,8 +221,8 @@ private fun PortsField(ports: List<Int>, onChange: (List<Int>) -> Unit) {
                 }
             },
             singleLine = true,
-            modifier = Modifier.fieldFeedback(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+            modifier = Modifier.fillMaxWidth().fieldFeedback(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { commit(text) }),
             trailingIcon = {
                 AnimatedTextButton(
@@ -195,8 +237,13 @@ private fun PortsField(ports: List<Int>, onChange: (List<Int>) -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                ports.forEach { port ->
-                    PortChip(port, onRemove = { onChange(ports.filter { it != port }) })
+                ports.forEach { spec ->
+                    val label = if (spec.contains(':')) {
+                        spec.substringBefore(':') + "→" + spec.substringAfter(':')
+                    } else {
+                        ":$spec"
+                    }
+                    PortChip(label, onRemove = { onChange(ports.filter { it != spec }) })
                 }
             }
         }
@@ -252,12 +299,14 @@ private data class ProfileFormDefaults(
     val name: String,
     val source: String,
     val net: Boolean,
-    val openNet: Boolean,
     val openDev: Boolean,
+    val uml: Boolean,
+    val nativeInit: Boolean,
+    val memMb: Int,
     val dns: String,
     val shell: String,
     val user: String,
-    val ports: List<Int>,
+    val ports: List<String>,
     val init: String,
     val shares: List<String>,
     val submitLabel: String,
@@ -287,8 +336,10 @@ fun CreateProfileScreen(
             name = "",
             source = initialSource,
             net = settings.defaultNet,
-            openNet = false,
             openDev = settings.defaultOpenDev,
+            uml = false,
+            nativeInit = false,
+            memMb = 0,
             dns = settings.defaultDns,
             shell = "",
             user = "",
@@ -324,15 +375,22 @@ fun EditProfileScreen(
             name = original.name,
             source = original.source,
             net = original.net,
-            openNet = original.openNet,
             openDev = original.openDev,
+            uml = original.uml,
+            // 原版服务管理器只在 UML 下有效；老方案残留的 nativeInit 一并纠正
+            nativeInit = original.uml && original.nativeInit,
+            // 只有 UML 用内存；老方案 memMb=0 由 abox 用默认 512M
+            memMb = if (original.uml) original.memMb else 0,
             dns = original.dns,
             shell = original.shell,
-            user = original.user,
+            // 只有 UML 模式能配置 shell 用户；老方案残留的自定义用户不进表单
+            user = if (original.uml) original.user else "",
             ports = parsePortList(original.ports),
             // 老方案里这一格是空的（当时靠容器目录 00-arun 兜底）：显示成默认值，
-            // 别让人对着一个空框猜「留空到底会发生什么」
-            init = original.init.ifBlank { Paths.ARUN_INIT_CMD },
+            // 别让人对着一个空框猜「留空到底会发生什么」；原版服务管理器模式下留空
+            init = original.init.ifBlank {
+                if (original.uml && original.nativeInit) "" else Paths.ARUN_INIT_CMD
+            },
             shares = original.shares,
             submitLabel = stringResource(R.string.containers_save_changes),
             successText = stringResource(R.string.containers_profile_updated),
@@ -355,11 +413,14 @@ private fun ProfileEditorPage(
     var name by remember { mutableStateOf(defaults.name) }
     var source by remember { mutableStateOf(defaults.source) }
     var net by remember { mutableStateOf(defaults.net) }
-    var openNet by remember { mutableStateOf(defaults.openNet) }
     var openDev by remember { mutableStateOf(defaults.openDev) }
+    var uml by remember { mutableStateOf(defaults.uml) }
+    var nativeInit by remember { mutableStateOf(defaults.nativeInit) }
+    var memMb by remember { mutableStateOf(defaults.memMb) }
+    var budget by remember { mutableStateOf<MemBudget?>(null) }
     var dns by remember { mutableStateOf(defaults.dns) }
     var shell by remember { mutableStateOf(defaults.shell) }
-    var user by remember { mutableStateOf(defaults.user) }
+    var user by remember { mutableStateOf(if (defaults.uml) defaults.user else "") }
     var ports by remember { mutableStateOf(defaults.ports) }
     var init by remember { mutableStateOf(defaults.init) }
     var shares by remember { mutableStateOf(defaults.shares) }
@@ -372,7 +433,20 @@ private fun ProfileEditorPage(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val unpackFailedText = stringResource(R.string.containers_unpack_failed)
+    // UML 内存滑块参数：上下限由设备预留给 Android 后的预算决定，显示值与保存值同源
+    val memMin = budget?.minMb ?: 256
+    val memStep = budget?.stepMb ?: 128
+    val memMax = budget?.availableMb?.coerceAtLeast(memMin) ?: (budget?.defaultMb ?: 512)
+    val memUpper = memMin + ((memMax - memMin) / memStep) * memStep
+    val memEffective = if (memMb > 0) memMb.coerceIn(memMin, memUpper)
+    else (budget?.defaultMb ?: 512).coerceIn(memMin, memUpper)
+    val memSteps = ((memUpper - memMin) / memStep - 1).coerceAtLeast(0)
 
+    // 读取设备 UML 内存预算，用来给滑块定上限；编辑已运行实例时排除它自身
+    LaunchedEffect(defaults.replacing) {
+        val r = vm.container.cli.memBudget(defaults.replacing.orEmpty())
+        if (r.ok) budget = r.data
+    }
     // 保存失败等一次性提示在本页用 snackbar 显示（主界面的那个收不到本页 ViewModel 的消息）。
     LaunchedEffect(Unit) {
         vm.message.filterNotNull().collect {
@@ -446,14 +520,48 @@ private fun ProfileEditorPage(
                 modifier = Modifier.fillMaxWidth().fieldFeedback(),
             )
             OutlinedTextField(
-                value = user,
+                // 只有 UML 模式能配置 shell 用户；类 chroot 固定 root，不可编辑
+                value = if (uml) user else "root",
                 onValueChange = { user = it },
                 label = { Text(stringResource(R.string.containers_f_user)) },
                 placeholder = { Text(stringResource(R.string.containers_f_user_ph)) },
                 singleLine = true,
-                enabled = !busy,
+                enabled = !busy && uml,
                 modifier = Modifier.fillMaxWidth().fieldFeedback(),
             )
+            // 内存只对 UML 有效：滑块上下限由设备总内存预留给 Android 后的预算决定
+            AnimatedVisibility(visible = uml) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            stringResource(R.string.containers_f_mem),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            "$memEffective MiB",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    ExpressiveSlider(
+                        value = memEffective.toFloat(),
+                        onValueChange = { memMb = it.toInt() },
+                        enabled = !busy && memUpper > memMin,
+                        valueRange = memMin.toFloat()..memUpper.toFloat(),
+                        steps = memSteps,
+                    )
+                    Text(
+                        stringResource(R.string.containers_f_mem_range, memMin, memUpper),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             PortsField(ports = ports, onChange = { ports = it })
             InitField(init = init, onChange = { init = it })
             SharesField(vm = vm, shares = shares, onChange = { shares = it })
@@ -465,17 +573,38 @@ private fun ProfileEditorPage(
                 enabled = !busy,
             )
             ExpressiveDivider()
-            ExpressiveSwitchRow(
-                title = stringResource(R.string.network_open_title),
-                checked = openNet,
-                onCheckedChange = { openNet = it },
-                enabled = net && !busy,
-            )
-            ExpressiveDivider()
             HardwareDevSwitch(
                 checked = openDev,
                 onCheckedChange = { openDev = it },
+                enabled = !busy && !uml,
+            )
+            ExpressiveDivider()
+            UmlSwitch(
+                checked = uml,
+                onCheckedChange = { want ->
+                    uml = want
+                    if (want) {
+                        openDev = false
+                    } else {
+                        // 关掉 UML 后只能用 arun 与 root：原版服务管理器、自定义用户与内存一并复位
+                        nativeInit = false
+                        user = ""
+                        memMb = 0
+                        if (init.isBlank()) init = Paths.ARUN_INIT_CMD
+                    }
+                },
                 enabled = !busy,
+            )
+            ExpressiveDivider()
+            ExpressiveSwitchRow(
+                title = stringResource(R.string.containers_f_native_init_title),
+                checked = nativeInit,
+                onCheckedChange = { want ->
+                    nativeInit = want
+                    if (want && init == Paths.ARUN_INIT_CMD) init = ""
+                    if (!want && init.isBlank()) init = Paths.ARUN_INIT_CMD
+                },
+                enabled = !busy && uml,
             )
             UnpackProgress(busy, unpackPercent, unpackLines, logScroll)
             Row(
@@ -498,11 +627,13 @@ private fun ProfileEditorPage(
                                 name = if (defaults.replacing != null) name.trim() else name,
                                 source = source,
                                 net = net,
-                                openNet = openNet,
                                 openDev = openDev,
+                                uml = uml,
+                                nativeInit = nativeInit,
+                                memMb = if (uml) memEffective else 0,
                                 dns = dns,
                                 shell = shell,
-                                user = user,
+                                user = if (uml) user else "",
                                 ports = ports.joinToString(","),
                                 init = init,
                                 shares = shares,

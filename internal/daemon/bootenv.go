@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"abox/internal/i18n"
 	"bytes"
 	"context"
 	"fmt"
@@ -8,20 +9,20 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"time"
 
+	"abox/internal/shellinit"
 	"golang.org/x/sys/unix"
 )
 
 // 登录环境抓取：容器没有 init/PAM/登录会话时，abox 自己在就绪后模拟一次登录，
 // 把 /etc/environment 与 profile/rc 导出的变量留在 bootEnv 里，供 exec 和自启使用。
 const (
-	bootEnvMark    = "ABOX_ENV_MARK\n"
-	bootEnvCommand = "printf 'ABOX_ENV_MARK\\n'; env -0"
-	bootEnvTimeout = 15 * time.Second
+	bootEnvMark    = shellinit.BootEnvMark
+	bootEnvCommand = shellinit.BootEnvCommand
+	bootEnvTimeout = shellinit.BootEnvTimeout
 
 	// defaultContainerPath 是容器会话的底线 PATH；与 seedEnv 同一份。
-	defaultContainerPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+	defaultContainerPath = shellinit.DefaultPath
 )
 
 // androidHostEnv 是登录 shell 从父进程（holder 继承的 Android 宿主环境）漏进来的变量。
@@ -100,13 +101,13 @@ func (h *holder) loadBootEnv() {
 	h.pamEnv = readPamEnv(h.rootfs)
 	shell := h.bootShellPath()
 	if shell == "" {
-		fmt.Fprintf(os.Stderr, "abox holder(%s): 容器里没有可用的登录 shell，跳过登录环境\n", h.name)
+		i18n.Fprintf(os.Stderr, "abox holder(%s): 容器里没有可用的登录 shell，跳过登录环境\n", "abox holder(%s): no usable login shell in container, skipping login environment\n", h.name)
 		return
 	}
 	h.envShell = shell
 	out, err := h.captureShellEnv(shell, true, nil)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "abox holder(%s): 读取容器登录环境失败（%s）: %v\n", h.name, shell, err)
+		i18n.Fprintf(os.Stderr, "abox holder(%s): 读取容器登录环境失败（%s）: %v\n", "abox holder(%s): failed to read container login environment (%s): %v\n", h.name, shell, err)
 		return
 	}
 	env := parseShellEnv(out)
@@ -120,11 +121,11 @@ func (h *holder) loadBootEnv() {
 		}
 	}
 	if len(env) == 0 {
-		fmt.Fprintf(os.Stderr, "abox holder(%s): 登录 shell 没有返回环境（%s）\n", h.name, shell)
+		i18n.Fprintf(os.Stderr, "abox holder(%s): 登录 shell 没有返回环境（%s）\n", "abox holder(%s): login shell returned no environment (%s)\n", h.name, shell)
 		return
 	}
 	h.bootEnv = sanitizeBootEnv(env)
-	fmt.Fprintf(os.Stderr, "abox holder(%s): 已载入容器登录环境 %d 项（%s）\n", h.name, len(h.bootEnv), shell)
+	i18n.Fprintf(os.Stderr, "abox holder(%s): 已载入容器登录环境 %d 项（%s）\n", "abox holder(%s): loaded %d container login environment entries (%s)\n", h.name, len(h.bootEnv), shell)
 }
 
 // captureShellEnv 在容器里以默认用户跑一次登录 shell，用 NUL 分隔导出整个环境。
@@ -149,7 +150,7 @@ func (h *holder) captureShellEnv(shell string, login bool, seed []string) ([]byt
 			go h.collectGuardLink(fds[0], "bootenv")
 			args = append(args, "--guard-fd", "3")
 		} else {
-			fmt.Fprintf(os.Stderr, "abox holder(%s): 创建登录环境进程隔离通道失败: %v\n", h.name, err)
+			i18n.Fprintf(os.Stderr, "abox holder(%s): 创建登录环境进程隔离通道失败: %v\n", "abox holder(%s): failed to create login environment isolation channel: %v\n", h.name, err)
 		}
 	}
 	args = append(args, "--", shell, flag, bootEnvCommand)
@@ -182,7 +183,7 @@ func (h *holder) captureShellEnv(shell string, login bool, seed []string) ([]byt
 		err = cmd.Run()
 	}
 	if ctx.Err() == context.DeadlineExceeded {
-		return nil, fmt.Errorf("登录 shell 超时（%s）", bootEnvTimeout)
+		return nil, i18n.Errorf("登录 shell 超时（%s）", "login shell timed out (%s)", bootEnvTimeout)
 	}
 	if err != nil {
 		msg := strings.TrimSpace(errBuf.String())
@@ -197,73 +198,12 @@ func (h *holder) captureShellEnv(shell string, login bool, seed []string) ([]byt
 	return out.Bytes(), nil
 }
 
-// parseShellEnv 从标记之后按 NUL 切分 `env -0` 的输出。
-// 标记前的 MOTD/提示语一概不要；身份与终端变量也不收，由 baseEnv 按会话重新给。
-func parseShellEnv(out []byte) []string {
-	i := bytes.Index(out, []byte(bootEnvMark))
-	if i < 0 {
-		return nil
-	}
-	env := make([]string, 0, 64)
-	for _, rec := range bytes.Split(out[i+len(bootEnvMark):], []byte{0}) {
-		kv := string(rec)
-		k, _, ok := strings.Cut(kv, "=")
-		if !ok || !validEnvName(k) || volatileEnv(k) {
-			continue
-		}
-		env = append(env, kv)
-	}
-	return env
-}
+// 与 internal/uml 共用的登录环境解析（见 internal/shellinit/bootenv.go）。
+func parseShellEnv(out []byte) []string { return shellinit.ParseShellEnv(out) }
 
-func validEnvName(k string) bool {
-	if k == "" {
-		return false
-	}
-	for _, r := range k {
-		if r <= ' ' || r == 0x7f {
-			return false
-		}
-	}
-	return true
-}
+func validEnvName(k string) bool { return shellinit.ValidEnvName(k) }
 
-// volatileEnv 是不该从登录快照里继承的键：身份/终端由每个会话自己定，
-// PWD/SHLVL/_ 取决于当时的 shell 进程。
-func volatileEnv(k string) bool {
-	switch k {
-	case "PWD", "OLDPWD", "SHLVL", "_", "TERM", "HOME", "USER", "LOGNAME", "SHELL":
-		return true
-	}
-	return false
-}
-
-// readPamEnv 解析 /etc/environment。PAM 的格式是简单的 KEY=VALUE，
-// 允许引号但不做变量展开；这里按同样口径处理，非法行直接跳过。
-func readPamEnv(rootfs string) []string {
-	data, err := os.ReadFile(filepath.Join(rootfs, "etc/environment"))
-	if err != nil {
-		return nil
-	}
-	var out []string
-	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		k, v, ok := strings.Cut(line, "=")
-		k = strings.TrimSpace(k)
-		v = strings.TrimSpace(v)
-		if !ok || !validEnvName(k) {
-			continue
-		}
-		if len(v) >= 2 && (v[0] == '"' || v[0] == '\'') && v[len(v)-1] == v[0] {
-			v = v[1 : len(v)-1]
-		}
-		out = append(out, k+"="+v)
-	}
-	return out
-}
+func readPamEnv(rootfs string) []string { return shellinit.ReadPamEnv(rootfs) }
 
 // bootShellPath 选抓登录环境的 shell：用户显式路径 > 实例元数据里的名字 > 常见登录 shell。
 // 返回绝对路径，保证 __entry 里能直接 exec、也让 SHELL 变量有正确落点。

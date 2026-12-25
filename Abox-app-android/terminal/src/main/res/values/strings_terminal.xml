@@ -33,8 +33,6 @@
     <string name="local_shell_switch_root">Switch to root shell</string>
     <string name="local_shell_switch_user">Switch to normal shell</string>
     <string name="local_shell_no_root">No root access; normal shell only.</string>
-    <!-- 虚拟机控制台（abox vm console -n <别名>） -->
-    <string name="vm_console_title">%1$s · VM console</string>
 
     <!-- 右侧工具侧边栏（折叠分组）与软件源 -->
     <string name="tools_title">Tools</string>

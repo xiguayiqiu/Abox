@@ -17,7 +17,7 @@ import com.yiqiu.gycore.abox.ui.theme.AboxTheme
  * 顺手拿 VM 就会把 su 探测的口子带进来。检查更新用的是 app 级的 `container.updater`：
  * 它只走 GitHub Releases，不发 su 调用。
  */
-class AboutActivity : AppCompatActivity() {
+class AboutActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()

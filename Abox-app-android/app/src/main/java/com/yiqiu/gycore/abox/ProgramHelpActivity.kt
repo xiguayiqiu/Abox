@@ -15,7 +15,7 @@ import com.yiqiu.gycore.abox.ui.theme.AboxTheme
  * 外壳与 [SpecialKeysHelpActivity] 同款——整页、走主界面主题、返回即退出，
  * 不挂 AboxViewModel：这页只讲怎么配，不替用户改容器，也不该顺手发出 su 调用。
  */
-class ProgramHelpActivity : AppCompatActivity() {
+class ProgramHelpActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()

@@ -6,6 +6,7 @@
 package daemon
 
 import (
+	"abox/internal/i18n"
 	"errors"
 	"os"
 	"os/signal"
@@ -115,12 +116,12 @@ func exitCode(st Status) int {
 
 func exitMessage(st Status) string {
 	if st.Signal > 0 {
-		return "被信号 " + signalName(st.Signal) + " 终止"
+		return i18n.T("被信号 ", "killed by signal ") + signalName(st.Signal) + i18n.T(" 终止", " ")
 	}
 	if st.Code == 0 {
-		return "正常结束"
+		return i18n.T("正常结束", "exited normally")
 	}
-	return "退出码 " + itoa(st.Code)
+	return i18n.T("退出码 ", "exit code ") + itoa(st.Code)
 }
 
 func signalName(sig int) string {

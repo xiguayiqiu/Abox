@@ -17,9 +17,6 @@
     <string name="doctor_check_title">启动能力（abox check）</string>
     <string name="doctor_check_runnable">可运行</string>
     <string name="doctor_check_not_runnable">暂不可运行</string>
-    <string name="doctor_suggest">建议</string>
-    <!-- 1=修复建议原文 -->
-    <string name="doctor_fix">怎么做：%1$s</string>
 
     <string name="doctor_level_ok">通过</string>
     <string name="doctor_level_ignorable">可忽略</string>
@@ -49,18 +46,20 @@
     <string name="doctor_iso_path">启动路径</string>
     <string name="doctor_iso_path_clean">干净起点 · 会启用拦截层</string>
     <string name="doctor_iso_path_inherited">App（su）· 继承了 seccomp 链，不启用拦截层</string>
-    <string name="doctor_check_degraded">退让说明：%1$s</string>
 
-    <!-- pKVM + AVF 卡片：Android 侧受保护虚拟机能力 -->
-    <string name="doctor_pkvm_title">pKVM + AVF（Android 虚拟化）</string>
-    <string name="doctor_pkvm_state">支持情况</string>
-    <string name="doctor_pkvm_supported">支持：pKVM + AVF 可用</string>
-    <string name="doctor_pkvm_unsupported">不支持：缺少 pKVM 或 AVF 能力</string>
-    <string name="doctor_pkvm_avf">AVF 框架（com.android.virt）</string>
-    <string name="doctor_pkvm_kvm">/dev/kvm</string>
-    <string name="doctor_pkvm_vm">Hypervisor VM（boot）</string>
-    <string name="doctor_pkvm_protected_vm">受保护 VM（boot）</string>
-    <string name="doctor_pkvm_hypervisor">虚拟化后端</string>
+    <!-- UML 模式卡片：独立内核与启动模式。 -->
+    <string name="doctor_uml_title">UML 模式（独立内核）</string>
+    <string name="doctor_uml_state">状态</string>
+    <string name="doctor_uml_available">可用</string>
+    <string name="doctor_uml_missing">未安装内核</string>
+    <string name="doctor_uml_broken">内核不可用</string>
+    <string name="doctor_uml_kernel">内核路径</string>
+    <string name="doctor_uml_arch">架构</string>
+    <string name="doctor_uml_size">大小</string>
+    <string name="doctor_uml_source">内核来源</string>
+    <string name="doctor_uml_source_rootfs">容器自带</string>
+    <string name="doctor_uml_source_global">全局安装</string>
+    <string name="doctor_uml_modes">运行模式</string>
 
     <!-- 1=原因 -->
     <string name="doctor_error">检测没跑起来：%1$s</string>

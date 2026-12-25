@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"abox/internal/i18n"
 	"bufio"
 	"encoding/json"
 	"errors"
@@ -18,6 +19,7 @@ import (
 	"abox/internal/inst"
 	"abox/internal/mnt"
 	"abox/internal/netcfg"
+	"abox/internal/uml"
 	"abox/internal/wire"
 
 	"golang.org/x/sys/unix"
@@ -39,7 +41,7 @@ func Spawn(m *inst.Meta) error {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
 		logf.Close()
-		return fmt.Errorf("启动守护进程失败: %w", err)
+		return i18n.Errorf("启动守护进程失败: %w", "failed to start daemon: %w", err)
 	}
 	m.DaemonPid = cmd.Process.Pid
 	cmd.Process.Release()
@@ -60,19 +62,19 @@ func StartAndWait(m *inst.Meta, timeout time.Duration) error {
 			case inst.StateRunning:
 				return nil
 			case inst.StateStopped:
-				return fmt.Errorf("实例启动失败：%s", startFailure(m, cur))
+				return i18n.Errorf("实例启动失败：%s", "instance failed to start: %s", startFailure(m, cur))
 			}
 		}
 		time.Sleep(150 * time.Millisecond)
 	}
-	return fmt.Errorf("等待实例就绪超时（%s）：%s", timeout, tail(inst.DaemonLog(m.Name), 1200))
+	return i18n.Errorf("等待实例就绪超时（%s）：%s", "timed out waiting for instance to become ready (%s): %s", timeout, tail(inst.DaemonLog(m.Name), 1200))
 }
 
 // RunDaemon 实现隐藏的 __daemon 子命令：实例生命周期归它管。
 func RunDaemon(args []string) error {
 	name := flagValue(args, "--name")
 	if name == "" {
-		return errors.New("__daemon 需要 --name")
+		return errors.New(i18n.T("__daemon 需要 --name", "__daemon requires --name"))
 	}
 	m, err := inst.Load(name)
 	if err != nil {
@@ -94,10 +96,10 @@ type supervisor struct {
 }
 
 func (d *supervisor) run() error {
-	fmt.Fprintf(os.Stderr, "abox daemon(%s) 启动，pid=%d\n", d.m.Name, os.Getpid())
+	i18n.Fprintf(os.Stderr, "abox daemon(%s) 启动，pid=%d\n", "abox daemon(%s) starting, pid=%d\n", d.m.Name, os.Getpid())
 	lock, err := inst.AcquireLock(d.m.Name)
 	if err != nil {
-		return fmt.Errorf("别名 %s 已被另一个守护进程占用: %w", d.m.Name, err)
+		return i18n.Errorf("别名 %s 已被另一个守护进程占用: %w", "alias %s is already held by another daemon: %w", d.m.Name, err)
 	}
 	d.lock = lock
 	defer lock.Close()
@@ -136,14 +138,14 @@ func (d *supervisor) checkRootfs() error {
 	m := d.m
 	st, err := os.Stat(m.Image)
 	if err != nil {
-		return fmt.Errorf("rootfs 目录不可用: %w", err)
+		return i18n.Errorf("rootfs 目录不可用: %w", "rootfs directory unavailable: %w", err)
 	}
 	if !st.IsDir() {
-		return fmt.Errorf("%s 不是目录：先解包成目录再启动（abox rootfs <压缩包> <目录>，然后 abox start -r <目录>）", m.Image)
+		return i18n.Errorf("%s 不是目录：先解包成目录再启动（abox rootfs <压缩包> <目录>，然后 abox start -r <目录>）", "%s is not a directory: unpack into a directory before starting (abox rootfs <archive> <directory>, then abox start -r <directory>)", m.Image)
 	}
 	if !img.DirLooksPopulated(m.Image) {
-		return fmt.Errorf("%s 里不像装了发行版（找不到 /bin/sh、/etc/os-release、/usr/bin）；"+
-			"先把 rootfs 解包进去，例如 tar -xpf alpine.tar.gz -C %s", m.Image, m.Image)
+		return i18n.Errorf("%s 里不像装了发行版（找不到 /bin/sh、/etc/os-release、/usr/bin）；", "%s does not look like a Linux distribution (missing /bin/sh, /etc/os-release, /usr/bin);"+
+			i18n.T("先把 rootfs 解包进去，例如 tar -xpf alpine.tar.gz -C %s", "unpack rootfs first, e.g. tar -xpf alpine.tar.gz -C %s"), m.Image, m.Image)
 	}
 	// chroot 根就是目录本身，不新建挂载点。
 	m.Mount = m.Image
@@ -160,6 +162,10 @@ func initSpecFor(m *inst.Meta) initSpec {
 		return initSpec{Mode: initModeOff}
 	case len(m.Init) > 0:
 		return initSpec{Mode: initModeCmds, Cmds: m.Init}
+	case m.NativeInit:
+		// 发行版原版服务管理器：不扫 /etc/abox.init.d（里面有 arun 的 00-arun），
+		// 把发行版自己的 /sbin/init 拉起来，arun 直接休息。
+		return initSpec{Mode: initModeCmds, Cmds: []string{"/sbin/init"}}
 	default:
 		return initSpec{Mode: initModeDir}
 	}
@@ -254,7 +260,7 @@ func (d *supervisor) startHolder() error {
 	d.upstreams = netcfg.Upstreams(m.DNS)
 	spec := specMsg{Resolv: d.resolvFor(m.Net)}
 	if m.Net == inst.NetShared && spec.Resolv != "" {
-		fmt.Fprintf(os.Stderr, "abox daemon: 容器 DNS 上游 %s（共享 Android 网络）\n",
+		i18n.Fprintf(os.Stderr, "abox daemon: 容器 DNS 上游 %s（共享 Android 网络）\n", "abox daemon: container DNS upstreams %s (shared Android network)\n",
 			strings.Join(d.upstreams, ", "))
 	}
 	if err := writeLine(specW, spec); err != nil {
@@ -274,7 +280,7 @@ func (d *supervisor) startHolder() error {
 		select {
 		case <-d.stop:
 		default:
-			fmt.Fprintf(os.Stderr, "abox daemon: 容器会话进程已退出，开始回收实例\n")
+			i18n.Fprintf(os.Stderr, "abox daemon: 容器会话进程已退出，开始回收实例\n", "abox daemon: container session process exited, reclaiming instance\n")
 			close(d.stop)
 		}
 	}()
@@ -305,12 +311,12 @@ func waitReady(r *os.File) (string, error) {
 	go func() {
 		line, err := bufio.NewReader(r).ReadString('\n')
 		if err != nil {
-			errs <- fmt.Errorf("等待容器就绪失败: %w", err)
+			errs <- i18n.Errorf("等待容器就绪失败: %w", "failed to wait for container readiness: %w", err)
 			return
 		}
 		state, ns, _ := strings.Cut(strings.TrimSpace(line), " ")
 		if state != "READY" {
-			errs <- fmt.Errorf("容器返回了意外内容: %q", line)
+			errs <- i18n.Errorf("容器返回了意外内容: %q", "container returned unexpected content: %q", line)
 			return
 		}
 		done <- ns
@@ -321,7 +327,7 @@ func waitReady(r *os.File) (string, error) {
 	case err := <-errs:
 		return "", err
 	case <-time.After(holderWaitTime):
-		return "", fmt.Errorf("容器在 %s 内没有就绪", holderWaitTime)
+		return "", i18n.Errorf("容器在 %s 内没有就绪", "container did not become ready within %s", holderWaitTime)
 	}
 }
 
@@ -342,7 +348,7 @@ func (d *supervisor) listen() error {
 	if err := d.m.Save(); err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "abox daemon(%s) 就绪：rootfs=%s net=%s\n", d.m.Name, d.m.Mount, d.m.Net)
+	i18n.Fprintf(os.Stderr, "abox daemon(%s) 就绪：rootfs=%s net=%s\n", "abox daemon(%s) ready: rootfs=%s net=%s\n", d.m.Name, d.m.Mount, d.m.Net)
 	go func() {
 		for {
 			c, err := ln.Accept()
@@ -375,10 +381,10 @@ func (d *supervisor) handleCtl(c *wire.Conn) {
 			_ = c.WriteEvent(wire.Event{Kind: wire.KindError, Message: err.Error()})
 		}
 	case wire.OpStop:
-		_ = c.WriteEvent(wire.Event{Kind: wire.KindOK, Message: "实例正在停止"})
+		_ = c.WriteEvent(wire.Event{Kind: wire.KindOK, Message: i18n.T("实例正在停止", "instance is stopping")})
 		d.stopOnce.Do(func() { close(d.stop) })
 	default:
-		_ = c.WriteEvent(wire.Event{Kind: wire.KindError, Message: "未知的守护进程操作 " + req.Op})
+		_ = c.WriteEvent(wire.Event{Kind: wire.KindError, Message: i18n.T("未知的守护进程操作 ", "unknown daemon operation ") + req.Op})
 	}
 }
 
@@ -438,7 +444,7 @@ func (d *supervisor) wait() error {
 // cleanup 释放挂载与网络设备。
 func (d *supervisor) cleanup() {
 	m := d.m
-	fmt.Fprintf(os.Stderr, "abox daemon(%s) 回收资源\n", m.Name)
+	i18n.Fprintf(os.Stderr, "abox daemon(%s) 回收资源\n", "abox daemon(%s) reclaiming resources\n", m.Name)
 	if d.holderCmd != nil && d.holderCmd.Process != nil {
 		pid := d.holderCmd.Process.Pid
 		if inst.Alive(pid) {
@@ -459,10 +465,10 @@ func (d *supervisor) cleanup() {
 	}
 	// holder 退出后，仍留在容器 mount ns 里的会话进程会把 rootfs 占住，先清场。
 	if n := killNamespace(m); n > 0 {
-		fmt.Fprintf(os.Stderr, "abox daemon: 回收了 %d 个残留的容器进程\n", n)
+		i18n.Fprintf(os.Stderr, "abox daemon: 回收了 %d 个残留的容器进程\n", "abox daemon: reclaimed %d leftover container processes\n", n)
 	}
 	if n := killMountUsers(m.Mount); n > 0 {
-		fmt.Fprintf(os.Stderr, "abox daemon: 回收了 %d 个仍在使用 %s 的进程\n", n, m.Mount)
+		i18n.Fprintf(os.Stderr, "abox daemon: 回收了 %d 个仍在使用 %s 的进程\n", "abox daemon: reclaimed %d processes still using %s\n", n, m.Mount)
 	}
 	unmountAndWait(m.Mount)
 	// 容器进程都清完后再删限额组；holder 自己收尾没删掉的空组在这里兜底
@@ -561,23 +567,35 @@ func Cleanup(m *inst.Meta) error {
 			_ = unix.Kill(m.HolderPid, unix.SIGKILL)
 		}
 	}
-	if inst.CmdlineMatches(m.DaemonPid, "__daemon", m.Name) {
+	if inst.CmdlineMatches(m.DaemonPid, "__daemon", m.Name) ||
+		inst.CmdlineMatches(m.DaemonPid, "__uml", m.Name) {
 		_ = unix.Kill(m.DaemonPid, unix.SIGTERM)
-		for i := 0; i < 20 && inst.CmdlineMatches(m.DaemonPid, "__daemon", m.Name); i++ {
+		for i := 0; i < 20 &&
+			(inst.CmdlineMatches(m.DaemonPid, "__daemon", m.Name) ||
+				inst.CmdlineMatches(m.DaemonPid, "__uml", m.Name)); i++ {
 			time.Sleep(100 * time.Millisecond)
 		}
-		if inst.CmdlineMatches(m.DaemonPid, "__daemon", m.Name) {
+		if inst.CmdlineMatches(m.DaemonPid, "__daemon", m.Name) ||
+			inst.CmdlineMatches(m.DaemonPid, "__uml", m.Name) {
 			_ = unix.Kill(m.DaemonPid, unix.SIGKILL)
 		}
 	}
+	// UML 内核进程按 rootfs 归属核对后再杀，避免 pid 复用误伤别的进程。
+	if m.IsUML() && uml.IsUMLKernel(m.HolderPid, m.Rootfs()) {
+		_ = unix.Kill(m.HolderPid, unix.SIGTERM)
+		time.Sleep(300 * time.Millisecond)
+		if uml.IsUMLKernel(m.HolderPid, m.Rootfs()) {
+			_ = unix.Kill(m.HolderPid, unix.SIGKILL)
+		}
+	}
 	if inst.Busy(m.Name) {
-		return fmt.Errorf("别名 %s 的实例锁还被进程 %d 持有；先 abox stop -n %s，"+
-			"确认该进程已退出后重试", m.Name, m.DaemonPid, m.Name)
+		return i18n.Errorf("别名 %s 的实例锁还被进程 %d 持有；先 abox stop -n %s，", "alias %s's instance lock is still held by process %d; run abox stop -n %s first,"+
+			i18n.T("确认该进程已退出后重试", "then retry after confirming that process has exited"), m.Name, m.DaemonPid, m.Name)
 	}
 	killNamespace(m)
 	if l, ok := legacyNetOf(m.Name); ok {
 		if cleaned := CleanupLegacyNet(l); len(cleaned) > 0 {
-			fmt.Fprintf(os.Stderr, "abox: 清理了旧版本隔离网络的残留：%s\n", strings.Join(cleaned, ", "))
+			i18n.Fprintf(os.Stderr, "abox: 清理了旧版本隔离网络的残留：%s\n", "abox: cleaned leftovers from old isolated networking: %s\n", strings.Join(cleaned, ", "))
 		}
 	}
 	if m.Mount != "" {
@@ -592,7 +610,7 @@ func Cleanup(m *inst.Meta) error {
 	m.DegradeNote = ""
 	_ = m.Save()
 	if len(errs) > 0 {
-		return errors.New("部分资源需要手动清理 -> " + strings.Join(errs, "; "))
+		return errors.New(i18n.T("部分资源需要手动清理 -> ", "some resources need manual cleanup -> ") + strings.Join(errs, "; "))
 	}
 	return nil
 }
@@ -605,7 +623,7 @@ func sessionControl(name string, req wire.Request) (wire.Event, error) {
 	}
 	c, err := net.DialTimeout("unix", sock, 2*time.Second)
 	if err != nil {
-		return wire.Event{}, fmt.Errorf("实例 %s 没有运行（连不上会话 socket）", name)
+		return wire.Event{}, i18n.Errorf("实例 %s 没有运行（连不上会话 socket）", "instance %s is not running (cannot connect to session socket)", name)
 	}
 	w := wire.NewConn(c)
 	defer w.Close()
@@ -658,7 +676,7 @@ func startFailure(requested, current *inst.Meta) string {
 		return current.LastError
 	}
 	_ = requested
-	return "未见错误记录，日志：" + tail(inst.DaemonLog(current.Name), 800)
+	return i18n.T("未见错误记录，日志：", "no error recorded, log:") + tail(inst.DaemonLog(current.Name), 800)
 }
 
 // holdersOf 列出仍然把 root 目录或工作目录指在 mount 下的进程（pid, 命令行）。
@@ -745,8 +763,8 @@ func killNamespace(m *inst.Meta) int {
 		}
 	}
 	if foreign > 0 && killed == 0 {
-		fmt.Fprintf(os.Stderr, "abox: mount namespace %s 里有 %d 个进程证明不属于实例 %s，"+
-			"不动它们（namespace id 会被内核复用）\n", nsID, foreign, m.Name)
+		i18n.Fprintf(os.Stderr, "abox: mount namespace %s 里有 %d 个进程证明不属于实例 %s，", "abox: mount namespace %s has %d processes that do not belong to instance %s,"+
+			i18n.T("不动它们（namespace id 会被内核复用）\n", "leaving them alone (namespace ids are reused by the kernel)\n"), nsID, foreign, m.Name)
 	}
 	return killed
 }
@@ -768,7 +786,7 @@ func unmountAndWait(target string) {
 		return
 	}
 	if err := mnt.UnmountTree(target); err != nil {
-		fmt.Fprintf(os.Stderr, "abox daemon: 卸载 %s 报错（继续尝试）: %v\n", target, err)
+		i18n.Fprintf(os.Stderr, "abox daemon: 卸载 %s 报错（继续尝试）: %v\n", "abox daemon: error unmounting %s (continuing): %v\n", target, err)
 	}
 	for i := 0; i < 25 && mnt.MountedUnder(target); i++ {
 		time.Sleep(100 * time.Millisecond)
@@ -780,12 +798,12 @@ func unmountAndWait(target string) {
 func tail(path string, max int) string {
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return "无日志"
+		return i18n.T("无日志", "no log")
 	}
 	b = b[min(len(b), max):]
 	s := strings.TrimSpace(string(b))
 	if s == "" {
-		return "日志为空"
+		return i18n.T("日志为空", "log is empty")
 	}
 	return s
 }

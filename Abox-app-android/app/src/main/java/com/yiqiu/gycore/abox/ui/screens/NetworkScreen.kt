@@ -26,7 +26,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,7 +38,6 @@ import com.yiqiu.gycore.abox.core.LanAddress
 import com.yiqiu.gycore.abox.core.PortListen
 import com.yiqiu.gycore.abox.ui.AboxViewModel
 import com.yiqiu.gycore.abox.ui.AdaptiveScrollColumn
-import com.yiqiu.gycore.abox.ui.components.ExpressiveSwitchRow
 import com.yiqiu.gycore.abox.ui.components.LanChip
 import com.yiqiu.gycore.abox.ui.components.MCard
 import com.yiqiu.gycore.abox.ui.components.Mono
@@ -47,7 +45,6 @@ import com.yiqiu.gycore.abox.ui.components.RefreshIconButton
 import com.yiqiu.gycore.abox.ui.components.StatusChip
 import com.yiqiu.gycore.abox.ui.components.Tone
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 /**
  * 一个容器的网络页：模式、局域网地址、以及容器进程真正在监听的端口。
@@ -134,31 +131,6 @@ fun NetworkScreen(
                         stringResource(R.string.containers_lan_none),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-
-            // 全局开放网络：只对共享网络有意义。切换走 abox net（立即生效），
-            // 失败不钉死页面——显示错误，下一轮自动刷新会带回真实状态。
-            if (shared) {
-                var openBusy by remember { mutableStateOf(false) }
-                val scope = rememberCoroutineScope()
-                val openFailedText = stringResource(R.string.network_open_failed)
-                MCard {
-                    ExpressiveSwitchRow(
-                        title = stringResource(R.string.network_open_title),
-                        checked = row?.openNet == true,
-                        onCheckedChange = { want ->
-                            if (openBusy) return@ExpressiveSwitchRow
-                            openBusy = true
-                            scope.launch {
-                                val r = c.cli.netOpen(alias, want)
-                                if (!r.ok) vm.setMessage(r.error ?: openFailedText)
-                                openBusy = false
-                                tick++
-                            }
-                        },
-                        enabled = !openBusy,
                     )
                 }
             }

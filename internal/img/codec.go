@@ -1,8 +1,8 @@
 package img
 
 import (
+	"abox/internal/i18n"
 	"compress/gzip"
-	"fmt"
 	"io"
 	"os"
 
@@ -26,7 +26,7 @@ func openReader(r io.Reader, kind string) (io.Reader, error) {
 		}
 		return &zstdWrapper{zr}, nil
 	}
-	return nil, fmt.Errorf("未知归档格式 %s", kind)
+	return nil, i18n.Errorf("未知归档格式 %s", "unknown archive format %s", kind)
 }
 
 // zstdWrapper 让解码器满足 io.Closer，用完统一释放。

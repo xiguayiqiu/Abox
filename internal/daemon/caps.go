@@ -1,7 +1,7 @@
 package daemon
 
 import (
-	"fmt"
+	"abox/internal/i18n"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -37,7 +37,7 @@ var droppedCapabilities = []struct {
 func dropDangerousCapabilities() error {
 	for _, c := range droppedCapabilities {
 		if err := unix.Prctl(unix.PR_CAPBSET_DROP, c.cap, 0, 0, 0); err != nil {
-			return fmt.Errorf("从 bounding set 丢弃 %s 失败: %w（需要 CAP_SETPCAP）", c.name, err)
+			return i18n.Errorf("从 bounding set 丢弃 %s 失败: %w（需要 CAP_SETPCAP）", "Failed to drop %s from bounding set: %w (requires CAP_SETPCAP)", c.name, err)
 		}
 	}
 	if err := clearHeldCapabilities(droppedCapabilities); err != nil {
@@ -53,7 +53,7 @@ func dropDangerousCapabilities() error {
 func clearHeldCapabilities(caps []capability) error {
 	data, err := readCapabilities()
 	if err != nil {
-		return fmt.Errorf("读取当前能力集失败: %w", err)
+		return i18n.Errorf("读取当前能力集失败: %w", "Failed to read current capabilities: %w", err)
 	}
 	for _, c := range caps {
 		bit := uint32(1) << (c.cap % 32)
@@ -66,7 +66,7 @@ func clearHeldCapabilities(caps []capability) error {
 		data.Inheritable[idx] &^= bit
 	}
 	if err := writeCapabilities(&data); err != nil {
-		return fmt.Errorf("收紧当前能力集失败: %w（需要 CAP_SETPCAP）", err)
+		return i18n.Errorf("收紧当前能力集失败: %w（需要 CAP_SETPCAP）", "Failed to tighten current capabilities: %w (requires CAP_SETPCAP)", err)
 	}
 	return nil
 }

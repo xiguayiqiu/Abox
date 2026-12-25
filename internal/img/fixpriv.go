@@ -1,6 +1,7 @@
 package img
 
 import (
+	"abox/internal/i18n"
 	"os"
 	"path/filepath"
 	"sort"
@@ -69,7 +70,7 @@ func FixRootfsPrivileges(rootfs string) []string {
 			continue // 已经对了
 		}
 		if err := fixPrivileged(p, st); err != nil {
-			os.Stderr.WriteString("abox: 修复 " + rel + " 权限失败: " + err.Error() + "\n")
+			os.Stderr.WriteString(i18n.T("abox: 修复 ", "abox: fixing ") + rel + i18n.T(" 权限失败: ", " permissions failed: ") + err.Error() + "\n")
 			continue
 		}
 		fixed[rel] = true
@@ -91,7 +92,7 @@ func FixRootfsPrivileges(rootfs string) []string {
 			return nil
 		}
 		if err := os.Chown(p, 0, 0); err != nil {
-			os.Stderr.WriteString("abox: 修复 " + p + " 属主失败: " + err.Error() + "\n")
+			os.Stderr.WriteString(i18n.T("abox: 修复 ", "abox: fixing ") + p + i18n.T(" 属主失败: ", " ownership failed: ") + err.Error() + "\n")
 			return nil
 		}
 		rel, _ := filepath.Rel(rootfs, p)
@@ -110,11 +111,11 @@ func FixRootfsPrivileges(rootfs string) []string {
 			continue
 		}
 		if err := os.Chown(p, 0, 0); err != nil {
-			os.Stderr.WriteString("abox: 修复 " + sf.path + " 属主失败: " + err.Error() + "\n")
+			os.Stderr.WriteString(i18n.T("abox: 修复 ", "abox: fixing ") + sf.path + i18n.T(" 属主失败: ", " ownership failed: ") + err.Error() + "\n")
 			continue
 		}
 		if err := os.Chmod(p, sf.mode); err != nil {
-			os.Stderr.WriteString("abox: 修复 " + sf.path + " 权限失败: " + err.Error() + "\n")
+			os.Stderr.WriteString(i18n.T("abox: 修复 ", "abox: fixing ") + sf.path + i18n.T(" 权限失败: ", " permissions failed: ") + err.Error() + "\n")
 			continue
 		}
 		fixed[sf.path] = true

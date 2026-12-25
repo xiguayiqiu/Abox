@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"abox/internal/i18n"
 	"errors"
 	"fmt"
 	"math"
@@ -259,27 +260,27 @@ func (h *holder) prepareProcessGuard() {
 		CPUUclamp: h.uclampApplied,
 	}
 	if h.cpuQuotaApplied == 0 && h.cpuSetApplied == "" && h.uclampApplied == "" {
-		iso.CPULimitNote = "这台机器上没有可用的 CPU 限额手段（CFS 配额、cpuset、uclamp 都写不进）：容器可用满整机 CPU"
+		iso.CPULimitNote = i18n.T("这台机器上没有可用的 CPU 限额手段（CFS 配额、cpuset、uclamp 都写不进）：容器可用满整机 CPU", "No CPU limit mechanism available on this machine (CFS quota, cpuset and uclamp all fail to write): the container can use the full CPU")
 	}
 	switch {
 	case h.cgIdentity == nil:
-		iso.Reason = "写不进任何实例 cgroup，进程隔离整体退让：跨 cgroup 的 kill/ptrace 等不会被拦截"
-		fmt.Fprintf(os.Stderr, "abox holder(%s): cgroup-isolation skipped：%s\n", h.name, iso.Reason)
+		iso.Reason = i18n.T("写不进任何实例 cgroup，进程隔离整体退让：跨 cgroup 的 kill/ptrace 等不会被拦截", "Cannot write to any instance cgroup; process isolation falls back entirely: cross-cgroup kill/ptrace etc. are not blocked")
+		i18n.Fprintf(os.Stderr, "abox holder(%s): cgroup-isolation skipped：%s\n", "abox holder(%s): cgroup-isolation skipped: %s\n", h.name, iso.Reason)
 	case hasInheritedSeccomp():
-		iso.Reason = "会话继承了外来 seccomp 过滤器链（App / Termux 这类应用路径）：装过滤器会连带激活那条链、" +
-			"容器里的程序被 SIGSYS 杀掉，所以这层不启用，跨 cgroup 的 kill/ptrace 等不会被拦截"
-		fmt.Fprintf(os.Stderr, "abox holder(%s): cgroup-isolation skipped：%s\n", h.name, iso.Reason)
+		iso.Reason = i18n.T("会话继承了外来 seccomp 过滤器链（App / Termux 这类应用路径）：装过滤器会连带激活那条链、", "Session inherited a foreign seccomp filter chain (app path like App / Termux): installing a filter would also activate that chain and") +
+			i18n.T("容器里的程序被 SIGSYS 杀掉，所以这层不启用，跨 cgroup 的 kill/ptrace 等不会被拦截", "kill programs in the container with SIGSYS, so this layer is disabled and cross-cgroup kill/ptrace etc. are not blocked")
+		i18n.Fprintf(os.Stderr, "abox holder(%s): cgroup-isolation skipped：%s\n", "abox holder(%s): cgroup-isolation skipped: %s\n", h.name, iso.Reason)
 		h.cgIdentity = nil
 	default:
 		if err := probeGuardContinue(h.self); err != nil {
-			iso.Reason = "内核的 seccomp user_notif / CONTINUE 不可用：" + err.Error() +
-				"，这层不启用，跨 cgroup 的 kill/ptrace 等不会被拦截"
-			fmt.Fprintf(os.Stderr, "abox holder(%s): cgroup-isolation skipped：%s\n", h.name, iso.Reason)
+			iso.Reason = i18n.T("内核的 seccomp user_notif / CONTINUE 不可用：", "Kernel's seccomp user_notif / CONTINUE unavailable: ") + err.Error() +
+				i18n.T("，这层不启用，跨 cgroup 的 kill/ptrace 等不会被拦截", ", this layer is disabled and cross-cgroup kill/ptrace etc. are not blocked")
+			i18n.Fprintf(os.Stderr, "abox holder(%s): cgroup-isolation skipped：%s\n", "abox holder(%s): cgroup-isolation skipped: %s\n", h.name, iso.Reason)
 			h.cgIdentity = nil
 			break
 		}
 		iso.Guard = true
-		fmt.Fprintf(os.Stderr, "abox holder(%s): cgroup-isolation ready groups=%s（跨 cgroup 进程操作由会话入口拦截）\n",
+		i18n.Fprintf(os.Stderr, "abox holder(%s): cgroup-isolation ready groups=%s（跨 cgroup 进程操作由会话入口拦截）\n", "abox holder(%s): cgroup-isolation ready groups=%s (cross-cgroup process operations guarded by session entry)\n",
 			h.name, strings.Join(h.cgDirs(), ", "))
 	}
 	h.saveIsolation(iso)
@@ -288,7 +289,7 @@ func (h *holder) prepareProcessGuard() {
 // saveIsolation 把进程隔离状态写进实例目录：CLI 的 status 与 App 都读它。
 func (h *holder) saveIsolation(iso *inst.Isolation) {
 	if err := inst.SaveIsolation(h.name, iso); err != nil {
-		fmt.Fprintf(os.Stderr, "abox holder(%s): 写隔离状态失败（忽略）: %v\n", h.name, err)
+		i18n.Fprintf(os.Stderr, "abox holder(%s): 写隔离状态失败（忽略）: %v\n", "abox holder(%s): failed to write isolation state (ignored): %v\n", h.name, err)
 	}
 }
 
@@ -309,7 +310,7 @@ func (h *holder) applyMemoryLimit() string {
 	total := memTotalBytes()
 	limit := memoryLimitBytes(total)
 	if limit <= 0 {
-		fmt.Fprintf(os.Stderr, "abox holder(%s): cgroup-memory skipped：读不到 MemTotal\n", h.name)
+		i18n.Fprintf(os.Stderr, "abox holder(%s): cgroup-memory skipped：读不到 MemTotal\n", "abox holder(%s): cgroup-memory skipped: cannot read MemTotal\n", h.name)
 		return ""
 	}
 	name := cgroupName(h.name)
@@ -326,7 +327,7 @@ func (h *holder) applyMemoryLimit() string {
 			continue
 		}
 		if _, err := os.Stat(filepath.Join(dir, "memory.max")); err != nil {
-			reasons = append(reasons, fmt.Sprintf("%s 无 memory.max", dir))
+			reasons = append(reasons, i18n.Sprintf("%s 无 memory.max", "%s has no memory.max", dir))
 			_ = os.Remove(dir)
 			continue
 		}
@@ -336,7 +337,7 @@ func (h *holder) applyMemoryLimit() string {
 			continue
 		}
 		if err := moveToCgroup(dir); err != nil {
-			reasons = append(reasons, fmt.Sprintf("%s 移入: %v", dir, err))
+			reasons = append(reasons, i18n.Sprintf("%s 移入: %v", "%s move in: %v", dir, err))
 			_ = os.Remove(dir)
 			continue
 		}
@@ -365,16 +366,16 @@ func (h *holder) applyIsolationGroup() string {
 			continue
 		}
 		if _, err := os.Stat(filepath.Join(dir, "cgroup.procs")); err != nil {
-			reasons = append(reasons, fmt.Sprintf("%s 无 cgroup.procs", dir))
+			reasons = append(reasons, i18n.Sprintf("%s 无 cgroup.procs", "%s has no cgroup.procs", dir))
 			_ = os.Remove(dir)
 			continue
 		}
 		if err := moveToCgroup(dir); err != nil {
-			reasons = append(reasons, fmt.Sprintf("%s 移入: %v", dir, err))
+			reasons = append(reasons, i18n.Sprintf("%s 移入: %v", "%s move in: %v", dir, err))
 			_ = os.Remove(dir)
 			continue
 		}
-		fmt.Fprintf(os.Stderr, "abox holder(%s): cgroup-group applied path=%s（仅归组，不限额）\n", h.name, dir)
+		i18n.Fprintf(os.Stderr, "abox holder(%s): cgroup-group applied path=%s（仅归组，不限额）\n", "abox holder(%s): cgroup-group applied path=%s (grouping only, no limit)\n", h.name, dir)
 		return dir
 	}
 	if len(reasons) > 0 {
@@ -391,7 +392,7 @@ func (h *holder) applyIsolationGroup() string {
 func (h *holder) applyCFSQuota() string {
 	cores := runtime.NumCPU()
 	if cores <= 0 {
-		fmt.Fprintf(os.Stderr, "abox holder(%s): cgroup-cpu skipped：读不到 CPU 核数\n", h.name)
+		i18n.Fprintf(os.Stderr, "abox holder(%s): cgroup-cpu skipped：读不到 CPU 核数\n", "abox holder(%s): cgroup-cpu skipped: cannot read CPU count\n", h.name)
 		return ""
 	}
 	name := cgroupName(h.name)
@@ -410,7 +411,7 @@ func (h *holder) applyCFSQuota() string {
 			period := int64(cgroupCPUPeriodUS)
 			if err := writeCgroupFile(filepath.Join(dir, "cpu.cfs_period_us"),
 				strconv.FormatInt(period, 10)); err != nil {
-				reasons = append(reasons, fmt.Sprintf("v1 period: %v（沿用父组周期）", err))
+				reasons = append(reasons, i18n.Sprintf("v1 period: %v（沿用父组周期）", "v1 period: %v (using parent period)", err))
 				if p, ok := readCPUTimePeriod(dir); ok {
 					period = p
 				}
@@ -426,7 +427,7 @@ func (h *holder) applyCFSQuota() string {
 			}
 			if ok {
 				if err := moveToCgroup(dir); err != nil {
-					reasons = append(reasons, fmt.Sprintf("v1 移入: %v", err))
+					reasons = append(reasons, i18n.Sprintf("v1 移入: %v", "v1 move in: %v", err))
 					ok = false
 				}
 			}
@@ -463,7 +464,7 @@ func (h *holder) applyCFSQuota() string {
 			continue
 		}
 		if err := moveToCgroup(dir); err != nil {
-			reasons = append(reasons, fmt.Sprintf("%s 移入: %v", dir, err))
+			reasons = append(reasons, i18n.Sprintf("%s 移入: %v", "%s move in: %v", dir, err))
 			continue
 		}
 		h.cpuQuotaApplied = quota
@@ -474,7 +475,7 @@ func (h *holder) applyCFSQuota() string {
 	if len(reasons) == 0 {
 		// 这台机器压根没有 CFS 配额接口（v1 的 cpu.cfs_quota_us 与 v2 的 cpu.max 都不存在，
 		// Android 12+ 换成了 uclamp）。写清楚，别留一行空原因让人以为哪里出了错。
-		reasons = append(reasons, "这台机器没有 CFS 配额接口（v1 的 cpu.cfs_quota_us 与 v2 的 cpu.max 都不存在，Android 12+ 改用 uclamp）")
+		reasons = append(reasons, i18n.T("这台机器没有 CFS 配额接口（v1 的 cpu.cfs_quota_us 与 v2 的 cpu.max 都不存在，Android 12+ 改用 uclamp）", "No CFS quota interface on this machine (neither v1 cpu.cfs_quota_us nor v2 cpu.max exists; Android 12+ uses uclamp)"))
 	}
 	fmt.Fprintf(os.Stderr, "abox holder(%s): cgroup-cpu skipped: %s\n", h.name, strings.Join(reasons, " · "))
 	return ""
@@ -508,7 +509,7 @@ func (h *holder) applyCPUSet() string {
 			cpusFile, memsFile = "cpuset.cpus", "cpuset.mems"
 		}
 		if _, err := os.Stat(filepath.Join(mount, cpusFile)); err != nil {
-			reasons = append(reasons, fmt.Sprintf("%s 无 %s", mount, cpusFile))
+			reasons = append(reasons, i18n.Sprintf("%s 无 %s", "%s has no %s", mount, cpusFile))
 			continue
 		}
 		parentCPUs := readCgroupValue(filepath.Join(mount, cpusFile))
@@ -518,7 +519,7 @@ func (h *holder) applyCPUSet() string {
 		}
 		want := cpuSetForPercent(parentCPUs, cgroupPercent)
 		if want == "" {
-			reasons = append(reasons, fmt.Sprintf("%s 读不到可用核（%q）", mount, parentCPUs))
+			reasons = append(reasons, i18n.Sprintf("%s 读不到可用核（%q）", "%s cannot read available CPUs (%q)", mount, parentCPUs))
 			continue
 		}
 		dir := filepath.Join(mount, name)
@@ -539,12 +540,12 @@ func (h *holder) applyCPUSet() string {
 			continue
 		}
 		if err := moveToCgroup(dir); err != nil {
-			reasons = append(reasons, fmt.Sprintf("%s 移入: %v", dir, err))
+			reasons = append(reasons, i18n.Sprintf("%s 移入: %v", "%s move in: %v", dir, err))
 			_ = os.Remove(dir)
 			continue
 		}
 		h.cpuSetApplied = want
-		fmt.Fprintf(os.Stderr, "abox holder(%s): cgroup-cpuset applied path=%s cpus=%s (父组 %s，取 %d%%)\n",
+		i18n.Fprintf(os.Stderr, "abox holder(%s): cgroup-cpuset applied path=%s cpus=%s (父组 %s，取 %d%%)\n", "abox holder(%s): cgroup-cpuset applied path=%s cpus=%s (parent %s, taking %d%%)\n",
 			h.name, dir, want, parentCPUs, cgroupPercent)
 		return dir
 	}
@@ -580,7 +581,7 @@ func (h *holder) applyUclamp() string {
 	var reasons []string
 	for _, mount := range uclampMounts {
 		if !mountHasFile(mount, "cpu.uclamp.max") {
-			reasons = append(reasons, fmt.Sprintf("%s 不提供 cpu.uclamp.max", mount))
+			reasons = append(reasons, i18n.Sprintf("%s 不提供 cpu.uclamp.max", "%s does not provide cpu.uclamp.max", mount))
 			continue
 		}
 		value := uclampMaxValue(mount)
@@ -597,17 +598,17 @@ func (h *holder) applyUclamp() string {
 		}
 		got := readCgroupValue(filepath.Join(dir, "cpu.uclamp.max"))
 		if !uclampValueAccepted(got, value) {
-			reasons = append(reasons, fmt.Sprintf("%s cpu.uclamp.max 回读 %q，与写入 %q 不符", dir, got, value))
+			reasons = append(reasons, i18n.Sprintf("%s cpu.uclamp.max 回读 %q，与写入 %q 不符", "%s cpu.uclamp.max read back %q, differs from written %q", dir, got, value))
 			_ = os.Remove(dir)
 			continue
 		}
 		if err := moveToCgroup(dir); err != nil {
-			reasons = append(reasons, fmt.Sprintf("%s 移入: %v", dir, err))
+			reasons = append(reasons, i18n.Sprintf("%s 移入: %v", "%s move in: %v", dir, err))
 			_ = os.Remove(dir)
 			continue
 		}
 		h.uclampApplied = value
-		fmt.Fprintf(os.Stderr, "abox holder(%s): cgroup-uclamp applied path=%s cpu.uclamp.max=%s (单任务 capacity 封顶，不是时间配额)\n",
+		i18n.Fprintf(os.Stderr, "abox holder(%s): cgroup-uclamp applied path=%s cpu.uclamp.max=%s (单任务 capacity 封顶，不是时间配额)\n", "abox holder(%s): cgroup-uclamp applied path=%s cpu.uclamp.max=%s (per-task capacity cap, not a time quota)\n",
 			h.name, dir, value)
 		return dir
 	}
@@ -911,10 +912,10 @@ func cleanupInstanceCgroups(name string) {
 			continue
 		}
 		if n := killCgroupMembers(dir, nil); n > 0 {
-			fmt.Fprintf(os.Stderr, "abox daemon: cgroup 回收了 %d 个残留进程（%s）\n", n, dir)
+			i18n.Fprintf(os.Stderr, "abox daemon: cgroup 回收了 %d 个残留进程（%s）\n", "abox daemon: cgroup reclaimed %d leftover processes (%s)\n", n, dir)
 		}
 		if err := removeCgroupDir(dir); err != nil {
-			fmt.Fprintf(os.Stderr, "abox daemon: 清理 cgroup %s 失败: %v\n", dir, err)
+			i18n.Fprintf(os.Stderr, "abox daemon: 清理 cgroup %s 失败: %v\n", "abox daemon: failed to clean cgroup %s: %v\n", dir, err)
 		}
 	}
 }
@@ -978,7 +979,7 @@ func seccompUserNotifAvailable() bool {
 func ProbeCgroupIsolation() CgroupIsolationStatus {
 	st := CgroupIsolationStatus{SeccompUserNotif: seccompUserNotifAvailable()}
 	if unix.Geteuid() != 0 {
-		st.Detail = "当前不是 root，无法写入 cgroup；容器会退回原有行为"
+		st.Detail = i18n.T("当前不是 root，无法写入 cgroup；容器会退回原有行为", "Not root, cannot write cgroup; container falls back to original behavior")
 		return st
 	}
 	var reasons []string
@@ -1010,14 +1011,14 @@ func ProbeCgroupIsolation() CgroupIsolationStatus {
 	}
 	if !st.Available {
 		if len(reasons) == 0 {
-			st.Detail = "找不到可写的 cgroup v2 挂载（/sys/fs/cgroup/apps 或 /sys/fs/cgroup）；容器会退回原有行为"
+			st.Detail = i18n.T("找不到可写的 cgroup v2 挂载（/sys/fs/cgroup/apps 或 /sys/fs/cgroup）；容器会退回原有行为", "Cannot find a writable cgroup v2 mount (/sys/fs/cgroup/apps or /sys/fs/cgroup); container falls back to original behavior")
 		} else {
-			st.Detail = strings.Join(reasons, " · ") + "；容器会退回原有行为"
+			st.Detail = strings.Join(reasons, " · ") + i18n.T("；容器会退回原有行为", "; container falls back to original behavior")
 		}
 		return st
 	}
 	if !st.SeccompUserNotif {
-		st.Detail = "cgroup 可用，但内核未提供 seccomp user_notif，跨组进程操作拦截会退让"
+		st.Detail = i18n.T("cgroup 可用，但内核未提供 seccomp user_notif，跨组进程操作拦截会退让", "cgroup available, but kernel does not provide seccomp user_notif; cross-group process guarding falls back")
 		return st
 	}
 	// 继承链只影响「这条路径能不能装拦截层」，不影响设备本身支不支持。
@@ -1032,22 +1033,22 @@ func ProbeCgroupIsolation() CgroupIsolationStatus {
 	case errors.Is(err, errGuardProbeSysc):
 		// 探针被继承链当场毙掉：说明「在这里探不出来」，不是「内核不支持」。
 		st.ContinueProbe = "blocked"
-		st.Detail = "当前进程继承了外来 seccomp 过滤器链（App 经 su 启动就是这样），" +
-			"CONTINUE 探针被这条链以 SIGSYS 杀掉，设备能力未能确认；" +
-			"从 adb / root 终端 / 开机服务启动再探一次就能确认"
+		st.Detail = i18n.T("当前进程继承了外来 seccomp 过滤器链（App 经 su 启动就是这样），", "Current process inherited a foreign seccomp filter chain (app launched via su does this),") +
+			i18n.T("CONTINUE 探针被这条链以 SIGSYS 杀掉，设备能力未能确认；", "the CONTINUE probe was killed by SIGSYS on that chain, device capability unconfirmed;") +
+			i18n.T("从 adb / root 终端 / 开机服务启动再探一次就能确认", "probe again from adb / a root shell / a boot service to confirm")
 		return st
 	default:
 		st.ContinueProbe = "unsupported"
-		st.Detail = "cgroup 与 user_notif 可用，但内核不支持/拒绝 CONTINUE 语义（" + err.Error() +
-			"）；容器进程操作拦截会退让，保持原有行为"
+		st.Detail = i18n.T("cgroup 与 user_notif 可用，但内核不支持/拒绝 CONTINUE 语义（", "cgroup and user_notif available, but kernel does not support/reject CONTINUE semantics (") + err.Error() +
+			i18n.T("）；容器进程操作拦截会退让，保持原有行为", "); container process guarding falls back, keeping original behavior")
 		return st
 	}
 	if st.InheritedSeccomp {
 		// 设备能做，但这条路径的实例用不上：说清楚差异，别让人以为「未启用」。
-		st.Detail = "设备支持这一层（cgroup 归属 + seccomp user_notif 拦截）；" +
-			"但当前进程继承了 Android 应用级 seccomp 过滤器链，这条路径启动的实例不会激活拦截层" +
-			"（跨 cgroup 的 kill/ptrace 等不会被拦截），从 adb / root 终端 / 开机服务启动才有；" +
-			"cgroup 归组、内存/CPU 限额与残留回收在所有启动路径都生效"
+		st.Detail = i18n.T("设备支持这一层（cgroup 归属 + seccomp user_notif 拦截）；", "Device supports this layer (cgroup assignment + seccomp user_notif guarding);") +
+			i18n.T("但当前进程继承了 Android 应用级 seccomp 过滤器链，这条路径启动的实例不会激活拦截层", "but the current process inherited Android's app-level seccomp filter chain, so instances started this way do not activate the guard") +
+			i18n.T("（跨 cgroup 的 kill/ptrace 等不会被拦截），从 adb / root 终端 / 开机服务启动才有；", "(cross-cgroup kill/ptrace etc. are not blocked); only available from adb / a root shell / a boot service;") +
+			i18n.T("cgroup 归组、内存/CPU 限额与残留回收在所有启动路径都生效", "cgroup assignment, memory/CPU limits and residue cleanup work on all startup paths")
 	}
 	return st
 }
@@ -1058,11 +1059,11 @@ func ProbeCgroupIsolation() CgroupIsolationStatus {
 func (h *holder) hardenHolder() {
 	// 容器里崩溃不往 Android 写巨型 core（9.0 之后 core 默认已被限制，这里显式置零）
 	if err := unix.Setrlimit(unix.RLIMIT_CORE, &unix.Rlimit{Cur: 0, Max: 0}); err != nil {
-		fmt.Fprintf(os.Stderr, "abox holder(%s): RLIMIT_CORE=0 设置失败（忽略）: %v\n", h.name, err)
+		i18n.Fprintf(os.Stderr, "abox holder(%s): RLIMIT_CORE=0 设置失败（忽略）: %v\n", "abox holder(%s): failed to set RLIMIT_CORE=0 (ignored): %v\n", h.name, err)
 	}
-	fmt.Fprintf(os.Stderr, "abox holder(%s): seccomp 黑名单按会话入口启用（已继承外来过滤器链时跳过）：%s\n",
+	i18n.Fprintf(os.Stderr, "abox holder(%s): seccomp 黑名单按会话入口启用（已继承外来过滤器链时跳过）：%s\n", "abox holder(%s): seccomp blacklist enabled by session entry (skipped when a foreign filter chain is inherited): %s\n",
 		h.name, strings.Join(seccompDeniedNames(), "/"))
-	fmt.Fprintf(os.Stderr, "abox holder(%s): 会话入口无条件丢弃危险能力（bounding set + 当前能力集）：%s\n",
+	i18n.Fprintf(os.Stderr, "abox holder(%s): 会话入口无条件丢弃危险能力（bounding set + 当前能力集）：%s\n", "abox holder(%s): session entry unconditionally drops dangerous capabilities (bounding set + current set): %s\n",
 		h.name, strings.Join(droppedCapabilityNames(), "/"))
 }
 
@@ -1106,11 +1107,11 @@ func (h *holder) cleanupCgroups() {
 	keep := map[int]bool{os.Getpid(): true}
 	for _, dir := range dirs {
 		if n := killCgroupMembers(dir, keep); n > 0 {
-			fmt.Fprintf(os.Stderr, "abox holder(%s): cgroup 回收了 %d 个残留进程（%s）\n", h.name, n, dir)
+			i18n.Fprintf(os.Stderr, "abox holder(%s): cgroup 回收了 %d 个残留进程（%s）\n", "abox holder(%s): cgroup reclaimed %d leftover processes (%s)\n", h.name, n, dir)
 		}
 		if err := removeCgroupDir(dir); err != nil {
 			// 连组内还剩谁都打出来：光看 errno 猜不出是「进程没退出」还是别的
-			fmt.Fprintf(os.Stderr, "abox holder(%s): 清理 cgroup %s 失败: %v (组内: %v)\n",
+			i18n.Fprintf(os.Stderr, "abox holder(%s): 清理 cgroup %s 失败: %v (组内: %v)\n", "abox holder(%s): failed to clean cgroup %s: %v (in group: %v)\n",
 				h.name, dir, err, cgroupPIDs(dir))
 		}
 	}

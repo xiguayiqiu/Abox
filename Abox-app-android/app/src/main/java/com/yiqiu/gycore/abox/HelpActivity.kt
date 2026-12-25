@@ -13,7 +13,7 @@ import com.yiqiu.gycore.abox.ui.theme.AboxTheme
  * 和终端设置页一样只读 app 的 theme 用于配色，不挂 AboxViewModel——
  * 这一页不探测设备，也不该因为「顺手拿个 VM」在没同意的状态下发出 su 调用。
  */
-class HelpActivity : AppCompatActivity() {
+class HelpActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()

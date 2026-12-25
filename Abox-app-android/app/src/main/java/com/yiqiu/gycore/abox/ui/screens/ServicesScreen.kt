@@ -19,6 +19,7 @@ import com.yiqiu.gycore.abox.ui.components.AnimatedButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import com.yiqiu.gycore.abox.ui.components.AnimatedIconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import com.yiqiu.gycore.abox.ui.components.AnimatedOutlinedButton
 import com.yiqiu.gycore.abox.ui.components.fieldFeedback
@@ -62,6 +63,7 @@ import kotlinx.coroutines.launch
 fun ServicesScreen(
     vm: AboxViewModel,
     alias: String,
+    nativeInit: Boolean = false,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -71,13 +73,16 @@ fun ServicesScreen(
     var rows by remember { mutableStateOf<List<ServiceRow>>(emptyList()) }
     var note by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(true) }
     var missing by remember { mutableStateOf(false) }
     var tick by remember { mutableStateOf(0) }
     var query by remember { mutableStateOf("") }
 
-    LaunchedEffect(alias, tick) {
+    LaunchedEffect(alias, tick, nativeInit) {
         busy = true
-        val r = c.cli.arunList(alias)
+        loading = true
+        val r = c.cli.arunList(alias, nativeInit)
+        loading = false
         busy = false
         missing = r.missing
         rows = r.rows
@@ -97,7 +102,7 @@ fun ServicesScreen(
     fun act(op: String, name: String) {
         busy = true
         scope.launch {
-            val err = c.cli.arunRun(alias, op, name)
+            val err = c.cli.arunRun(alias, op, name, nativeInit)
             busy = false
             note = err ?: ""
             tick++
@@ -124,6 +129,17 @@ fun ServicesScreen(
             modifier = Modifier.padding(insets),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (loading) {
+                MCard {
+                    Text(
+                        stringResource(R.string.services_loading),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    LinearProgressIndicator(
+                        Modifier.fillMaxWidth().padding(top = 8.dp),
+                    )
+                }
+            }
             if (note.isNotEmpty()) {
                 Text(
                     note,
@@ -152,7 +168,7 @@ fun ServicesScreen(
                     modifier = Modifier.fillMaxWidth().fieldFeedback(),
                 )
             }
-            if (missing) {
+            if (missing && !nativeInit) {
                 // 没装 arun 是这个页最常见的第一屏：给一个动作，而不是一句错误
                 MCard {
                     Text(stringResource(R.string.services_not_installed), style = MaterialTheme.typography.bodyMedium)
@@ -180,7 +196,10 @@ fun ServicesScreen(
             }
             if (rows.isEmpty() && !missing && !busy) {
                 MCard {
-                    Text(stringResource(R.string.services_empty), style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        stringResource(if (nativeInit) R.string.services_native_empty else R.string.services_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
             }
             // 服务在但搜不到：提示一下「过滤结果为空」，免得以为列表坏了
@@ -245,7 +264,7 @@ fun ServicesScreen(
                         // 在 AlertDialog 里既挤又费操作，独立页还能顶部刷新重读文件。
                         AnimatedTextButton(
                             onClick = {
-                                ctx.startActivity(ServiceLogActivity.intent(ctx, alias, row.name))
+                                ctx.startActivity(ServiceLogActivity.intent(ctx, alias, row.name, nativeInit))
                             },
                         ) { Text(stringResource(R.string.services_logs)) }
                     }

@@ -32,7 +32,7 @@ import com.yiqiu.gycore.abox.abox.CgroupIsolationStatus
 import com.yiqiu.gycore.abox.abox.CheckResult
 import com.yiqiu.gycore.abox.abox.DoctorResult
 import com.yiqiu.gycore.abox.abox.NamespaceStatus
-import com.yiqiu.gycore.abox.abox.PKVMAVFStatus
+import com.yiqiu.gycore.abox.abox.UMLStatus
 import com.yiqiu.gycore.abox.ui.components.ChipRow
 import com.yiqiu.gycore.abox.ui.components.MCard
 import com.yiqiu.gycore.abox.ui.components.StatusChip
@@ -120,21 +120,21 @@ fun DoctorScreen(
             val isolation = check?.cgroupIsolation ?: doctor?.cgroupIsolation
             if (isolation != null) ProcessIsolationCard(isolation)
 
-            val pkvmAvf = check?.pkvmAvf ?: doctor?.pkvmAvf
-            if (pkvmAvf != null) PKVMAVFCard(pkvmAvf)
+            val uml = check?.uml ?: doctor?.uml
+            if (uml != null) UmlCard(uml)
 
             doctor?.let { d ->
-                // 上面的卡片已经逐项展示命名空间、进程隔离与 pKVM+AVF；原始清单不再重复那几行。
+                // 上面的卡片已经逐项展示命名空间、进程隔离与 UML；原始清单不再重复那几行。
                 val rows = d.checks.filterNot {
                     (namespaces.isNotEmpty() && (it.need.isNotEmpty() || it.name == "内核空间")) ||
                         (isolation != null && it.name == "进程隔离") ||
-                        (pkvmAvf != null && it.name == "pKVM + AVF")
+                        (uml != null && (it.name == "UML 内核" || it.name == "UML 模式"))
                 }
                 if (rows.isNotEmpty()) {
                     MCard(title = stringResource(R.string.doctor_items_title)) {
                         rows.forEachIndexed { i, item ->
                             if (i > 0) ItemDivider()
-                            ItemRow(item.level, item.name, item.fix, item.need)
+                            ItemRow(item.level, item.name, item.need)
                         }
                     }
                 }
@@ -151,31 +151,16 @@ fun DoctorScreen(
                             if (c.runnable) Tone.RUNNING else Tone.FAIL,
                         )
                     }
+                    if (c.modes.isNotEmpty()) {
+                        ChipRow(stringResource(R.string.doctor_uml_modes)) {
+                            StatusChip(c.modes.joinToString(" / "), Tone.RUNNING)
+                        }
+                    }
                     val items = c.blocked.map { (if (it.ok) "ok" else "fail") to it } +
                         c.notes.map { "info" to it }
                     items.forEachIndexed { i, (level, it) ->
                         if (i > 0) ItemDivider()
-                        ItemRow(level, it.name, it.fix, it.need)
-                    }
-                    if (c.degraded.isNotEmpty()) {
-                        Text(
-                            stringResource(R.string.doctor_check_degraded, c.degraded),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.tertiary,
-                            modifier = Modifier.padding(top = 8.dp),
-                        )
-                    }
-                    if (c.suggest.isNotEmpty()) {
-                        Text(
-                            stringResource(R.string.doctor_suggest),
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(top = 8.dp),
-                        )
-                        Text(
-                            c.suggest,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        ItemRow(level, it.name, it.need)
                     }
                 }
             }
@@ -344,66 +329,66 @@ private fun ProcessIsolationCard(iso: CgroupIsolationStatus) {
 }
 
 /**
- * pKVM + AVF 卡片：Android 侧受保护虚拟机能力，与 abox 容器是否可运行无关。
- * 逐项摊开 bootloader 声明、/dev/kvm 与 AVF 组件，缺什么一眼可见。
+ * UML 模式卡片：内核路径、架构、大小与来源，只摆结构化状态，不放描述与建议。
  */
 @Composable
-private fun PKVMAVFCard(st: PKVMAVFStatus) {
-    MCard(title = stringResource(R.string.doctor_pkvm_title)) {
-        ChipRow(stringResource(R.string.doctor_pkvm_state)) {
+private fun UmlCard(uml: UMLStatus) {
+    MCard(title = stringResource(R.string.doctor_uml_title)) {
+        ChipRow(stringResource(R.string.doctor_uml_state)) {
             StatusChip(
                 stringResource(
-                    if (st.supported) R.string.doctor_pkvm_supported else R.string.doctor_pkvm_unsupported
+                    when {
+                        uml.available -> R.string.doctor_uml_available
+                        uml.broken -> R.string.doctor_uml_broken
+                        else -> R.string.doctor_uml_missing
+                    }
                 ),
-                if (st.supported) Tone.RUNNING else Tone.STALE,
+                when {
+                    uml.available -> Tone.RUNNING
+                    uml.broken -> Tone.FAIL
+                    else -> Tone.STALE
+                },
             )
         }
-        ChipRow("pKVM") {
-            StatusChip(
-                stringResource(if (st.pkvm) R.string.doctor_ns_available else R.string.doctor_ns_unavailable),
-                if (st.pkvm) Tone.RUNNING else Tone.STALE,
-            )
-        }
-        ChipRow(stringResource(R.string.doctor_pkvm_avf)) {
-            StatusChip(
-                stringResource(if (st.avf) R.string.doctor_ns_available else R.string.doctor_ns_unavailable),
-                if (st.avf) Tone.RUNNING else Tone.STALE,
-            )
-        }
-        ChipRow(stringResource(R.string.doctor_pkvm_kvm)) {
-            StatusChip(
-                stringResource(if (st.kvmDevice) R.string.doctor_ns_available else R.string.doctor_ns_unavailable),
-                if (st.kvmDevice) Tone.RUNNING else Tone.STALE,
-            )
-        }
-        ChipRow(stringResource(R.string.doctor_pkvm_vm)) {
-            StatusChip(
-                stringResource(if (st.vmSupported) R.string.doctor_ns_available else R.string.doctor_ns_unavailable),
-                if (st.vmSupported) Tone.RUNNING else Tone.STALE,
-            )
-        }
-        ChipRow(stringResource(R.string.doctor_pkvm_protected_vm)) {
-            StatusChip(
-                stringResource(if (st.protectedVMSupported) R.string.doctor_ns_available else R.string.doctor_ns_unavailable),
-                if (st.protectedVMSupported) Tone.RUNNING else Tone.STALE,
-            )
-        }
-        if (st.hypervisor.isNotEmpty()) {
-            ChipRow(stringResource(R.string.doctor_pkvm_hypervisor)) {
-                StatusChip(st.hypervisor, Tone.NEUTRAL)
+        if (uml.available) {
+            ChipRow(stringResource(R.string.doctor_uml_kernel)) {
+                StatusChip(uml.kernel, Tone.NEUTRAL)
+            }
+            if (uml.arch.isNotEmpty()) {
+                ChipRow(stringResource(R.string.doctor_uml_arch)) {
+                    StatusChip(uml.arch, Tone.NEUTRAL)
+                }
+            }
+            if (uml.size > 0) {
+                ChipRow(stringResource(R.string.doctor_uml_size)) {
+                    StatusChip(formatUmlSize(uml.size), Tone.NEUTRAL)
+                }
+            }
+            ChipRow(stringResource(R.string.doctor_uml_source)) {
+                StatusChip(
+                    stringResource(
+                        if (uml.inRootfs) R.string.doctor_uml_source_rootfs
+                        else R.string.doctor_uml_source_global
+                    ),
+                    Tone.NEUTRAL,
+                )
             }
         }
     }
 }
 
+private fun formatUmlSize(bytes: Long): String = when {
+    bytes >= 1024L * 1024 * 1024 -> "%.1f GB".format(bytes / (1024.0 * 1024 * 1024))
+    bytes >= 1024L * 1024 -> "%.1f MB".format(bytes / (1024.0 * 1024))
+    else -> "${bytes / 1024} KB"
+}
+
 /**
- * 一条检测项：项目名 + 级别胶囊一行，出问题时再给一行「怎么做」。
- *
- * 设备原文不摆在这一页——abox 那边的原文是中文，英文界面里夹中文反而更难读；
- * 页面只保留结构化结论（名称、需求分类、级别）与可执行的建议。
+ * 一条检测项：项目名 + 级别胶囊一行，只保留结构化结论（名称、需求分类、级别），
+ * 不放描述、建议或 abox 的中文原文。
  */
 @Composable
-private fun ItemRow(level: String, name: String, fix: String, need: String = "") {
+private fun ItemRow(level: String, name: String, need: String = "") {
     // 三档：通过 / 可忽略 / 缺失。abox 侧的 warn 与 info 都不影响跑，归「可忽略」；
     // 只有 fail 是真缺东西，值得用错误色
     val (label, tone) = when (level) {
@@ -428,16 +413,6 @@ private fun ItemRow(level: String, name: String, fix: String, need: String = "")
                 StatusChip(needText, if (need == "unused") Tone.STOPPED else Tone.NEUTRAL)
             }
             StatusChip(label, tone)
-        }
-        // 通过项不重复刷一遍建议：一屏全是同一句「正常」就是噪音
-        if (fix.isNotEmpty() && level != "ok") {
-            Text(
-                stringResource(R.string.doctor_fix, fix),
-                style = MaterialTheme.typography.bodySmall,
-                color = if (level == "fail") MaterialTheme.colorScheme.error
-                else MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(top = 3.dp),
-            )
         }
     }
 }

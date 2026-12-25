@@ -17,7 +17,7 @@ import com.yiqiu.gycore.abox.ui.theme.AboxTheme
  *
  * 方案记录从 profiles.json 按别名读出；读不到（已在别处被删）就直接关闭，不画空表。
  */
-class EditContainerActivity : AppCompatActivity() {
+class EditContainerActivity : BaseActivity() {
 
     private val vm: AboxViewModel by viewModels()
 

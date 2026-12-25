@@ -88,8 +88,10 @@ fun InstallCard(vm: AboxViewModel, modifier: Modifier = Modifier) {
 
     val s = status
     val installed = s?.installed == true
+    // 只有「内置版本比已装更新」才提示更新：内置资产标记可能因手工换二进制短暂滞后，
+    // 拿 != 0 判断会在已装比内置新时误报「需要更新」，点了又是装回同一份内置二进制，永远消不掉。
     val versionMismatch = s != null && s.aboxVersion.isNotEmpty() && s.embeddedVersion.isNotEmpty() &&
-        Versions.cmp(s.aboxVersion, s.embeddedVersion) != 0
+        Versions.cmp(s.embeddedVersion, s.aboxVersion) > 0
 
     MCard(modifier, title = stringResource(R.string.install_title), actions = {
         AnimatedTextButton(onClick = { scope.launch { refresh() } }, enabled = !loading) {

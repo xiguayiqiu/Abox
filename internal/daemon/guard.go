@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"abox/internal/i18n"
 	"bytes"
 	"context"
 	"encoding/binary"
@@ -218,7 +219,7 @@ func seccompGuardProgram() []unix.SockFilter {
 		g := groupLen(arch)
 		if g > 255 {
 			// 静态表不会到这里；真到了就把未知架构兜底改成放行前先截断，避免溢出跳过错位。
-			panic("seccomp 进程隔离过滤器分组过长")
+			panic(i18n.T("seccomp 进程隔离过滤器分组过长", "seccomp process isolation filter group too long"))
 		}
 		filters = append(filters, unix.SockFilter{
 			Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K,
@@ -256,7 +257,7 @@ func seccompGuardProgram() []unix.SockFilter {
 type guardLinkError struct{ err error }
 
 func (e *guardLinkError) Error() string {
-	return "交接进程隔离通知通道失败: " + e.err.Error()
+	return i18n.T("交接进程隔离通知通道失败: ", "Failed to hand over process isolation notification channel: ") + e.err.Error()
 }
 func (e *guardLinkError) Unwrap() error { return e.err }
 
@@ -269,11 +270,11 @@ func installProcessGuard(notifyFD int) error {
 		uintptr(unix.SECCOMP_FILTER_FLAG_NEW_LISTENER), uintptr(unsafe.Pointer(&prog)))
 	runtime.KeepAlive(filters)
 	if errno != 0 {
-		return fmt.Errorf("安装进程隔离 seccomp 过滤器失败: %v", errno)
+		return i18n.Errorf("安装进程隔离 seccomp 过滤器失败: %v", "Failed to install process isolation seccomp filter: %v", errno)
 	}
 	listener := int(fd)
 	if listener < 0 {
-		return fmt.Errorf("安装进程隔离 seccomp 过滤器失败: 返回 fd=%d", listener)
+		return i18n.Errorf("安装进程隔离 seccomp 过滤器失败: 返回 fd=%d", "Failed to install process isolation seccomp filter: returned fd=%d", listener)
 	}
 	if err := sendGuardListener(notifyFD, listener); err != nil {
 		_ = unix.Close(listener)
@@ -291,7 +292,7 @@ func installProcessGuard(notifyFD int) error {
 			return &guardLinkError{err: err}
 		}
 		if n != 1 || ack[0] != 1 {
-			return &guardLinkError{err: errors.New("holder 未确认进程隔离 listener")}
+			return &guardLinkError{err: errors.New(i18n.T("holder 未确认进程隔离 listener", "holder did not confirm process isolation listener"))}
 		}
 		return nil
 	}
@@ -335,7 +336,7 @@ func recvGuardMessage(fd int) (byte, int, string, error) {
 			return 0, -1, "", err
 		}
 		if n == 0 {
-			return 0, -1, "", errors.New("对端未发送数据就关闭")
+			return 0, -1, "", errors.New(i18n.T("对端未发送数据就关闭", "Peer closed without sending data"))
 		}
 		listener := -1
 		if oobn > 0 {
@@ -370,15 +371,15 @@ func (h *holder) collectGuardLink(fd int, sessionID string) {
 	defer unix.Close(fd)
 	status, listener, text, err := recvGuardMessage(fd)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "abox holder(%s): 会话 %s 进程隔离通道无效: %v\n", h.name, sessionID, err)
+		i18n.Fprintf(os.Stderr, "abox holder(%s): 会话 %s 进程隔离通道无效: %v\n", "abox holder(%s): session %s process isolation channel invalid: %v\n", h.name, sessionID, err)
 		return
 	}
 	if status != 'F' || listener < 0 {
 		reason := text
 		if reason == "" {
-			reason = "未提供 listener"
+			reason = i18n.T("未提供 listener", "listener not provided")
 		}
-		fmt.Fprintf(os.Stderr, "abox holder(%s): 会话 %s 进程隔离跳过：%s\n", h.name, sessionID, reason)
+		i18n.Fprintf(os.Stderr, "abox holder(%s): 会话 %s 进程隔离跳过：%s\n", "abox holder(%s): session %s process isolation skipped: %s\n", h.name, sessionID, reason)
 		return
 	}
 	// listener 不能被后续 fork/exec 的会话进程继承，只留在 holder 里。
@@ -387,7 +388,7 @@ func (h *holder) collectGuardLink(fd int, sessionID string) {
 	// 先确认再开始收通知：确认后监听者立即接管，通知在 kernel 里排队不会丢；
 	// serve 自己负责关闭 listener（最后一个持有该过滤器的进程退出时 poll 会收到 HUP）。
 	if _, err := unix.Write(fd, []byte{1}); err != nil {
-		fmt.Fprintf(os.Stderr, "abox holder(%s): 会话 %s 确认进程隔离失败: %v\n", h.name, sessionID, err)
+		i18n.Fprintf(os.Stderr, "abox holder(%s): 会话 %s 确认进程隔离失败: %v\n", "abox holder(%s): session %s failed to confirm process isolation: %v\n", h.name, sessionID, err)
 		_ = unix.Close(listener)
 		return
 	}
@@ -405,24 +406,24 @@ func RunGuardProbe(args []string) error {
 		a := args[i]
 		name, inline, hasInline := strings.Cut(a, "=")
 		if name != "--guard-fd" {
-			return fmt.Errorf("__guard-probe 不认识参数 %q", a)
+			return i18n.Errorf("__guard-probe 不认识参数 %q", "__guard-probe does not recognize argument %q", a)
 		}
 		val := inline
 		if !hasInline {
 			if i+1 >= len(args) {
-				return errors.New("--guard-fd 缺少取值")
+				return errors.New(i18n.T("--guard-fd 缺少取值", "--guard-fd is missing a value"))
 			}
 			i++
 			val = args[i]
 		}
 		n, err := strconv.Atoi(val)
 		if err != nil || n < 0 {
-			return fmt.Errorf("--guard-fd 取值无效 %q", val)
+			return i18n.Errorf("--guard-fd 取值无效 %q", "--guard-fd has invalid value %q", val)
 		}
 		fd = n
 	}
 	if fd < 0 {
-		return errors.New("__guard-probe 需要 --guard-fd")
+		return errors.New(i18n.T("__guard-probe 需要 --guard-fd", "__guard-probe requires --guard-fd"))
 	}
 	if err := installProcessGuard(fd); err != nil {
 		_ = unix.Close(fd)
@@ -430,10 +431,10 @@ func RunGuardProbe(args []string) error {
 	}
 	_ = unix.Close(fd)
 	if err := unix.Kill(os.Getpid(), unix.SIGKILL); err != nil {
-		return fmt.Errorf("seccomp user_notif CONTINUE 探针失败: %w", err)
+		return i18n.Errorf("seccomp user_notif CONTINUE 探针失败: %w", "seccomp user_notif CONTINUE probe failed: %w", err)
 	}
 	// kill(SIGKILL) 返回了：说明内核没有真正执行被 CONTINUE 放行的 syscall。
-	return errors.New("内核未真正执行 seccomp user_notif CONTINUE（kill 返回但没有杀进程）")
+	return errors.New(i18n.T("内核未真正执行 seccomp user_notif CONTINUE（kill 返回但没有杀进程）", "Kernel did not actually execute seccomp user_notif CONTINUE (kill returned but did not kill the process)"))
 }
 
 // errGuardProbeSysc 表示探针子进程被 SIGSYS 掉了。
@@ -442,7 +443,7 @@ func RunGuardProbe(args []string) error {
 // （App 经 su 启动时是 Android 的应用级策略）：探针装自己的过滤器会把那条
 // 继承链一起激活，链里的策略当场把探针毙了。这种失败只能说明「在这里探不出来」，
 // 调用方要区别于「内核没有 user_notif / CONTINUE」，别把设备能力说成不支持。
-var errGuardProbeSysc = errors.New("守卫探针被 SIGSYS 杀掉（多半是继承的 seccomp 过滤器链被激活）")
+var errGuardProbeSysc = errors.New(i18n.T("守卫探针被 SIGSYS 杀掉（多半是继承的 seccomp 过滤器链被激活）", "Guard probe killed by SIGSYS (most likely an inherited seccomp filter chain got activated)"))
 
 // killedBySysc 判断进程是不是被 SIGSYS 信号结束的。
 func killedBySysc(err error) bool {
@@ -464,7 +465,7 @@ func probeGuardContinue(self string) error {
 	}
 	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_SEQPACKET|unix.SOCK_CLOEXEC, 0)
 	if err != nil {
-		return fmt.Errorf("创建探针通道失败: %w", err)
+		return i18n.Errorf("创建探针通道失败: %w", "Failed to create probe channel: %w", err)
 	}
 	child := os.NewFile(uintptr(fds[1]), "abox-guard-probe")
 	var errBuf bytes.Buffer
@@ -476,7 +477,7 @@ func probeGuardContinue(self string) error {
 	if err := cmd.Start(); err != nil {
 		_ = child.Close()
 		_ = unix.Close(fds[0])
-		return fmt.Errorf("启动守卫探针失败: %w", err)
+		return i18n.Errorf("启动守卫探针失败: %w", "Failed to start guard probe: %w", err)
 	}
 	_ = child.Close()
 	defer unix.Close(fds[0])
@@ -495,7 +496,7 @@ func probeGuardContinue(self string) error {
 	}
 	probeErr := func(err error) error {
 		if msg := strings.TrimSpace(errBuf.String()); msg != "" {
-			return fmt.Errorf("%w（探针：%s）", err, msg)
+			return i18n.Errorf("%w（探针：%s）", "%w (probe: %s)", err, msg)
 		}
 		return err
 	}
@@ -505,22 +506,22 @@ func probeGuardContinue(self string) error {
 		// 探针多半是被继承的 seccomp 链当场毙了（SIGSYS）：这是「在这里探不出来」，
 		// 不是「内核不支持」，两者要给不同的结论。
 		if werr := killWait(); killedBySysc(werr) {
-			return fmt.Errorf("%w：%v", errGuardProbeSysc, err)
+			return i18n.Errorf("%w：%v", "%w: %v", errGuardProbeSysc, err)
 		}
-		return probeErr(fmt.Errorf("守卫探针握手失败: %w", err))
+		return probeErr(i18n.Errorf("守卫探针握手失败: %w", "Guard probe handshake failed: %w", err))
 	}
 	if status != 'F' || listener < 0 {
 		killWait()
 		reason := text
 		if reason == "" {
-			reason = "未提供 listener"
+			reason = i18n.T("未提供 listener", "listener not provided")
 		}
 		return probeErr(errors.New(reason))
 	}
 	defer unix.Close(listener)
 	if _, err := unix.Write(fds[0], []byte{1}); err != nil {
 		killWait()
-		return probeErr(fmt.Errorf("确认守卫探针失败: %w", err))
+		return probeErr(i18n.Errorf("确认守卫探针失败: %w", "Failed to confirm guard probe: %w", err))
 	}
 
 	// 等子进程真正触发一次受管 syscall。
@@ -529,9 +530,9 @@ func probeGuardContinue(self string) error {
 		remain := time.Until(deadline)
 		if remain <= 0 {
 			if werr := killWait(); killedBySysc(werr) {
-				return fmt.Errorf("%w：等待 user_notif 通知超时", errGuardProbeSysc)
+				return i18n.Errorf("%w：等待 user_notif 通知超时", "%w: timed out waiting for user_notif notification", errGuardProbeSysc)
 			}
-			return probeErr(errors.New("等待 user_notif 通知超时"))
+			return probeErr(errors.New(i18n.T("等待 user_notif 通知超时", "timed out waiting for user_notif notification")))
 		}
 		ms := int(remain / time.Millisecond)
 		if ms <= 0 {
@@ -544,7 +545,7 @@ func probeGuardContinue(self string) error {
 		}
 		if perr != nil {
 			killWait()
-			return probeErr(fmt.Errorf("等待 user_notif 通知失败: %w", perr))
+			return probeErr(i18n.Errorf("等待 user_notif 通知失败: %w", "Failed waiting for user_notif notification: %w", perr))
 		}
 		if n > 0 {
 			break
@@ -556,12 +557,12 @@ func probeGuardContinue(self string) error {
 	runtime.KeepAlive(buf)
 	if errno != 0 {
 		killWait()
-		return probeErr(fmt.Errorf("接收 user_notif 失败: %v", errno))
+		return probeErr(i18n.Errorf("接收 user_notif 失败: %v", "Failed to receive user_notif: %v", errno))
 	}
 	notif, ok := decodeSeccompNotification(buf)
 	if !ok {
 		killWait()
-		return probeErr(errors.New("解析 user_notif 失败"))
+		return probeErr(errors.New(i18n.T("解析 user_notif 失败", "Failed to parse user_notif")))
 	}
 	resp := encodeSeccompResponse(notif.id, 0, 0, unix.SECCOMP_USER_NOTIF_FLAG_CONTINUE)
 	_, _, serrno := unix.Syscall(unix.SYS_IOCTL, uintptr(listener),
@@ -570,9 +571,9 @@ func probeGuardContinue(self string) error {
 	if serrno != 0 {
 		killWait()
 		if serrno == unix.EINVAL || serrno == unix.ENOSYS {
-			return probeErr(fmt.Errorf("内核不支持 SECCOMP_USER_NOTIF_FLAG_CONTINUE（%v）", serrno))
+			return probeErr(i18n.Errorf("内核不支持 SECCOMP_USER_NOTIF_FLAG_CONTINUE（%v）", "Kernel does not support SECCOMP_USER_NOTIF_FLAG_CONTINUE (%v)", serrno))
 		}
-		return probeErr(fmt.Errorf("回复 user_notif 失败: %v", serrno))
+		return probeErr(i18n.Errorf("回复 user_notif 失败: %v", "Failed to reply to user_notif: %v", serrno))
 	}
 	waitCh := make(chan error, 1)
 	go func() { waitCh <- cmd.Wait() }()
@@ -585,13 +586,13 @@ func probeGuardContinue(self string) error {
 			}
 		}
 		if werr == nil {
-			return probeErr(errors.New("CONTINUE 未真正执行 kill(SIGKILL)：子进程存活退出"))
+			return probeErr(errors.New(i18n.T("CONTINUE 未真正执行 kill(SIGKILL)：子进程存活退出", "CONTINUE did not actually execute kill(SIGKILL): child survived and exited")))
 		}
 		return probeErr(werr)
 	case <-time.After(2 * time.Second):
 		_ = cmd.Process.Kill()
 		<-waitCh
-		return probeErr(errors.New("守卫探针在 CONTINUE 后未退出"))
+		return probeErr(errors.New(i18n.T("守卫探针在 CONTINUE 后未退出", "Guard probe did not exit after CONTINUE")))
 	}
 }
 
@@ -695,7 +696,7 @@ func (g *guardServer) serve(fd int) {
 		}
 		if !allow {
 			g.denyOnce.Do(func() {
-				fmt.Fprintf(os.Stderr, "abox holder(%s): cgroup 进程隔离拦截跨组操作 pid=%d syscall=%s\n",
+				i18n.Fprintf(os.Stderr, "abox holder(%s): cgroup 进程隔离拦截跨组操作 pid=%d syscall=%s\n", "abox holder(%s): cgroup process isolation blocked cross-group operation pid=%d syscall=%s\n",
 					g.name, n.pid, guardOpName(op))
 			})
 		}

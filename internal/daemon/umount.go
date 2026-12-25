@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"abox/internal/i18n"
 	"abox/internal/inst"
 	"abox/internal/mnt"
 	"time"
@@ -14,13 +15,13 @@ import (
 func Forget(m *inst.Meta) (bool, string) {
 	dir := m.Dir()
 	if mnt.MountedUnder(dir) || mnt.MountedUnder(m.Rootfs()) {
-		return false, "还有挂载没卸载，保留登记以免资源失联"
+		return false, i18n.T("还有挂载没卸载，保留登记以免资源失联", "some mounts are still present; keeping registration to avoid losing track of resources")
 	}
 	if inst.Busy(m.Name) {
-		return false, "实例锁还被进程持有（守护进程可能还没退），保留登记"
+		return false, i18n.T("实例锁还被进程持有（守护进程可能还没退），保留登记", "instance lock is still held by a process (daemon may not have exited); keeping registration")
 	}
 	if err := m.Delete(); err != nil {
-		return false, "清除登记失败: " + err.Error()
+		return false, i18n.T("清除登记失败: ", "failed to clear registration: ") + err.Error()
 	}
 	return true, ""
 }

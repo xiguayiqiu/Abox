@@ -67,6 +67,7 @@ fun ContainerDetailScreen(
     alias: String,
     source: String,
     distro: String,
+    uml: Boolean = false,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -305,6 +306,15 @@ fun ContainerDetailScreen(
                         DetailRow(stringResource(R.string.containers_detail_shell), i.shell)
                         DetailDivider()
                         DetailRow(stringResource(R.string.containers_detail_pkg_manager), i.pkgManager)
+                        // 只有 UML 有独立内核，容器 /proc/uptime 才是自身启动至今的时长；
+                        // 类 chroot 与 Android 共享内核，读到的只是宿主开机时长，不统计。
+                        if (uml) {
+                            DetailDivider()
+                            DetailRow(
+                                stringResource(R.string.containers_detail_uptime),
+                                uptimeLine(i.uptimeSec),
+                            )
+                        }
                     }
                 }
             }
@@ -378,6 +388,20 @@ private fun cpuLine(cpu: String, cores: Int): String {
         name.isNotEmpty() -> name
         cores > 0 -> "${cores}C"
         else -> ""
+    }
+}
+
+private fun uptimeLine(sec: Long): String {
+    if (sec <= 0) return ""
+    val d = sec / 86400
+    val h = (sec % 86400) / 3600
+    val m = (sec % 3600) / 60
+    val s = sec % 60
+    return when {
+        d > 0 -> if (h > 0) "${d}d ${h}h" else "${d}d"
+        h > 0 -> if (m > 0) "${h}h ${m}m" else "${h}h"
+        m > 0 -> "${m}m ${s}s"
+        else -> "${s}s"
     }
 }
 

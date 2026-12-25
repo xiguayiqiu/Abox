@@ -16,7 +16,7 @@ import com.yiqiu.gycore.abox.ui.theme.AboxTheme
  * 只读 app 的 theme 用于配色，不挂 AboxViewModel：这页唯一的副作用是写 TermPrefs
  * 那层 SharedPreferences，跟 cli / shell 没有任何关系。
  */
-class TerminalSettingsActivity : AppCompatActivity() {
+class TerminalSettingsActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()

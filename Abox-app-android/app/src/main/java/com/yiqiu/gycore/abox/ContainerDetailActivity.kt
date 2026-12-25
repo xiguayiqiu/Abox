@@ -17,7 +17,7 @@ import com.yiqiu.gycore.abox.ui.theme.AboxTheme
  * 数据靠 `abox exec` 进容器读 /etc/os-release、uname、/proc 等，不新增传输通道；
  * 容器已经停了读不到时页内给提示由用户返回。别名、来源、发行版键通过 Intent 传入。
  */
-class ContainerDetailActivity : AppCompatActivity() {
+class ContainerDetailActivity : BaseActivity() {
 
     private val vm: AboxViewModel by viewModels()
 
@@ -27,6 +27,7 @@ class ContainerDetailActivity : AppCompatActivity() {
         val alias = intent.getStringExtra(EXTRA_ALIAS).orEmpty()
         val source = intent.getStringExtra(EXTRA_SOURCE).orEmpty()
         val distro = intent.getStringExtra(EXTRA_DISTRO).orEmpty()
+        val uml = intent.getBooleanExtra(EXTRA_UML, false)
         setContent {
             AboxTheme(themeMode = vm.settings.value.theme, themeColor = vm.settings.value.themeColor) {
                 ContainerDetailScreen(
@@ -34,6 +35,7 @@ class ContainerDetailActivity : AppCompatActivity() {
                     alias = alias,
                     source = source,
                     distro = distro,
+                    uml = uml,
                     onBack = { finish() },
                 )
             }
@@ -44,11 +46,13 @@ class ContainerDetailActivity : AppCompatActivity() {
         private const val EXTRA_ALIAS = "alias"
         private const val EXTRA_SOURCE = "source"
         private const val EXTRA_DISTRO = "distro"
+        private const val EXTRA_UML = "uml"
 
-        fun intent(context: Context, alias: String, source: String, distro: String): Intent =
+        fun intent(context: Context, alias: String, source: String, distro: String, uml: Boolean = false): Intent =
             Intent(context, ContainerDetailActivity::class.java)
                 .putExtra(EXTRA_ALIAS, alias)
                 .putExtra(EXTRA_SOURCE, source)
                 .putExtra(EXTRA_DISTRO, distro)
+                .putExtra(EXTRA_UML, uml)
     }
 }

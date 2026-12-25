@@ -72,7 +72,7 @@ import kotlinx.coroutines.withContext
  * 所以它刻意不挂 AboxViewModel：VM 一路连到 shell / cli / installer，
  * 「手边没有探测入口」比「记得别调用」更可靠。
  */
-class ConsentActivity : AppCompatActivity() {
+class ConsentActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()

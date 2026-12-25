@@ -7,8 +7,6 @@
     <string name="network_mode_title">Network mode</string>
     <string name="network_mode_shared">Shared Android network</string>
     <string name="network_mode_loopback">Loopback only</string>
-    <string name="network_open_title">Open network</string>
-    <string name="network_open_failed">Failed to toggle the open network</string>
     <string name="network_listening_title">Ports the container is listening on</string>
     <string name="network_listening_live">live, refresh every 3s</string>
     <string name="network_listening_empty">No process inside the container is listening on any port yet - the service never came up, or it only dials out.</string>

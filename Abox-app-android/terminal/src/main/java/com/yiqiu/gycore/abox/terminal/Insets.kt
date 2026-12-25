@@ -60,6 +60,32 @@ fun View.padBottomForBars() {
 }
 
 /**
+ * 底部特殊按键栏：横屏时导航条和摄像头挖孔落在左右两侧，只补底部会让最左/最右的键
+ * 被系统条或挖孔遮住。四边里只让开左右的 systemBars/cutout 与底部的 ime/navigationBars；
+ * 顶边由顶栏自己补，这里不动。
+ */
+fun View.padKeyBarForSystemBars() {
+    val baseLeft = paddingLeft
+    val baseRight = paddingRight
+    val baseBottom = paddingBottom
+    ViewCompat.setOnApplyWindowInsetsListener(this) { v, insets ->
+        val sides = insets.getInsets(
+            WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+        )
+        val bottom = insets.getInsets(
+            WindowInsetsCompat.Type.ime() or WindowInsetsCompat.Type.navigationBars()
+        ).bottom
+        val l = baseLeft + sides.left
+        val r = baseRight + sides.right
+        val b = baseBottom + bottom
+        if (v.paddingLeft != l || v.paddingRight != r || v.paddingBottom != b) {
+            v.updatePadding(left = l, right = r, bottom = b)
+        }
+        insets
+    }
+}
+
+/**
  * 状态栏图标配色：浅底页面用深色图标，深底页面用浅色图标。
  * 终端页是恒定深色面，永远传 false，不跟主题翻转。
  */

@@ -1,7 +1,7 @@
 package daemon
 
 import (
-	"fmt"
+	"abox/internal/i18n"
 	"os"
 	"strconv"
 	"strings"
@@ -100,7 +100,7 @@ func installSeccompBlacklist() error {
 	prog := unix.SockFprog{Len: uint16(len(filters)), Filter: &filters[0]}
 	if err := unix.Prctl(unix.PR_SET_SECCOMP, unix.SECCOMP_MODE_FILTER,
 		uintptr(unsafe.Pointer(&prog)), 0, 0); err != nil {
-		return fmt.Errorf("安装 seccomp 过滤器失败: %w（需要 CAP_SYS_ADMIN）", err)
+		return i18n.Errorf("安装 seccomp 过滤器失败: %w（需要 CAP_SYS_ADMIN）", "failed to install seccomp filter: %w (requires CAP_SYS_ADMIN)", err)
 	}
 	return nil
 }

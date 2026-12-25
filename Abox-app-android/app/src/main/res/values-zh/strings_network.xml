@@ -7,8 +7,6 @@
     <string name="network_mode_title">网络模式</string>
     <string name="network_mode_shared">共享 Android 网络</string>
     <string name="network_mode_loopback">仅回环</string>
-    <string name="network_open_title">全局开放网络</string>
-    <string name="network_open_failed">切换全局开放网络失败</string>
     <string name="network_listening_title">容器进程正在监听的端口</string>
     <string name="network_listening_live">实时，每 3 秒刷新</string>
     <string name="network_listening_empty">容器里的进程还没有在监听任何端口——服务没起来，或者只连了外面。</string>

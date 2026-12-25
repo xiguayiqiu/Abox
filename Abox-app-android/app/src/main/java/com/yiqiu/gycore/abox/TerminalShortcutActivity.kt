@@ -29,7 +29,7 @@ import com.yiqiu.gycore.abox.ui.components.dialogStayOpen
  * 放在主应用模块而不是终端模块，是因为「没给实例名要先挑一个」需要主应用的容器状态；
  * 终端模块反过来依赖主应用会形成环。
  */
-class TerminalShortcutActivity : AppCompatActivity() {
+class TerminalShortcutActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

@@ -72,7 +72,7 @@ import kotlinx.coroutines.launch
  * 把那条边界做成 Activity 边界比做成页面分支可靠。因此本 Activity 从「环境」这一步开始渲染，
  * 「上一步」退到协议页时也是重新拉起 ConsentActivity（它会以已同意态显示，不再问一遍）。
  */
-class WelcomeActivity : AppCompatActivity() {
+class WelcomeActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()

@@ -92,7 +92,12 @@ fun MCard(
  * 数字前面带冒号——那是唯一一句「这是个端口」的线索，不加文字标签（卡片只留事实）。
  */
 @Composable
-fun PortChip(port: Int, onRemove: (() -> Unit)? = null, modifier: Modifier = Modifier) {
+fun PortChip(port: Int, onRemove: (() -> Unit)? = null, modifier: Modifier = Modifier) =
+    PortChip(":$port", onRemove, modifier)
+
+/** 端口胶囊的文本版本：映射端口传「2222→22」，普通端口传「:8080」。 */
+@Composable
+fun PortChip(label: String, onRemove: (() -> Unit)? = null, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     val tint = scheme.onSurfaceVariant
     Box(
@@ -111,7 +116,7 @@ fun PortChip(port: Int, onRemove: (() -> Unit)? = null, modifier: Modifier = Mod
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Text(":$port", color = scheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Text(label, color = scheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             if (onRemove != null) {
                 AnimatedTextButton(
                     onClick = onRemove,

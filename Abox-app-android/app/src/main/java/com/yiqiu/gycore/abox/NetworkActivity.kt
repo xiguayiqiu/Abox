@@ -17,7 +17,7 @@ import com.yiqiu.gycore.abox.ui.theme.AboxTheme
  * 与服务页同一个形状——要经 su 发命令进容器读 /proc/net，所以用 ViewModel 复用现成的
  * 调用面，而不是自己再起一套 su 逻辑。alias 由 Intent 传入。
  */
-class NetworkActivity : AppCompatActivity() {
+class NetworkActivity : BaseActivity() {
 
     private val vm: AboxViewModel by viewModels()
 

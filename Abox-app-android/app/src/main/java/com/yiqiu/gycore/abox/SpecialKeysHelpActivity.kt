@@ -15,7 +15,7 @@ import com.yiqiu.gycore.abox.ui.theme.AboxTheme
  * 外壳与 [SpecialKeysActivity] 同款——整页、走主界面主题、返回就是退出。
  * 内容不放成段的说明：表在 `Keymap` 里，两端共用一份。
  */
-class SpecialKeysHelpActivity : AppCompatActivity() {
+class SpecialKeysHelpActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()

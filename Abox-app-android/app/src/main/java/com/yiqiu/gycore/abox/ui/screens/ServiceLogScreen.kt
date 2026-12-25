@@ -44,6 +44,7 @@ fun ServiceLogScreen(
     vm: AboxViewModel,
     alias: String,
     service: String,
+    nativeInit: Boolean = false,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -52,8 +53,8 @@ fun ServiceLogScreen(
     var text by remember { mutableStateOf("") }
     var tick by remember { mutableStateOf(0) }
 
-    LaunchedEffect(alias, service, tick) {
-        scope.launch { text = c.cli.arunLogs(alias, service).orEmpty() }
+    LaunchedEffect(alias, service, tick, nativeInit) {
+        scope.launch { text = c.cli.arunLogs(alias, service, nativeInit = nativeInit).orEmpty() }
     }
 
     Scaffold(

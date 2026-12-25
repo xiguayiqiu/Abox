@@ -4,9 +4,9 @@
 package inst
 
 import (
+	"abox/internal/i18n"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -33,36 +33,80 @@ const (
 	NetNone   = "none"   // 不准备网络，容器内只有 lo
 )
 
+// 实例运行模式。
+//
+// chroot 是原有方式（mount namespace + chroot，共享 Android 内核）；
+// uml 是 User-Mode Linux（独立的 Linux 内核作为普通用户态进程运行，
+// 有独立 PID/文件系统/网络视图，隔离更强但 syscall 陷入带来性能牺牲）。
+const (
+	ModeChroot = "chroot"
+	ModeUML    = "uml"
+)
+
 // maxSocketPath 是 Linux 对 unix socket 路径长度的硬限制（sun_path 108 含结尾 0）。
 const maxSocketPath = 107
 
 var nameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$`)
 
-// ParsePorts 把 -fd 的取值解析成去重、升序的端口号列表。
-//
-// 接受逗号分隔与重复传两种写法（`-fd 8080,3000`、`-fd 8080 -fd 3000`）。
+// PortForward 是一条 -fd 端口映射：Android 宿主监听 Host 端口，转发到容器里的 Guest 端口。
+// 多个 UML 容器各有独立内核与网络栈，客户机内部 IP 都是 10.0.2.15、内部服务端口也各用各的，
+// 对外靠不同的 Host 端口区分（例如容器1 `-fd 2222:22`、容器2 `-fd 2223:22`）。
+type PortForward struct {
+	Host  int `json:"host"`
+	Guest int `json:"guest"`
+}
+
+// ParsePortForwards 解析 -fd：支持 `8080`（Host=Guest=8080）与 `2222:22`（宿主 2222 → 容器 22）。
+// 接受逗号分隔与重复传两种写法；按宿主端口去重（同一宿主端口不能映射到两个不同容器端口）。
 // 坏值直接报错并点名是哪一段：暴露端口这件事上静默少一个端口，比整个启动失败难查得多。
-func ParsePorts(specs []string) ([]int, error) {
-	seen := make(map[int]bool)
-	var out []int
+func ParsePortForwards(specs []string) ([]PortForward, error) {
+	seen := make(map[int]int)
 	for _, spec := range specs {
 		for _, token := range strings.Split(spec, ",") {
 			token = strings.TrimSpace(token)
 			if token == "" {
 				// 空项当笔误处理：`-fd 8080,` 少一个端口比整个启动失败更难查
-				return nil, fmt.Errorf("-fd 端口列表里有空项（例子：-fd 8080,3000）")
+				return nil, i18n.Errorf("-fd 端口列表里有空项（例子：-fd 8080,2222:22）", "-fd port list contains an empty item (e.g. -fd 8080,2222:22)")
 			}
-			n, err := strconv.Atoi(token)
-			if err != nil || n < 1 || n > 65535 {
-				return nil, fmt.Errorf("-fd 需要 1-65535 的端口号，收到 %q（例子：-fd 8080,3000）", token)
+			parts := strings.Split(token, ":")
+			if len(parts) > 2 {
+				return nil, i18n.Errorf("-fd 端口映射格式不对，收到 %q（例子：-fd 8080 或 -fd 2222:22）", "-fd port mapping format invalid, got %q (e.g. -fd 8080 or -fd 2222:22)", token)
 			}
-			if !seen[n] {
-				seen[n] = true
-				out = append(out, n)
+			host, err := strconv.Atoi(strings.TrimSpace(parts[0]))
+			if err != nil || host < 1 || host > 65535 {
+				return nil, i18n.Errorf("-fd 需要 1-65535 的宿主端口，收到 %q（例子：-fd 8080,2222:22）", "-fd needs a host port in 1-65535, got %q (e.g. -fd 8080,2222:22)", parts[0])
 			}
+			guest := host
+			if len(parts) == 2 {
+				guest, err = strconv.Atoi(strings.TrimSpace(parts[1]))
+				if err != nil || guest < 1 || guest > 65535 {
+					return nil, i18n.Errorf("-fd 需要 1-65535 的容器端口，收到 %q（例子：-fd 2222:22）", "-fd needs a container port in 1-65535, got %q (e.g. -fd 2222:22)", parts[1])
+				}
+			}
+			if prev, ok := seen[host]; ok && prev != guest {
+				return nil, i18n.Errorf("-fd 宿主端口 %d 被重复映射到容器端口 %d 和 %d", "-fd host port %d is mapped to both container ports %d and %d", host, prev, guest)
+			}
+			seen[host] = guest
 		}
 	}
-	sort.Ints(out)
+	out := make([]PortForward, 0, len(seen))
+	for h, g := range seen {
+		out = append(out, PortForward{Host: h, Guest: g})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Host < out[j].Host })
+	return out, nil
+}
+
+// ParsePorts 是 ParsePortForwards 的兼容包装，只取宿主监听端口列表（类 chroot 的 iptables 用）。
+func ParsePorts(specs []string) ([]int, error) {
+	forwards, err := ParsePortForwards(specs)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]int, 0, len(forwards))
+	for _, f := range forwards {
+		out = append(out, f.Host)
+	}
 	return out, nil
 }
 
@@ -85,16 +129,16 @@ func CleanInit(cmds []string) ([]string, error) {
 	for _, c := range cmds {
 		t := strings.TrimSpace(c)
 		if t == "" {
-			return nil, fmt.Errorf("自启命令不能是空的（例子：-x 'runsvdir -P /etc/sv'）")
+			return nil, i18n.Errorf("自启命令不能是空的（例子：-x 'runsvdir -P /etc/sv'）", "init command cannot be empty (e.g. -x 'runsvdir -P /etc/sv')")
 		}
 		if len(t) > maxInitCmdLen {
-			return nil, fmt.Errorf("自启命令太长（%d 字符，上限 %d）：这种长度该写成容器里的脚本放进 %s",
+			return nil, i18n.Errorf("自启命令太长（%d 字符，上限 %d）：这种长度该写成容器里的脚本放进 %s", "init command too long (%d chars, limit %d): write something this long as a script in the container under %s",
 				len(t), maxInitCmdLen, InitDirInContainer)
 		}
 		out = append(out, t)
 	}
 	if len(out) > MaxInitEntries {
-		return nil, fmt.Errorf("自启命令最多 %d 条，收到 %d 条", MaxInitEntries, len(out))
+		return nil, i18n.Errorf("自启命令最多 %d 条，收到 %d 条", "at most %d init commands allowed, got %d", MaxInitEntries, len(out))
 	}
 	return out, nil
 }
@@ -121,6 +165,9 @@ type Meta struct {
 	// network namespace，启动时会据此下发 iptables 规则：只放行这些端口，
 	// 未声明的端口拒绝局域网访问（见 netfw 包）。
 	Ports []int `json:"ports,omitempty"`
+	// PortMap 是完整的 -fd 映射（Host=Android 监听端口，Guest=容器端口）。
+	// 老实例没有该字段时按 Host==Guest 从 Ports 推导，见 PortForwards。
+	PortMap []PortForward `json:"port_map,omitempty"`
 	// OpenNet 全局开放网络：为真时跳过 iptables 拦截，局域网可访问容器里
 	// bind 0.0.0.0 的全部端口（回到「声明只是展示」的旧行为）。只对共享网络有意义。
 	OpenNet bool `json:"open_net,omitempty"`
@@ -128,6 +175,16 @@ type Meta struct {
 	// 容器能看到 block/loop/bus 等全部设备节点；默认关闭，容器只挂一份最小 /dev
 	// （null/zero/urandom/tty/console 等标准节点），不暴露 Android 设备。
 	OpenDev bool `json:"open_dev,omitempty"`
+	// Mode 是实例运行模式：ModeUML 为 User-Mode Linux，空或 ModeChroot 为类 chroot。
+	// 老实例的 meta.json 没有这个字段，按类 chroot 处理。
+	Mode string `json:"mode,omitempty"`
+	// MemMb 是 UML 客户机内存（MiB），0 表示未指定、退回默认 512M。只对 UML 有意义。
+	MemMb int `json:"mem_mb,omitempty"`
+	// UmlKernel 是 --uml-kernel 指定的 UML 内核路径（绝对路径）。只对 UML 有意义；
+	// 留空时按默认顺序查找容器 /boot/linux.uml 与全局安装的内核。
+	UmlKernel string `json:"uml_kernel,omitempty"`
+	// NativeInit 表示使用发行版原版服务管理器：arun 休息，不参与服务管理。
+	NativeInit bool `json:"native_init,omitempty"`
 	// Init 是 --exec 声明的自启命令，实例就绪后按顺序各起一个分离会话。
 	// 一条都没写时 holder 会退回去扫容器里的 /etc/abox.init.d。
 	Init []string `json:"init,omitempty"`
@@ -144,6 +201,18 @@ type Meta struct {
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
 	Home        string    `json:"home"`
+}
+
+// PortForwards 返回完整的端口映射：优先 PortMap，老实例回退到 Host==Guest 的 Ports。
+func (m *Meta) PortForwards() []PortForward {
+	if len(m.PortMap) > 0 {
+		return m.PortMap
+	}
+	out := make([]PortForward, 0, len(m.Ports))
+	for _, p := range m.Ports {
+		out = append(out, PortForward{Host: p, Guest: p})
+	}
+	return out
 }
 
 // 状态根目录的位置。
@@ -265,7 +334,7 @@ func LoadIsolation(name string) *Isolation {
 func SocketPath(name, file string) (string, error) {
 	p := filepath.Join(Dir(name), file)
 	if len(p) > maxSocketPath {
-		return "", fmt.Errorf("状态目录 %s 太长（%d 字符，上限 %d），请用 ABOX_HOME 指定更短的路径",
+		return "", i18n.Errorf("状态目录 %s 太长（%d 字符，上限 %d），请用 ABOX_HOME 指定更短的路径", "state directory %s is too long (%d chars, limit %d); set ABOX_HOME to a shorter path",
 			Home(), len(p), maxSocketPath)
 	}
 	return p, nil
@@ -289,10 +358,10 @@ func ResolvConf(name string) string { return filepath.Join(Dir(name), "resolv.co
 // ValidateName 检查运行别名是否合法。
 func ValidateName(name string) error {
 	if name == "" {
-		return errors.New("必须用 -n 指定运行别名")
+		return errors.New(i18n.T("必须用 -n 指定运行别名", "must specify a run alias with -n"))
 	}
 	if !nameRe.MatchString(name) {
-		return fmt.Errorf("别名 %q 不合法：只允许字母、数字、. _ -，且以字母或数字开头，最长 32 字符", name)
+		return i18n.Errorf("别名 %q 不合法：只允许字母、数字、. _ -，且以字母或数字开头，最长 32 字符", "alias %q is invalid: only letters, digits, . _ - are allowed, must start with a letter or digit, max 32 chars", name)
 	}
 	return nil
 }
@@ -330,7 +399,7 @@ func (m *Meta) MetaPath() string { return filepath.Join(Dir(m.Name), "meta.json"
 // Load 读取指定别名的元数据。
 // ErrNoInstance 表示「当前状态目录里没有这个别名的登记」。
 // 调用方靠它区分「真的没有」和「读到了但坏了」，从而决定要不要补状态目录诊断。
-var ErrNoInstance = errors.New("没有该实例")
+var ErrNoInstance = errors.New(i18n.T("没有该实例", "no such instance"))
 
 func Load(name string) (*Meta, error) {
 	if err := ValidateName(name); err != nil {
@@ -338,14 +407,14 @@ func Load(name string) (*Meta, error) {
 	}
 	b, err := os.ReadFile(MetaPath(name))
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("%w：没有找到别名 %q 的实例（abox ps 查看已有实例）", ErrNoInstance, name)
+		return nil, i18n.Errorf("%w：没有找到别名 %q 的实例（abox ps 查看已有实例）", "%w: no instance found with alias %q (see abox ps for existing instances)", ErrNoInstance, name)
 	}
 	if err != nil {
 		return nil, err
 	}
 	m := &Meta{}
 	if err := json.Unmarshal(b, m); err != nil {
-		return nil, fmt.Errorf("解析 %s 失败: %w", MetaPath(name), err)
+		return nil, i18n.Errorf("解析 %s 失败: %w", "failed to parse %s: %w", MetaPath(name), err)
 	}
 	return m, nil
 }
@@ -422,6 +491,20 @@ func (m *Meta) DaemonAlive() bool { return CmdlineMatches(m.DaemonPid, "__daemon
 // HolderAlive 确认记录的会话进程还在这个别名上干活。
 func (m *Meta) HolderAlive() bool { return CmdlineMatches(m.HolderPid, "__holder", m.Name) }
 
+// UMLAlive 确认记录的 UML 守护进程还在这个别名上干活。
+func (m *Meta) UMLAlive() bool { return CmdlineMatches(m.DaemonPid, "__uml", m.Name) }
+
+// IsUML 报告实例是否运行在 User-Mode Linux 模式。
+func (m *Meta) IsUML() bool { return m.Mode == ModeUML }
+
+// ModeLabel 返回模式名，老实例（空）按类 chroot 处理。
+func (m *Meta) ModeLabel() string {
+	if m.IsUML() {
+		return ModeUML
+	}
+	return ModeChroot
+}
+
 func itoa(n int) string {
 	if n == 0 {
 		return "0"
@@ -439,11 +522,11 @@ func itoa(n int) string {
 // 不用裸 pid 探活：pid 会被复用，那样 start 会误判“已在运行”，
 // 而按 state 判断的 stop 又说“已停止”，别名就再也动不了。
 func (m *Meta) Running() bool {
-	return m.State == StateRunning && (m.DaemonAlive() || m.HolderAlive())
+	return m.State == StateRunning && (m.DaemonAlive() || m.HolderAlive() || m.UMLAlive())
 }
 
 // Starting 判断实例是否还在启动过程中。
-func (m *Meta) Starting() bool { return m.State == StateStarting && m.DaemonAlive() }
+func (m *Meta) Starting() bool { return m.State == StateStarting && (m.DaemonAlive() || m.UMLAlive()) }
 
 // Dir 返回该别名自己的状态目录。
 //
@@ -483,7 +566,7 @@ const StorageGuest = "/storage"
 // 共享 /data 某处这类用法不受影响）。显式写了 :guest 就照用户的。
 func ParseShare(spec string) (Share, error) {
 	if spec == "" {
-		return Share{}, errors.New("共享目录为空")
+		return Share{}, errors.New(i18n.T("共享目录为空", "shared directory path is empty"))
 	}
 	host, guest, found := strings.Cut(spec, ":")
 	if !filepath.IsAbs(host) {
@@ -502,7 +585,7 @@ func ParseShare(spec string) (Share, error) {
 		}
 	}
 	if !filepath.IsAbs(guest) {
-		return Share{}, fmt.Errorf("容器内路径必须是绝对路径：%s", guest)
+		return Share{}, i18n.Errorf("容器内路径必须是绝对路径：%s", "container path must be absolute: %s", guest)
 	}
 	return Share{Host: host, Guest: filepath.Clean(guest)}, nil
 }
@@ -523,16 +606,16 @@ func ParseShares(specs []string) ([]Share, error) {
 		explicit := strings.Contains(spec, ":")
 		if !explicit && taken[sh.Guest] {
 			if !strings.HasPrefix(sh.Guest, StorageGuest) {
-				return nil, fmt.Errorf("容器内 %s 被两个共享目录同时占用：%s 与 %s",
+				return nil, i18n.Errorf("容器内 %s 被两个共享目录同时占用：%s 与 %s", "container path %s is used by two shared directories: %s and %s",
 					sh.Guest, out[len(out)-1].Host, sh.Host)
 			}
 			sh.Guest = StorageGuest + "/" + filepath.Base(sh.Host)
 			if sh.Guest == StorageGuest || taken[sh.Guest] {
-				return nil, fmt.Errorf("容器内 %s 已被别的共享目录占用：%s", sh.Guest, sh.Host)
+				return nil, i18n.Errorf("容器内 %s 已被别的共享目录占用：%s", "container path %s is already used by another shared directory: %s", sh.Guest, sh.Host)
 			}
 		}
 		if taken[sh.Guest] {
-			return nil, fmt.Errorf("容器内 %s 已被别的共享目录占用：%s", sh.Guest, sh.Host)
+			return nil, i18n.Errorf("容器内 %s 已被别的共享目录占用：%s", "container path %s is already used by another shared directory: %s", sh.Guest, sh.Host)
 		}
 		taken[sh.Guest] = true
 		out = append(out, sh)

@@ -1,9 +1,9 @@
 package img
 
 import (
+	"abox/internal/i18n"
 	"archive/tar"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -32,7 +32,7 @@ func Extract(src, dst string, opt BuildOptions) error {
 	if st.IsDir() {
 		n, skipped, err := copyTree(src, dst, s)
 		_ = skipped
-		logf("目录复制：条目 %d 个，跳过特殊文件 %d 个\n", n, s.skipped)
+		logf(i18n.T("目录复制：条目 %d 个，跳过特殊文件 %d 个\n", "Directory copy: %d entries, skipped %d special files\n"), n, s.skipped)
 		if err != nil {
 			return err
 		}
@@ -47,7 +47,7 @@ func Extract(src, dst string, opt BuildOptions) error {
 	if err != nil {
 		return err
 	}
-	logf("识别为 %s 归档\n", kind)
+	logf(i18n.T("识别为 %s 归档\n", "Detected %s archive\n"), kind)
 	total := st.Size()
 	var srcReader io.Reader = f
 	if opt.Progress != nil {
@@ -68,7 +68,7 @@ func Extract(src, dst string, opt BuildOptions) error {
 	if opt.Progress != nil {
 		opt.Progress(total, total)
 	}
-	logf("解包完成：条目 %d 个，跳过特殊文件 %d 个\n", n, s.skipped)
+	logf(i18n.T("解包完成：条目 %d 个，跳过特殊文件 %d 个\n", "Unpack complete: %d entries, skipped %d special files\n"), n, s.skipped)
 	return s.warn(logf)
 }
 
@@ -95,9 +95,9 @@ func (s *extractState) warn(logf func(string, ...any)) error {
 	if unix.Geteuid() == 0 || s.foreign == 0 {
 		return nil
 	}
-	logf("警告：有 %d 个条目的属主不是当前用户，而 %s。\n"+
-		"      请用 sudo 重跑，或在设备上以 root 制作；否则容器里 /etc/shadow、su、sudo 都会异常。\n",
-		s.foreign, "无特权进程无法还原 uid/gid")
+	logf(i18n.T("警告：有 %d 个条目的属主不是当前用户，而 %s。\n", "Warning: %d entries are not owned by the current user, but by %s.\n")+
+		i18n.T("      请用 sudo 重跑，或在设备上以 root 制作；否则容器里 /etc/shadow、su、sudo 都会异常。\n", "       Re-run with sudo, or create as root on the device; otherwise /etc/shadow, su and sudo in the container will misbehave.\n"),
+		s.foreign, i18n.T("无特权进程无法还原 uid/gid", "unprivileged process cannot restore uid/gid"))
 	return nil
 }
 
@@ -133,7 +133,7 @@ func detectKind(f *os.File) (string, error) {
 	case strings.HasSuffix(lower, ".tar"):
 		return "tar", nil
 	}
-	return "", fmt.Errorf("无法识别归档格式：%s（支持 .tar/.tar.gz/.tgz/.tar.xz/.tar.zst）", lower)
+	return "", i18n.Errorf("无法识别归档格式：%s（支持 .tar/.tar.gz/.tgz/.tar.xz/.tar.zst）", "unrecognized archive format: %s (supports .tar/.tar.gz/.tgz/.tar.xz/.tar.zst)", lower)
 }
 
 func hasPrefix(b, p []byte) bool {
@@ -171,7 +171,7 @@ func walkTar(r io.Reader, dst string, s *extractState) (int, error) {
 		// 直接 Join 后判界：../ 开头的条目会落到 dst 之外，绝对路径则被当作根内路径。
 		target := filepath.Join(dst, hdr.Name)
 		if !inside(dst, target) {
-			return count, fmt.Errorf("归档里有越界路径：%s", hdr.Name)
+			return count, i18n.Errorf("归档里有越界路径：%s", "Archive contains out-of-bounds path: %s", hdr.Name)
 		}
 		switch hdr.Typeflag {
 		case tar.TypeDir:
@@ -189,7 +189,7 @@ func walkTar(r io.Reader, dst string, s *extractState) (int, error) {
 			}
 		case tar.TypeSymlink:
 			if err := relink(filepath.Dir(target), target, hdr.Linkname); err != nil {
-				return count, fmt.Errorf("创建符号链接 %s: %w", hdr.Name, err)
+				return count, i18n.Errorf("创建符号链接 %s: %w", "failed to create symlink %s: %w", hdr.Name, err)
 			}
 		case tar.TypeLink:
 			if err := hardlink(dst, filepath.Dir(target), target, hdr.Linkname); err != nil {

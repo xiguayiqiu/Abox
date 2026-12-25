@@ -39,21 +39,33 @@ data class CgroupIsolationStatus(
     val detail: String = "",
 )
 
-/** Android pKVM + AVF 虚拟化能力探测结果（abox check/doctor/vm env -j 的 pkvm_avf）。 */
+/** UML 内核与模式可用性的探测结果（abox check/doctor -j 的 uml）。 */
 @Serializable
-data class PKVMAVFStatus(
-    /** pKVM 受保护虚拟机与 AVF 框架都可用。 */
-    val supported: Boolean = false,
-    /** bootloader 声明支持 VM 与受保护 VM，且 /dev/kvm 可打开。 */
-    val pkvm: Boolean = false,
-    /** 系统安装了 com.android.virt（AVF）。 */
-    val avf: Boolean = false,
-    @SerialName("vm_supported") val vmSupported: Boolean = false,
-    @SerialName("protected_vm_supported") val protectedVMSupported: Boolean = false,
-    @SerialName("kvm_device") val kvmDevice: Boolean = false,
-    /** ro.hardware.virtualization（如 pkvm），未设置时为空。 */
-    val hypervisor: String = "",
-    val detail: String = "",
+data class UMLStatus(
+    /** 找到可执行、架构匹配的 UML 内核。 */
+    val available: Boolean = false,
+    /** 内核文件存在但不是合法 ELF 或架构不匹配。 */
+    val broken: Boolean = false,
+    /** 内核来自 -r 指定 rootfs 的 /boot/linux.uml。 */
+    @SerialName("in_rootfs") val inRootfs: Boolean = false,
+    val kernel: String = "",
+    val arch: String = "",
+    val size: Long = 0,
+    val reason: String = "",
+    val fix: String = "",
+)
+
+/** UML 内存预算（abox mem -j），单位 MiB。 */
+@Serializable
+data class MemBudget(
+    @SerialName("total_mb") val totalMb: Int = 0,
+    @SerialName("reserve_mb") val reserveMb: Int = 0,
+    @SerialName("max_mb") val maxMb: Int = 0,
+    @SerialName("used_mb") val usedMb: Int = 0,
+    @SerialName("available_mb") val availableMb: Int = 0,
+    @SerialName("min_mb") val minMb: Int = 256,
+    @SerialName("step_mb") val stepMb: Int = 128,
+    @SerialName("default_mb") val defaultMb: Int = 512,
 )
 
 /** abox check -j 的一条能力检查。 */
@@ -76,15 +88,18 @@ data class CheckResult(
     val checks: List<CheckItem> = emptyList(),
     val runnable: Boolean = false,
     val sources: List<String> = emptyList(),
+    /** 可用的启动模式：类 chroot / UML 独立内核。 */
+    val modes: List<String> = emptyList(),
     val network: List<String> = emptyList(),
     val suggest: String = "",
+    @SerialName("uml_suggest") val umlSuggest: String = "",
     val blocked: List<CheckItem> = emptyList(),
     val notes: List<CheckItem> = emptyList(),
     val degraded: String = "",
     /** 全部 Linux 内核命名空间的探测结果与需求分类（需要 / 可忽略 / 不需要）。 */
     val namespaces: List<NamespaceStatus> = emptyList(),
     @SerialName("cgroup_isolation") val cgroupIsolation: CgroupIsolationStatus? = null,
-    @SerialName("pkvm_avf") val pkvmAvf: PKVMAVFStatus? = null,
+    val uml: UMLStatus? = null,
 )
 
 @Serializable
@@ -106,7 +121,7 @@ data class DoctorResult(
     /** 全部 Linux 内核命名空间的探测结果与需求分类（需要 / 可忽略 / 不需要）。 */
     val namespaces: List<NamespaceStatus> = emptyList(),
     @SerialName("cgroup_isolation") val cgroupIsolation: CgroupIsolationStatus? = null,
-    @SerialName("pkvm_avf") val pkvmAvf: PKVMAVFStatus? = null,
+    val uml: UMLStatus? = null,
 )
 
 @Serializable
@@ -138,6 +153,13 @@ data class InstanceIsolation(
     @SerialName("cpu_limit_note") val cpuLimitNote: String = "",
 )
 
+/** 一条 -fd 端口映射：Android 宿主监听 host 端口，转发到容器 guest 端口。 */
+@Serializable
+data class PortMap(
+    val host: Int = 0,
+    val guest: Int = 0,
+)
+
 /** abox ps -j 的一行（inst.Meta 里界面要用的字段）。 */
 @Serializable
 data class InstanceRow(
@@ -149,10 +171,16 @@ data class InstanceRow(
     val dns: List<String> = emptyList(),
     /** -fd 声明的对外暴露端口：局域网放行名单，未声明的一律拒绝访问。 */
     val ports: List<Int> = emptyList(),
+    /** -fd 完整端口映射（宿主端口 → 容器端口）；老二进制没有该字段时回退到 ports。 */
+    @SerialName("port_map") val portMap: List<PortMap> = emptyList(),
     /** 全局开放网络（--open-net）：跳过端口拦截，局域网可访问容器里全部端口。 */
     @SerialName("open_net") val openNet: Boolean = false,
     /** 硬件连接（--open-dev）：把 Android 的 /dev 绑定进容器 /dev；默认关闭。 */
     @SerialName("open_dev") val openDev: Boolean = false,
+    /** 运行模式：uml 或 chroot；老实例没有这个字段，按类 chroot 处理。 */
+    val mode: String = "",
+    /** 使用发行版原版服务管理器（arun 休息，不参与服务管理）。 */
+    @SerialName("native_init") val nativeInit: Boolean = false,
     // 实例记录的默认用户；重启时要带回去，否则一次重启就把 -u 抹成 root
     val user: String = "",
     val state: String = "",
@@ -219,6 +247,12 @@ data class StartRequest(
     val openNet: Boolean = false,
     // 硬件连接（abox start --open-dev）：把 Android 的 /dev 绑定进容器 /dev；默认关闭。
     val openDev: Boolean = false,
+    // User-Mode Linux 模式（abox start --uml）；默认关闭。
+    val uml: Boolean = false,
+    // 使用发行版原版服务管理器（abox start --native-init）；arun 休息，默认关闭。
+    val nativeInit: Boolean = false,
+    // UML 客户机内存（abox start --mem，单位 MiB）；0 表示用默认 512M，仅 UML 有效。
+    val memMb: Int = 0,
     /** 自启命令（abox start -x），一行一条，顺序就是执行顺序。
      *  留空 = 不声明，改由容器里的 /etc/abox.init.d 决定——所以「空」是有意义的状态。 */
     val init: String = "",
@@ -231,119 +265,6 @@ data class DirEntry(
 )
 
 data class DirListing(val path: String, val entries: List<DirEntry>)
-
-// ==================== 虚拟机（abox vm） ====================
-// 字段名与状态值恒英文：它们是 abox 的机器面输出，界面只负责翻译给人看。
-
-/**
- * `abox vm env -j`：设备上的 QEMU 运行时。
- *
- * found=false 时只有 found / host_arch / kvm / default / qemu_error 五项，
- * [qemuError] 是给人看的原因——没有运行时也要能正常展示，界面据此提示安装。
- */
-@Serializable
-data class VmEnv(
-    val found: Boolean = false,
-    val root: String = "",
-    @SerialName("data_dir") val dataDir: String = "",
-    val version: String = "",
-    val arches: List<String> = emptyList(),
-    @SerialName("host_arch") val hostArch: String = "",
-    val kvm: Boolean = false,
-    val default: String = "",
-    /** 运行时是否带 virtio-9p（目录共享）。 */
-    val virtfs: Boolean = false,
-    @SerialName("pkvm_avf") val pkvmAvf: PKVMAVFStatus? = null,
-    @SerialName("qemu_error") val qemuError: String = "",
-)
-
-/** 一条端口映射：宿主端口 → 客户机端口（QEMU 用户态网络的 hostfwd）。 */
-@Serializable
-data class VmPort(
-    val host: Int = 0,
-    val guest: Int = 0,
-    val proto: String = "tcp",
-) {
-    /** 与 `abox vm start -p` 的取值同一个写法：宿主端口:客户机端口[:协议]。 */
-    fun spec(): String = "$host:$guest:$proto"
-}
-
-/** `abox vm ps -j` 的一行（Go 侧 vm.Meta 里界面要用的字段）。 */
-@Serializable
-data class VmRow(
-    val name: String = "",
-    /** running / stopped / stale：stale 表示登记着 running 但进程已经不在了。 */
-    val state: String = "",
-    val arch: String = "",
-    /** tcg / kvm。 */
-    val accel: String = "",
-    val image: String = "",
-    val format: String = "",
-    /** 安装 ISO；非空时启动先从光盘引导。 */
-    val iso: String = "",
-    @SerialName("mem_mb") val memMB: Int = 0,
-    val cpus: Int = 0,
-    val ports: List<VmPort> = emptyList(),
-    /** 为真时映射端口绑 0.0.0.0（局域网可访问），否则只绑 127.0.0.1。 */
-    val lan: Boolean = false,
-    /** 是否开了 VNC 桌面（绑 0.0.0.0，局域网全局可访问）。 */
-    val vnc: Boolean = false,
-    /** VNC 端口（5900+display），没开时为 0；局域网用 IP:端口 连接。 */
-    @SerialName("vnc_port") val vncPort: Int = 0,
-    /** 芯片组：q35 / pc / virt（空 = 架构默认）。 */
-    val machine: String = "",
-    /** 网卡：virtio / e1000 / e1000e / rtl8139 / none。 */
-    val nic: String = "",
-    /** 声卡：none / hda / ac97 / virtio。 */
-    val sound: String = "",
-    /** 经 9p 共享给客户机的宿主目录；空表示不共享。 */
-    val share: String = "",
-    /** 是否挂 usb-tablet 绝对坐标指针。 */
-    val tablet: Boolean = false,
-    val pid: Int = 0,
-    @SerialName("created_at") val createdAt: String = "",
-    @SerialName("last_error") val lastError: String = "",
-)
-
-/** `abox vm status -n <别名> -j`：meta 原样 + 以进程为准的状态 + QMP 问到的客户机状态。 */
-@Serializable
-data class VmStatus(
-    val meta: VmRow = VmRow(),
-    val state: String = "",
-    @SerialName("guest_status") val guestStatus: String = "",
-)
-
-/** 启动一台虚拟机的请求；提交前由 AboxCli 按 Go 侧同一套规则校验。 */
-data class VmStartRequest(
-    val name: String = "",
-    val image: String = "",
-    /** 安装 ISO：非空时挂光驱并从光盘引导；已有系统的磁盘留空。 */
-    val iso: String = "",
-    /** 仅创建时生效：image 指向的文件不存在时按这个容量新建空白磁盘。 */
-    val diskSize: String = "",
-    /** auto / x86_64 / aarch64；auto 交给 abox 按镜像名与设备能力判定。 */
-    val arch: String = "auto",
-    val memMB: Int = 1024,
-    val cpus: Int = 2,
-    val ports: List<VmPort> = emptyList(),
-    /** true = 映射端口绑 0.0.0.0（局域网可访问）。默认 false，只绑 127.0.0.1。 */
-    val lan: Boolean = false,
-    /** true = 开 VNC 桌面（绑 0.0.0.0，局域网任意客户端可用 IP:端口 连接）。 */
-    val vnc: Boolean = false,
-    /** 设备模拟：空/auto 用默认；取值与 Go 侧 Normalize* 一致。 */
-    val machine: String = "auto",
-    val nic: String = "auto",
-    val sound: String = "none",
-    /** 9p 共享目录；空表示不共享。 */
-    val share: String = "",
-    /** usb-tablet 绝对坐标指针（新虚拟机默认开）。 */
-    val tablet: Boolean = true,
-    /**
-     * 可选的 root 密码：给了就生成 cloud-init 种子盘（官方云镜像第一次开机生效）。
-     * 为空表示不生成，适合镜像里已经准备好了账号的情况。
-     */
-    val rootPassword: String = "",
-)
 
 /** abox status -n <name> -j 之外，界面还想要会话列表；结构原样透传。 */
 typealias InstanceDetail = kotlinx.serialization.json.JsonObject
@@ -369,26 +290,3 @@ data class ServiceRow(
     val log: String = "",
 )
 
-
-/** 修改已有虚拟机的请求；null 表示该项不改，ports 非空时整体替换。 */
-data class VmEditRequest(
-    val name: String,
-    val memMB: Int? = null,
-    val cpus: Int? = null,
-    val arch: String? = null,
-    val image: String? = null,
-    /** 新的安装 ISO；null = 不改，空串由 clearIso 表达。 */
-    val iso: String? = null,
-    /** true = 收回安装 ISO（系统已装好，改从磁盘引导）。 */
-    val clearIso: Boolean = false,
-    val ports: List<VmPort>? = null,
-    val clearPorts: Boolean = false,
-    val lan: Boolean? = null,
-    val vnc: Boolean? = null,
-    val machine: String? = null,
-    val nic: String? = null,
-    val sound: String? = null,
-    val share: String? = null,
-    val clearShare: Boolean = false,
-    val tablet: Boolean? = null,
-)

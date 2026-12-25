@@ -12,7 +12,7 @@ package com.yiqiu.gycore.abox.core
  */
 object AboxCompat {
 
-    const val MIN_ABOX_VERSION = "v0.3.8.4"
+    const val MIN_ABOX_VERSION = "v0.3.18"
 
     /**
      * 版本低于要求就算旧。认不出版本号时**不算旧**：

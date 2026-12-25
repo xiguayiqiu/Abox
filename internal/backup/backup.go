@@ -18,6 +18,7 @@
 package backup
 
 import (
+	"abox/internal/i18n"
 	"archive/tar"
 	"compress/gzip"
 	"crypto/sha256"
@@ -128,13 +129,13 @@ func ParseManifest(data []byte) (Manifest, error) {
 		case "entries":
 			n, err := strconv.ParseInt(v, 10, 64)
 			if err != nil || n < 0 {
-				return m, errors.New("备份校验信息已损坏，无法导入")
+				return m, errors.New(i18n.T("备份校验信息已损坏，无法导入", "Backup manifest is corrupt and cannot be imported"))
 			}
 			m.Entries = n
 		case "bytes":
 			n, err := strconv.ParseInt(v, 10, 64)
 			if err != nil || n < 0 {
-				return m, errors.New("备份校验信息已损坏，无法导入")
+				return m, errors.New(i18n.T("备份校验信息已损坏，无法导入", "Backup manifest is corrupt and cannot be imported"))
 			}
 			m.Bytes = n
 		}
@@ -148,29 +149,29 @@ func ParseManifest(data []byte) (Manifest, error) {
 // Validate 校验格式签名、必填字段与指纹自洽。
 func (m Manifest) Validate() error {
 	if m.Format != FormatName {
-		return errors.New("没有校验文件，无法导入")
+		return errors.New(i18n.T("没有校验文件，无法导入", "No manifest file, cannot import"))
 	}
 	if m.Version != FormatVersion {
-		return errors.New("不支持的备份包版本，无法导入")
+		return errors.New(i18n.T("不支持的备份包版本，无法导入", "Unsupported backup format version, cannot import"))
 	}
 	if m.Alias == "" {
-		return errors.New("备份校验信息不完整，无法导入")
+		return errors.New(i18n.T("备份校验信息不完整，无法导入", "Backup manifest is incomplete, cannot import"))
 	}
 	if m.Image == "" {
-		return errors.New("备份校验信息不完整，无法导入")
+		return errors.New(i18n.T("备份校验信息不完整，无法导入", "Backup manifest is incomplete, cannot import"))
 	}
 	if m.Created == "" {
-		return errors.New("备份校验信息不完整，无法导入")
+		return errors.New(i18n.T("备份校验信息不完整，无法导入", "Backup manifest is incomplete, cannot import"))
 	}
 	if !isHex64(m.SHA256) {
-		return errors.New("备份校验信息已损坏，无法导入")
+		return errors.New(i18n.T("备份校验信息已损坏，无法导入", "Backup manifest is corrupt and cannot be imported"))
 	}
 	if !isHex64(m.Fingerprint) {
-		return errors.New("备份校验信息已损坏，无法导入")
+		return errors.New(i18n.T("备份校验信息已损坏，无法导入", "Backup manifest is corrupt and cannot be imported"))
 	}
 	want := FingerprintOf(m.Alias, m.Image, m.Created)
 	if subtle.ConstantTimeCompare([]byte(strings.ToLower(m.Fingerprint)), []byte(want)) != 1 {
-		return errors.New("备份校验失败：备份包已损坏或被修改，无法导入")
+		return errors.New(i18n.T("备份校验失败：备份包已损坏或被修改，无法导入", "Backup verification failed: the archive is corrupt or has been modified, cannot import"))
 	}
 	return nil
 }
@@ -264,15 +265,15 @@ func hashEntries(entries []treeEntry) (string, int64, error) {
 			writeHashHeader(h, 'f', e.rel, e.info.Size(), "")
 			f, err := os.Open(e.abs)
 			if err != nil {
-				return "", 0, fmt.Errorf("读取 %s 失败: %w", e.abs, err)
+				return "", 0, i18n.Errorf("读取 %s 失败: %w", "Failed to read %s: %w", e.abs, err)
 			}
 			n, err := io.Copy(h, f)
 			_ = f.Close()
 			if err != nil {
-				return "", 0, fmt.Errorf("读取 %s 失败: %w", e.abs, err)
+				return "", 0, i18n.Errorf("读取 %s 失败: %w", "Failed to read %s: %w", e.abs, err)
 			}
 			if n != e.info.Size() {
-				return "", 0, fmt.Errorf("%s 在备份过程中被改动（大小 %d → %d），请停止容器内写入后重试", e.rel, e.info.Size(), n)
+				return "", 0, i18n.Errorf("%s 在备份过程中被改动（大小 %d → %d），请停止容器内写入后重试", "%s changed during backup (size %d → %d); stop writes inside the container and retry", e.rel, e.info.Size(), n)
 			}
 			totalBytes += n
 		}
@@ -295,14 +296,14 @@ type CreateOptions struct {
 // 返回写入的 manifest（含 sha256）。
 func Create(opt CreateOptions) (*Manifest, error) {
 	if opt.Alias == "" || opt.Source == "" || opt.Out == "" {
-		return nil, errors.New("备份缺少别名、来源目录或输出路径")
+		return nil, errors.New(i18n.T("备份缺少别名、来源目录或输出路径", "Backup requires an alias, source directory and output path"))
 	}
 	st, err := os.Stat(opt.Source)
 	if err != nil {
-		return nil, fmt.Errorf("rootfs 目录不可用：%w", err)
+		return nil, i18n.Errorf("rootfs 目录不可用：%w", "rootfs directory unavailable: %w", err)
 	}
 	if !st.IsDir() {
-		return nil, fmt.Errorf("%s 不是目录，无法备份", opt.Source)
+		return nil, i18n.Errorf("%s 不是目录，无法备份", "%s is not a directory, cannot back up", opt.Source)
 	}
 	created := opt.Created
 	if created == "" {
@@ -389,7 +390,7 @@ func Create(opt CreateOptions) (*Manifest, error) {
 		}
 		if err := tw.WriteHeader(hdr); err != nil {
 			cleanup()
-			return nil, fmt.Errorf("写入 %s 失败: %w", e.rel, err)
+			return nil, i18n.Errorf("写入 %s 失败: %w", "Failed to write %s: %w", e.rel, err)
 		}
 		if e.kind != 'f' {
 			continue
@@ -397,7 +398,7 @@ func Create(opt CreateOptions) (*Manifest, error) {
 		src, err := os.Open(e.abs)
 		if err != nil {
 			cleanup()
-			return nil, fmt.Errorf("读取 %s 失败: %w", e.rel, err)
+			return nil, i18n.Errorf("读取 %s 失败: %w", "Failed to read %s: %w", e.rel, err)
 		}
 		n, cerr := io.Copy(tw, &progressReader{r: src, onRead: func(k int64) {
 			done += k
@@ -406,7 +407,7 @@ func Create(opt CreateOptions) (*Manifest, error) {
 		cerr2 := src.Close()
 		if cerr != nil {
 			cleanup()
-			return nil, fmt.Errorf("打包 %s 失败: %w", e.rel, cerr)
+			return nil, i18n.Errorf("打包 %s 失败: %w", "Failed to pack %s: %w", e.rel, cerr)
 		}
 		if cerr2 != nil {
 			cleanup()
@@ -414,7 +415,7 @@ func Create(opt CreateOptions) (*Manifest, error) {
 		}
 		if n != hdr.Size {
 			cleanup()
-			return nil, fmt.Errorf("%s 在备份过程中被改动（大小 %d → %d），请停止容器内写入后重试", e.rel, hdr.Size, n)
+			return nil, i18n.Errorf("%s 在备份过程中被改动（大小 %d → %d），请停止容器内写入后重试", "%s changed during backup (size %d → %d); stop writes inside the container and retry", e.rel, hdr.Size, n)
 		}
 	}
 	report()
@@ -500,10 +501,10 @@ func ReadManifest(archive string) (*Manifest, int64, error) {
 	for {
 		hdr, err := tr.Next()
 		if errors.Is(err, io.EOF) {
-			return nil, st.Size(), errors.New("没有校验文件，无法导入")
+			return nil, st.Size(), errors.New(i18n.T("没有校验文件，无法导入", "No manifest file, cannot import"))
 		}
 		if err != nil {
-			return nil, st.Size(), fmt.Errorf("读取归档失败: %w", err)
+			return nil, st.Size(), i18n.Errorf("读取归档失败: %w", "Failed to read archive: %w", err)
 		}
 		if cleanTarName(hdr.Name) != ManifestName {
 			continue
@@ -511,10 +512,10 @@ func ReadManifest(archive string) (*Manifest, int64, error) {
 		const maxManifest = 64 << 10
 		data, err := io.ReadAll(io.LimitReader(tr, maxManifest+1))
 		if err != nil {
-			return nil, st.Size(), fmt.Errorf("读取校验信息失败: %w", err)
+			return nil, st.Size(), i18n.Errorf("读取校验信息失败: %w", "Failed to read manifest: %w", err)
 		}
 		if len(data) > maxManifest {
-			return nil, st.Size(), errors.New("备份校验信息异常，无法导入")
+			return nil, st.Size(), errors.New(i18n.T("备份校验信息异常，无法导入", "Backup manifest is invalid, cannot import"))
 		}
 		m, err := ParseManifest(data)
 		if err != nil {
@@ -528,7 +529,7 @@ func ReadManifest(archive string) (*Manifest, int64, error) {
 // 校验失败时不留下半成品：由调用方传入临时目录，成功后自行改名。
 func Import(opt ImportOptions) (*ImportResult, error) {
 	if opt.Archive == "" || opt.Dest == "" {
-		return nil, errors.New("导入缺少压缩包或目标目录")
+		return nil, errors.New(i18n.T("导入缺少压缩包或目标目录", "Import requires an archive and a target directory"))
 	}
 	m, _, err := ReadManifest(opt.Archive)
 	if err != nil {
@@ -563,7 +564,7 @@ func Import(opt ImportOptions) (*ImportResult, error) {
 			break
 		}
 		if err != nil {
-			return nil, fmt.Errorf("解包失败: %w", err)
+			return nil, i18n.Errorf("解包失败: %w", "Failed to unpack: %w", err)
 		}
 		rel := cleanTarName(hdr.Name)
 		if rel == "" || rel == "." {
@@ -574,7 +575,7 @@ func Import(opt ImportOptions) (*ImportResult, error) {
 			continue
 		}
 		if !safeRel(rel) {
-			return nil, fmt.Errorf("归档里有越界路径：%s", hdr.Name)
+			return nil, i18n.Errorf("归档里有越界路径：%s", "Archive contains out-of-bounds path: %s", hdr.Name)
 		}
 		target := filepath.Join(opt.Dest, filepath.FromSlash(rel))
 		switch hdr.Typeflag {
@@ -603,10 +604,10 @@ func Import(opt ImportOptions) (*ImportResult, error) {
 			n, cerr := io.Copy(io.MultiWriter(cw, h), tr)
 			_ = out.Close()
 			if cerr != nil {
-				return nil, fmt.Errorf("解包 %s 失败: %w", rel, cerr)
+				return nil, i18n.Errorf("解包 %s 失败: %w", "Failed to unpack %s: %w", rel, cerr)
 			}
 			if n != hdr.Size {
-				return nil, fmt.Errorf("归档条目 %s 大小不符（声明 %d，实际 %d）", rel, hdr.Size, n)
+				return nil, i18n.Errorf("归档条目 %s 大小不符（声明 %d，实际 %d）", "Archive entry %s size mismatch (declared %d, actual %d)", rel, hdr.Size, n)
 			}
 			if err := os.Chmod(target, unixMode(hdr.Mode)); err != nil {
 				return nil, err
@@ -619,23 +620,23 @@ func Import(opt ImportOptions) (*ImportResult, error) {
 			}
 			_ = os.RemoveAll(target)
 			if err := os.Symlink(hdr.Linkname, target); err != nil {
-				return nil, fmt.Errorf("创建符号链接 %s 失败: %w", rel, err)
+				return nil, i18n.Errorf("创建符号链接 %s 失败: %w", "Failed to create symlink %s: %w", rel, err)
 			}
 			writeHashHeader(h, 'l', rel, 0, hdr.Linkname)
 			entries++
 		case tar.TypeXHeader, tar.TypeXGlobalHeader:
 			// PAX 扩展头由 archive/tar 自行消费，不落盘也不算目录树条目
 		default:
-			return nil, fmt.Errorf("备份里有不支持的条目类型 %d：%s", hdr.Typeflag, hdr.Name)
+			return nil, i18n.Errorf("备份里有不支持的条目类型 %d：%s", "Unsupported entry type %d in backup: %s", hdr.Typeflag, hdr.Name)
 		}
 	}
 	report()
 	got := hex.EncodeToString(h.Sum(nil))
 	if subtle.ConstantTimeCompare([]byte(got), []byte(strings.ToLower(m.SHA256))) != 1 {
-		return nil, errors.New("备份校验失败：归档内容已损坏或被修改，无法导入")
+		return nil, errors.New(i18n.T("备份校验失败：归档内容已损坏或被修改，无法导入", "Backup verification failed: archive contents are corrupt or have been modified, cannot import"))
 	}
 	if m.Entries > 0 && entries != m.Entries {
-		return nil, fmt.Errorf("备份校验失败：归档内容不完整，无法导入")
+		return nil, i18n.Errorf("备份校验失败：归档内容不完整，无法导入", "Backup verification failed: archive contents are incomplete, cannot import")
 	}
 	return &ImportResult{Manifest: *m, Entries: entries, Bytes: bytes}, nil
 }

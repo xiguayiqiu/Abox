@@ -1,9 +1,9 @@
 package daemon
 
 import (
+	"abox/internal/i18n"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -16,6 +16,7 @@ import (
 	"abox/internal/environ"
 	"abox/internal/passwd"
 	"abox/internal/ptyx"
+	"abox/internal/shellinit"
 	"abox/internal/wire"
 
 	"golang.org/x/sys/unix"
@@ -86,7 +87,7 @@ type session struct {
 // newSession 在容器命名空间里拉起一个进程并接管它的 stdio。
 func (h *holder) newSession(spec sessionSpec) (*session, error) {
 	if len(spec.Argv) == 0 {
-		return nil, errors.New("会话缺少命令")
+		return nil, errors.New(i18n.T("会话缺少命令", "session is missing a command"))
 	}
 	// 会话级 -u：覆盖实例默认用户。解析放这里而不是 entryArgs，
 	// 失败就能在会话创建时直接报「容器里没有用户 X」，而不是等 exec 时才暴露。
@@ -202,40 +203,17 @@ func (h *holder) seedEnv(spec sessionSpec) []string {
 
 // overlayEnv 合并两份 KEY=VALUE 环境，extra 覆盖 base；每个键只保留一个值。
 func overlayEnv(base, extra []string) []string {
-	if len(extra) == 0 {
-		return base
-	}
-	out := make([]string, 0, len(base)+len(extra))
-	idx := make(map[string]int, len(base)+len(extra))
-	put := func(kv string) {
-		k, _, ok := strings.Cut(kv, "=")
-		if !ok || k == "" {
-			return
-		}
-		if i, seen := idx[k]; seen {
-			out[i] = kv
-			return
-		}
-		idx[k] = len(out)
-		out = append(out, kv)
-	}
-	for _, kv := range base {
-		put(kv)
-	}
-	for _, kv := range extra {
-		put(kv)
-	}
-	return out
+	return shellinit.OverlayEnv(base, extra)
 }
 
 func (s *session) start(spec sessionSpec) error {
 	if spec.LogFile != "" {
 		if err := os.MkdirAll(filepath.Dir(spec.LogFile), 0o755); err != nil {
-			return fmt.Errorf("建自启日志目录: %w", err)
+			return i18n.Errorf("建自启日志目录: %w", "failed to create init log directory: %w", err)
 		}
 		f, err := os.OpenFile(spec.LogFile, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 		if err != nil {
-			return fmt.Errorf("打开自启日志 %s: %w", spec.LogFile, err)
+			return i18n.Errorf("打开自启日志 %s: %w", "failed to open init log %s: %w", spec.LogFile, err)
 		}
 		s.logf = f
 	}
@@ -245,7 +223,7 @@ func (s *session) start(spec sessionSpec) error {
 	if s.h.cgIdentity != nil {
 		fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_SEQPACKET|unix.SOCK_CLOEXEC, 0)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "abox holder(%s): 创建进程隔离通道失败，会话退回原有行为: %v\n", s.h.name, err)
+			i18n.Fprintf(os.Stderr, "abox holder(%s): 创建进程隔离通道失败，会话退回原有行为: %v\n", "abox holder(%s): failed to create process isolation channel, session falls back to original behavior: %v\n", s.h.name, err)
 		} else {
 			guardChild = os.NewFile(uintptr(fds[1]), "abox-guard")
 			go s.h.collectGuardLink(fds[0], s.id)
@@ -381,7 +359,7 @@ func (s *session) emit(t wire.FrameType, p []byte) {
 }
 
 func (s *session) noteError(err error) {
-	fmt.Fprintf(os.Stderr, "abox holder: 会话 %s 读取出错: %v\n", s.id, err)
+	i18n.Fprintf(os.Stderr, "abox holder: 会话 %s 读取出错: %v\n", "abox holder: error reading session %s: %v\n", s.id, err)
 }
 
 // isTerminalGone 判断 pty 是否已无占用者（子进程退出）。

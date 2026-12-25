@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"abox/internal/i18n"
 	"errors"
 	"fmt"
 	"os"
@@ -28,19 +29,19 @@ func RunEntry(args []string) error {
 	}
 	rootfs, cwd, tty, argv := o.Rootfs, o.Cwd, o.Tty, o.Argv
 	if len(argv) == 0 {
-		return errors.New("__entry 缺少要执行的命令")
+		return errors.New(i18n.T("__entry 缺少要执行的命令", "__entry is missing the command to execute"))
 	}
 	// 锁线程，保证 chroot/setsid 只影响这个即将被 exec 替换的进程。
 	runtime.LockOSThread()
 
 	// 每个会话都是独立进程组组长：holder 或守护进程清理时能整组回收。
 	if _, err := unix.Setsid(); err != nil && !errors.Is(err, unix.EPERM) {
-		return fmt.Errorf("setsid 失败: %w", err)
+		return i18n.Errorf("setsid 失败: %w", "setsid failed: %w", err)
 	}
 	if tty {
 		if err := unix.IoctlSetInt(0, tiocsctty, 0); err != nil && !errors.Is(err, unix.EINVAL) {
 			// 没有控制终端时 shell 仍能用，只是没有作业控制。
-			fmt.Fprintf(os.Stderr, "abox entry: 设置控制终端失败（忽略）: %v\n", err)
+			i18n.Fprintf(os.Stderr, "abox entry: 设置控制终端失败（忽略）: %v\n", "abox entry: failed to set controlling terminal (ignored): %v\n", err)
 		}
 	}
 	// 先剥掉危险能力，再装 seccomp：PR_CAPBSET_DROP 也是 prctl，放在过滤器安装前跑，
@@ -60,7 +61,7 @@ func RunEntry(args []string) error {
 	// 必须停下（否则相关 syscall 会没人应答）。
 	if o.GuardFD >= 0 {
 		if inheritedSeccomp {
-			notifyGuardSkip(o.GuardFD, "已继承外来 seccomp 过滤器链，激活它会让容器程序被 SIGSYS 杀掉，退回原有行为")
+			notifyGuardSkip(o.GuardFD, i18n.T("已继承外来 seccomp 过滤器链，激活它会让容器程序被 SIGSYS 杀掉，退回原有行为", "Inherited a foreign seccomp filter chain; activating it would kill container programs with SIGSYS, falling back to original behavior"))
 		} else if err := installProcessGuard(o.GuardFD); err != nil {
 			var linkErr *guardLinkError
 			if errors.As(err, &linkErr) {
@@ -82,9 +83,9 @@ func RunEntry(args []string) error {
 	if err := unix.Chdir(cwd); err != nil {
 		// 指定目录不存在时退回根目录，别让会话直接起不来。
 		if err2 := unix.Chdir("/"); err2 != nil {
-			return fmt.Errorf("进入 %s 失败: %w", cwd, err)
+			return i18n.Errorf("进入 %s 失败: %w", "Failed to enter %s: %w", cwd, err)
 		}
-		fmt.Fprintf(os.Stderr, "abox entry: 工作目录 %s 不存在，已用 /\n", cwd)
+		i18n.Fprintf(os.Stderr, "abox entry: 工作目录 %s 不存在，已用 /\n", "abox entry: working directory %s does not exist, using /\n", cwd)
 	}
 	// 降权必须在 chroot/chdir 之后、exec 之前：这三个调用都要求还是 root 才能做，
 	// 而 uid 一旦改了就读不到容器里的影子文件了。
@@ -95,7 +96,7 @@ func RunEntry(args []string) error {
 	// syscall.Exec 走的是裸 execve，不做 PATH 查找；chroot 之后按容器内 PATH 自己解析。
 	target := resolveInPath(argv[0], env)
 	if err := syscall.Exec(target, argv, env); err != nil {
-		return fmt.Errorf("执行 %s 失败: %w（容器内 PATH 找不到可执行文件？）", strings.Join(argv, " "), err)
+		return i18n.Errorf("执行 %s 失败: %w（容器内 PATH 找不到可执行文件？）", "Failed to execute %s: %w (executable not found in container PATH?)", strings.Join(argv, " "), err)
 	}
 	return nil
 }
@@ -201,14 +202,14 @@ func parseEntryArgs(args []string) (*entryOpts, error) {
 		switch name {
 		case "--uid", "--gid", "--guard-fd":
 			if !hasInline && i+1 >= len(args) {
-				return nil, fmt.Errorf("%s 缺少取值", a)
+				return nil, i18n.Errorf("%s 缺少取值", "%s is missing a value", a)
 			}
 			if !hasInline {
 				i++
 			}
 			n, cerr := strconv.Atoi(val)
 			if cerr != nil {
-				return nil, fmt.Errorf("%s 需要数字，收到 %q", a, val)
+				return nil, i18n.Errorf("%s 需要数字，收到 %q", "%s needs a number, got %q", a, val)
 			}
 			switch name {
 			case "--uid":
@@ -217,13 +218,13 @@ func parseEntryArgs(args []string) (*entryOpts, error) {
 				o.GID = n
 			default:
 				if n < 0 {
-					return nil, fmt.Errorf("--guard-fd 不能为负: %d", n)
+					return nil, i18n.Errorf("--guard-fd 不能为负: %d", "--guard-fd cannot be negative: %d", n)
 				}
 				o.GuardFD = n
 			}
 		case "--groups":
 			if !hasInline && i+1 >= len(args) {
-				return nil, fmt.Errorf("%s 缺少取值", a)
+				return nil, i18n.Errorf("%s 缺少取值", "%s is missing a value", a)
 			}
 			if !hasInline {
 				i++
@@ -235,13 +236,13 @@ func parseEntryArgs(args []string) (*entryOpts, error) {
 				}
 				n, cerr := strconv.Atoi(g)
 				if cerr != nil {
-					return nil, fmt.Errorf("--groups 里有非数字 %q", g)
+					return nil, i18n.Errorf("--groups 里有非数字 %q", "--groups contains non-numeric %q", g)
 				}
 				o.Groups = append(o.Groups, n)
 			}
 		case "--rootfs", "--cwd":
 			if !hasInline && i+1 >= len(args) {
-				return nil, fmt.Errorf("%s 缺少取值", a)
+				return nil, i18n.Errorf("%s 缺少取值", "%s is missing a value", a)
 			}
 			if !hasInline {
 				i++
@@ -259,7 +260,7 @@ func parseEntryArgs(args []string) (*entryOpts, error) {
 				i++
 			}
 		default:
-			return nil, fmt.Errorf("__entry 不认识参数 %q", a)
+			return nil, i18n.Errorf("__entry 不认识参数 %q", "__entry does not recognize argument %q", a)
 		}
 	}
 	o.Rootfs, o.Cwd, o.Tty, o.Argv = rootfs, cwd, tty, args[i:]

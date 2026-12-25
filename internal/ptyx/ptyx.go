@@ -2,7 +2,7 @@
 package ptyx
 
 import (
-	"fmt"
+	"abox/internal/i18n"
 	"os"
 	"strconv"
 
@@ -37,29 +37,29 @@ func Open(cols, rows int) (*Pty, error) {
 	}
 	master, err := openTTY("/dev/ptmx")
 	if err != nil {
-		return nil, fmt.Errorf("打开 /dev/ptmx 失败: %w", err)
+		return nil, i18n.Errorf("打开 /dev/ptmx 失败: %w", "failed to open /dev/ptmx: %w", err)
 	}
 	n, err := unix.IoctlGetInt(int(master.Fd()), unix.TIOCGPTN)
 	if err != nil {
 		master.Close()
-		return nil, err
+		return nil, i18n.Errorf("获取 PTY 编号失败: %w", "failed to get PTY number: %w", err)
 	}
 	// TIOCSPTLCK 传的是 int* 而不是 int 值，用 IoctlSetPointerInt 才对。
 	if err := unix.IoctlSetPointerInt(int(master.Fd()), unix.TIOCSPTLCK, 0); err != nil {
 		master.Close()
-		return nil, err
+		return nil, i18n.Errorf("解锁 PTY 从端失败: %w", "failed to unlock PTY slave: %w", err)
 	}
 	path := "/dev/pts/" + strconv.Itoa(n)
 	// O_NOCTTY 必须带上：holder 是会话首进程，否则开从端会把它变成控制终端。
 	slave, err := openTTY(path)
 	if err != nil {
 		master.Close()
-		return nil, err
+		return nil, i18n.Errorf("打开 %s 失败: %w", "failed to open %s: %w", path, err)
 	}
 	p := &Pty{Master: master, Slave: slave, Path: path, Cols: cols, Rows: rows}
 	if err := p.Resize(cols, rows); err != nil {
 		p.Close()
-		return nil, err
+		return nil, i18n.Errorf("设置 PTY 窗口尺寸失败: %w", "failed to set PTY window size: %w", err)
 	}
 	return p, nil
 }

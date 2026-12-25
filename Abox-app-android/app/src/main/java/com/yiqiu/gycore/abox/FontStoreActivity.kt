@@ -15,7 +15,7 @@ import com.yiqiu.gycore.abox.ui.theme.AboxTheme
  * 清单要展示体积、进度、样张预览，还要一个「去授权」的动作，塞进终端设置那张卡片会把
  * 整页节奏挤乱；独立一页也才接得住从系统设置页授权回来后的重读。
  */
-class FontStoreActivity : AppCompatActivity() {
+class FontStoreActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()

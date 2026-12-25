@@ -3,6 +3,7 @@ package com.yiqiu.gycore.abox.terminal
 import android.content.ClipboardManager
 import android.content.ClipData
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
 import android.os.Build
@@ -50,12 +51,6 @@ class TerminalActivity : AppCompatActivity() {
          */
         const val EXTRA_LOCAL = "local_shell"
 
-        /**
-         * 虚拟机控制台模式：给了这个 extra 就不接容器会话，
-         * 直接跑 `abox vm console -n <别名>`（会话条不显示，终端尺寸实时推给客户机）。
-         */
-        const val EXTRA_VM_CONSOLE = "vm_console"
-
         /** 尺寸变化后等多久再同步：够覆盖一次软键盘动画。 */
         const val RESIZE_DEBOUNCE_MS = 250L
 
@@ -78,8 +73,6 @@ class TerminalActivity : AppCompatActivity() {
     private var localRootDecided = false
     /** 本地 shell 模式下是否探测到可用的 su：没有就不显示切换入口。 */
     private var localSuAvailable = false
-    /** 非空 = 虚拟机控制台模式（`abox vm console -n <名字>`），此时没有会话可管。 */
-    private var consoleVm = ""
     private lateinit var sessionStrip: LinearLayout
     private lateinit var drawer: androidx.drawerlayout.widget.DrawerLayout
     private lateinit var drawerPanel: View
@@ -293,6 +286,12 @@ class TerminalActivity : AppCompatActivity() {
         }
 
         override fun onSingleTapUp(e: MotionEvent) {
+            // 有物理键盘 / 正在用 scrcpy、adb 或外接键盘输入时不再弹软键盘：
+            // 软键盘只会挡住终端画面，而且此时根本用不上它。
+            if (ExternalKeyboard.shouldSuppress(this@TerminalActivity)) {
+                ExternalKeyboard.hide(this@TerminalActivity)
+                return
+            }
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
             imm.showSoftInput(terminalView, InputMethodManager.SHOW_IMPLICIT)
         }
@@ -354,11 +353,10 @@ class TerminalActivity : AppCompatActivity() {
         setContentView(R.layout.activity_terminal)
 
         instanceName = intent.getStringExtra(EXTRA_NAME).orEmpty()
-        consoleVm = intent.getStringExtra(EXTRA_VM_CONSOLE).orEmpty()
         localShell = intent.getBooleanExtra(EXTRA_LOCAL, false)
         // 没给明确会话号（-1）就回到这个实例上次用的那台；快捷方式与深链会给出明确的号
         sessionNo = intent.getIntExtra(EXTRA_SESSION, -1).let {
-            if (it >= 0) it else if (consoleVm.isNotEmpty()) 0 else prefs.lastSession(instanceName)
+            if (it >= 0) it else prefs.lastSession(instanceName)
         }
 
         titleText = findViewById(R.id.term_title)
@@ -401,7 +399,7 @@ class TerminalActivity : AppCompatActivity() {
             override fun onDrawerOpened(drawerView: View) {
                 if (drawerView === mirrorPanel) {
                     mirrorOpen = true
-                    if (localShell || consoleVm.isNotEmpty()) showMirrorUnavailable() else refreshMirrors()
+                    if (localShell) showMirrorUnavailable() else refreshMirrors()
                 } else {
                     drawerOpen = true
                     refreshSessions()
@@ -432,12 +430,8 @@ class TerminalActivity : AppCompatActivity() {
         findViewById<View>(R.id.btn_sessions).setOnClickListener { toggleSessionDrawer() }
         findViewById<View>(R.id.btn_mirror).setOnClickListener { toggleMirrorDrawer() }
         mirrorRestore.setOnClickListener { restoreMirror() }
-        // 串口控制台模式：只有一条管道，没有会话可切，入口直接藏掉
-        if (consoleVm.isNotEmpty()) {
-            findViewById<View>(R.id.btn_sessions).visibility = View.GONE
-        }
-        // 本地 shell / 虚拟机控制台没有 Linux 发行版，软件源入口没意义
-        if (consoleVm.isNotEmpty() || localShell) {
+        // 本地 shell 没有 Linux 发行版，软件源入口没意义
+        if (localShell) {
             findViewById<View>(R.id.btn_mirror).visibility = View.GONE
         }
         // setTextSize 传 mRenderer==null 时默认用 MONOSPACE 字体；字体族随后由 applyAppearance 套用
@@ -445,13 +439,12 @@ class TerminalActivity : AppCompatActivity() {
         applyAppearance()
 
         titleText.text = when {
-            consoleVm.isNotEmpty() -> getString(R.string.vm_console_title, consoleVm)
             localShell -> getString(R.string.local_shell_title)
             else -> getString(R.string.session_title, instanceName, sessionNo)
         }
         findViewById<View>(R.id.term_header).padTopForStatusBars()
         keyRows = findViewById(R.id.key_rows)
-        keyRows.padBottomForBars()
+        keyRows.padKeyBarForSystemBars()
         // 终端面恒为深色，状态栏图标不跟主题翻转
         window.setLightStatusBar(false)
         wireBack()
@@ -462,6 +455,9 @@ class TerminalActivity : AppCompatActivity() {
 
         // 按键行按表生成（终端设置里可自定义），见 rebuildKeyRows
         rebuildKeyRows()
+        // onCreate 时 keyRows 尚未 measure、width=0，等系统栏 inset 落到 padding 上后
+        // 用真实可用宽度再排一次，横屏/平板才会按实际宽度铺开。
+        keyRows.post { rebuildKeyRows() }
 
         terminalView.post {
             startSession()
@@ -515,6 +511,17 @@ class TerminalActivity : AppCompatActivity() {
         refreshSessions()
         // 设置页可能改了按键表，两边只共用偏好、没有回调
         rebuildKeyRows()
+        // 接入物理键盘 / scrcpy 时系统可能已把软键盘弹起，回到终端就按窗口状态收掉
+        ExternalKeyboard.apply(this)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // 热插拔 OTG / 蓝牙 / scrcpy UHID 键盘时 configChanges 走这里
+        ExternalKeyboard.apply(this)
+        // 竖屏↔横屏 / 折叠屏展开时按键栏要按新宽度重排；等布局量完再排一次
+        rebuildKeyRows()
+        keyRows.post { rebuildKeyRows() }
     }
 
     /**
@@ -523,6 +530,11 @@ class TerminalActivity : AppCompatActivity() {
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val code = event.keyCode
+        // 真实键盘 / scrcpy / adb 注入的按键：记下时间并收掉已弹出的软键盘。
+        // 判定细节见 ExternalKeyboard.onKeyEvent（软键盘打字走 InputConnection，不经过这里）。
+        if (ExternalKeyboard.onKeyEvent(event)) {
+            ExternalKeyboard.apply(this)
+        }
         if (prefs.volumeKeys == TermPrefs.VOLUME_FUNCTION &&
             (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN)
         ) {
@@ -559,14 +571,14 @@ class TerminalActivity : AppCompatActivity() {
         if (drawerOpen) drawer.closeDrawer(drawerPanel)
         mirrorNotice = ""
         drawer.openDrawer(mirrorPanel)
-        if (localShell || consoleVm.isNotEmpty()) {
+        if (localShell) {
             showMirrorUnavailable()
             return
         }
         refreshMirrors()
     }
 
-    /** 本地 shell / 虚拟机控制台里没有容器可换源：直接把「不可用」写在面板上。 */
+    /** 本地 shell 里没有容器可换源：直接把「不可用」写在面板上。 */
     private fun showMirrorUnavailable() {
         mirrorDistro.text = ""
         mirrorCurrent.text = ""
@@ -596,7 +608,7 @@ class TerminalActivity : AppCompatActivity() {
 
     /** 检测容器里的发行版、包管理器与当前软件源；阻塞调用放后台线程。 */
     private fun refreshMirrors() {
-        if (mirrorLoading || mirrorBusy || instanceName.isBlank() || localShell || consoleVm.isNotEmpty()) return
+        if (mirrorLoading || mirrorBusy || instanceName.isBlank() || localShell) return
         mirrorLoading = true
         mirrorNotice = ""
         mirrorDistro.text = getString(R.string.mirrors_detecting)
@@ -818,66 +830,94 @@ class TerminalActivity : AppCompatActivity() {
             (if (altDown) KeyHandler.KEYMOD_ALT else 0)
 
     /**
-     * 按键行按表重建：每行 [SpecialKeys.PER_ROW] 颗等宽，行数跟着键数走。
+     * 按键行按表重建，随屏幕宽度自适应（竖屏手机 / 横屏手机 / 平板）：
      *
-     * 设置页改完没有回调通道（两边只共用 SharedPreferences），所以 onResume 也要重跑一次。
+     * 先按「每颗键理想宽度 68dp」定行数，再把总键数均匀分到各行，避免 9+5 这种参差行：
+     *  - 窄屏手机（~360dp）：14 颗分 2 行、每行 7 颗，保持经典两行七键；
+     *  - 横屏手机 / 平板：横向空间够，14 颗排成一行，省下竖屏高度；
+     *  - 超大屏平板：每行按 96dp 上限居中，不会把键拉到横跨整块屏。
+     *
+     * 屏幕旋转会走 [onConfigurationChanged] 重建；设置页改完没有回调通道，
+     * 两边只共用 SharedPreferences，所以 onResume 也重跑一次。
      */
     private fun rebuildKeyRows() {
         cancelKeyHold()
         specialKeys = SpecialKeys.decode(prefs.specialKeys)
         keyRows.removeAllViews()
         stickyViews.clear()
-        var row: LinearLayout? = null
-        for ((idx, k) in specialKeys.withIndex()) {
-            if (idx % SpecialKeys.PER_ROW == 0) {
-                // 大屏（平板/折叠屏展开）上每行按键最宽 560dp 并居中，
-                // 否则 8 颗等宽键会横跨整块屏幕，手指要跨很远才够得着。
-                val dm = resources.displayMetrics
-                val maxRowPx = (560 * dm.density).toInt()
-                val rowWidth = if (dm.widthPixels > maxRowPx) maxRowPx else LinearLayout.LayoutParams.MATCH_PARENT
-                row = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    layoutParams = LinearLayout.LayoutParams(
-                        rowWidth,
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                    )
-                }
-                keyRows.addView(row)
+
+        val total = specialKeys.size
+        if (total == 0) return
+        val dm = resources.displayMetrics
+        // 按键栏的实际可用宽度（已含系统栏/挖孔的左右 padding）。
+        // 首次 onCreate 时 measure 还没跑，width=0，退回屏幕宽减左右 padding。
+        val usablePx = (keyRows.width.takeIf { it > 0 } ?: dm.widthPixels) -
+            keyRows.paddingLeft - keyRows.paddingRight
+        val usableDp = (usablePx / dm.density).coerceAtLeast(1f)
+        val idealKeyDp = 68f
+        val maxKeyDp = 96f
+        // 每行目标颗数：让每颗键尽量接近 idealKeyDp，竖屏至少 7 颗（经典两行七键），
+        // 至多放全部键（横屏/平板一行铺开）。
+        val perRow = maxOf(
+            minOf(SpecialKeys.PER_ROW, total),
+            minOf(total, (usableDp / idealKeyDp).toInt().coerceAtLeast(1)),
+        )
+        val rows = (total + perRow - 1) / perRow
+        // 均匀分配：前 remainder 行每行多一颗，其余行少一颗，避免 9+5 这种参差行。
+        val base = total / rows
+        val remainder = total % rows
+        val maxCols = base + if (remainder > 0) 1 else 0
+        // 行宽：填满可用宽度，但每颗键不超过 maxKeyDp（超大屏居中、不过度拉伸）。
+        val rowWidth = usablePx.coerceAtMost((maxCols * maxKeyDp * dm.density).toInt()).coerceAtLeast(1)
+
+        var idx = 0
+        for (r in 0 until rows) {
+            val count = base + if (r < remainder) 1 else 0
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    rowWidth,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                )
             }
-            val key = TextView(this, null, 0, R.style.ExtraKey).apply {
-                text = k.label
-                contentDescription = k.label
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                // 无障碍点击走这里；物理触控由下面的 OnTouchListener 接管（长按要连发）
-                setOnClickListener {
-                    keyHaptic(it)
-                    pressKey(k)
-                }
-                setOnTouchListener { v, e ->
-                    when (e.actionMasked) {
-                        MotionEvent.ACTION_DOWN -> {
-                            keyHaptic(v)
-                            beginKeyHold(k, v)
-                            true
+            keyRows.addView(row)
+            for (j in 0 until count) {
+                val k = specialKeys[idx++]
+                val key = TextView(this, null, 0, R.style.ExtraKey).apply {
+                    text = k.label
+                    contentDescription = k.label
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    // 无障碍点击走这里；物理触控由下面的 OnTouchListener 接管（长按要连发）
+                    setOnClickListener {
+                        keyHaptic(it)
+                        pressKey(k)
+                    }
+                    setOnTouchListener { v, e ->
+                        when (e.actionMasked) {
+                            MotionEvent.ACTION_DOWN -> {
+                                keyHaptic(v)
+                                beginKeyHold(k, v)
+                                true
+                            }
+                            MotionEvent.ACTION_UP -> {
+                                v.isPressed = false
+                                finishKeyHold(k)
+                                true
+                            }
+                            MotionEvent.ACTION_CANCEL -> {
+                                v.isPressed = false
+                                cancelKeyHold()
+                                true
+                            }
+                            else -> false
                         }
-                        MotionEvent.ACTION_UP -> {
-                            v.isPressed = false
-                            finishKeyHold(k)
-                            true
-                        }
-                        MotionEvent.ACTION_CANCEL -> {
-                            v.isPressed = false
-                            cancelKeyHold()
-                            true
-                        }
-                        else -> false
                     }
                 }
+                if (k.payload in SpecialKeys.STICKY) {
+                    stickyViews.getOrPut(k.payload) { ArrayList() }.add(key)
+                }
+                row.addView(key)
             }
-            if (k.payload in SpecialKeys.STICKY) {
-                stickyViews.getOrPut(k.payload) { ArrayList() }.add(key)
-            }
-            row!!.addView(key)
         }
         refreshSticky()
     }
@@ -984,12 +1024,7 @@ class TerminalActivity : AppCompatActivity() {
         }
         statusText.text = getString(R.string.connecting)
         val size = terminalView.preferredWindowSize()
-        val cmd = if (consoleVm.isNotEmpty()) {
-            // 虚拟机控制台（virtio-console）：尺寸在连接后实时推，建会话不用带
-            AboxEnv.vmConsoleCommandFor(consoleVm)
-        } else {
-            AboxEnv.shellCommandFor(instanceName, sessionNo, cols = size[0], rows = size[1])
-        }
+        val cmd = AboxEnv.shellCommandFor(instanceName, sessionNo, cols = size[0], rows = size[1])
         if (cmd == null) {
             statusText.text = getString(R.string.no_abox)
             return
@@ -1012,15 +1047,10 @@ class TerminalActivity : AppCompatActivity() {
         }
         session = s
         currentAlive = true
-        if (consoleVm.isEmpty()) {
-            lastSentSize = size[0] to size[1]
-        }
+        lastSentSize = size[0] to size[1]
         terminalView.attachSession(s)
         terminalView.requestFocus()
-        // 虚拟机控制台：连接即把首帧网格告诉客户机，vim 第一帧就按正确尺寸排版
-        if (consoleVm.isNotEmpty()) {
-            syncWinsize(force = true)
-        }
+        if (ExternalKeyboard.shouldSuppress(this)) ExternalKeyboard.hide(this)
     }
 
     /**
@@ -1064,6 +1094,7 @@ class TerminalActivity : AppCompatActivity() {
         currentAlive = true
         terminalView.attachSession(s)
         terminalView.requestFocus()
+        if (ExternalKeyboard.shouldSuppress(this)) ExternalKeyboard.hide(this)
         rebuildSessionBar()
     }
 
@@ -1101,7 +1132,6 @@ class TerminalActivity : AppCompatActivity() {
      * 终端只是会话的投影——切走不该打断正在跑的东西。
      */
     private fun switchTo(no: Int) {
-        if (consoleVm.isNotEmpty()) return
         if (no == sessionNo && session?.isRunning == true) return
         sessionNo = no
         prefs.setLastSession(instanceName, no)
@@ -1124,9 +1154,8 @@ class TerminalActivity : AppCompatActivity() {
 
     /** 拉一次会话列表。su 调用是阻塞的，放线程里做，回来只重排会话条。 */
     private fun refreshSessions() {
-        // 串口控制台模式没有 abox 会话可列（`abox sessions -n` 问的是容器）
         // 本地 shell 不接容器，也没有会话列表可拉
-        if (consoleVm.isNotEmpty() || localShell) return
+        if (localShell) return
         if (sessionsLoading) return
         sessionsLoading = true
         Thread {
@@ -1183,7 +1212,6 @@ class TerminalActivity : AppCompatActivity() {
 
     /** 连别的容器：只列运行中的，已停止的连不上就别占位置。 */
     private fun showInstances() {
-        if (consoleVm.isNotEmpty()) return
         if (localShell) {
             toggleLocalShell()
             return
@@ -1233,7 +1261,6 @@ class TerminalActivity : AppCompatActivity() {
     }
 
     private fun killSession(id: Int) {
-        if (consoleVm.isNotEmpty()) return
         // 已经退出（本地管道已结束）的当前会话没有可杀的远端进程：× 只负责把它
         // 从条上摘掉，绝不能「杀掉当前 → 自动开新号」——否则每点一次 × 就多一个会话。
         if (id == sessionNo && !currentAlive) {
@@ -1307,18 +1334,6 @@ class TerminalActivity : AppCompatActivity() {
         val s = session ?: return
         if (!s.isRunning) return
         if (localShell) return
-        if (consoleVm.isNotEmpty()) {
-            // 虚拟机控制台（virtio-console）：App 网格就是客户机网格，实时推过去。
-            // 旧版 abox/QEMU 没有这条链路，命令失败只是尺寸不跟随，不影响控制台本身。
-            val emu = s.emulator ?: return
-            val cols = emu.mColumns
-            val rows = emu.mRows
-            if (cols <= 0 || rows <= 0) return
-            if (cols to rows == lastSentSize) return
-            lastSentSize = cols to rows
-            Thread { AboxEnv.resizeVmConsole(consoleVm, cols, rows) }.start()
-            return
-        }
         if (!force) pendingResize?.let { main.removeCallbacks(it) }
         val r = Runnable {
             pendingResize = null

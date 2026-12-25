@@ -94,11 +94,14 @@ class EmbeddedAssets(private val context: Context) {
 
     fun hasArunMan(): Boolean = runCatching { context.assets.open(ARUN_MAN_ASSET).close() }.isSuccess
 
-    /** 资产有没有真的打进包里（没跑 `make qemu` 的构建是 false）。 */
+    /** 资产有没有真的打进包里。 */
     fun hasAsset(asset: String): Boolean = runCatching { context.assets.open(asset).close() }.isSuccess
 
-    /** 内置的 QEMU 运行时压缩包在不在包里。 */
-    fun hasQemu(): Boolean = hasAsset(Paths.QEMU_ASSET)
+    /** 内置的 ARM64 UML 内核在不在包里。 */
+    fun hasUml(): Boolean = hasAsset(Paths.UML_ASSET)
+
+    /** 内置的 ARM64 UML 内核流，供 stdin 流式落地用。 */
+    fun openUml(): java.io.InputStream? = openAsset(Paths.UML_ASSET)
 
     /**
      * 把内置资产直接写到 App 私有目录里的目标文件并加执行位。
@@ -125,8 +128,6 @@ class EmbeddedAssets(private val context: Context) {
         const val ARUN_ASSET = "arun"
         const val ARUN_MAN_ASSET = "arun.8.gz"
         const val ARUN_DOC_ZH_ASSET = "arun.zh.txt"
-        /** QEMU 运行时压缩包导出到 cacheDir 时的文件名（资产名走 Paths.QEMU_ASSET）。 */
-        const val QEMU_STAGE_NAME = "qemu-staged.tar.gz"
         private const val ABOX_ASSET_VERSION = "abox.version"
         private const val ARUN_ASSET_VERSION = "arun.version"
         private const val STAGE_NAME = "abox-staged"

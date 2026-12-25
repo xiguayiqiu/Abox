@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"abox/internal/i18n"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -80,7 +81,7 @@ func CleanupLegacyNet(l legacyNet) []string {
 		for _, args := range steps {
 			_ = runIptables(args...)
 		}
-		done = append(done, "iptables 链 "+chain)
+		done = append(done, i18n.T("iptables 链 ", "iptables chain ")+chain)
 	}
 	// nft 后端时代的表名叫 abox<i>
 	_ = exec.Command("nft", "delete", "table", "ip", chain).Run()

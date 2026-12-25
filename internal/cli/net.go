@@ -1,8 +1,8 @@
 package cli
 
 import (
+	"abox/internal/i18n"
 	"errors"
-	"fmt"
 	"strings"
 
 	"abox/internal/inst"
@@ -45,14 +45,14 @@ func netSpec(raw string, given bool) (string, error) {
 	case "none", "no", "off", "false", "0":
 		return inst.NetNone, nil
 	case "nwic", "isolated", "nat", "new":
-		return "", errors.New("独立网络空间（--net mode=nwic）已移除：veth + NAT + DNS 中继整条链路都不再支持。\n" +
-			"  实测的 ColorOS/OxygenOS 设备在 eBPF 层只承认应用 socket 的流量，容器 netns 出来的包\n" +
-			"  连本机投递都被丢，隔离出来的网络用不了。现在两种选择：\n" +
-			"    abox start ... -n 别名 -net    # 共享 Android 网络栈（能上网）\n" +
-			"    abox start ... -n 别名         # 只有 lo，出不去（省略 --net）")
+		return "", errors.New(i18n.T("独立网络空间（--net mode=nwic）已移除：veth + NAT + DNS 中继整条链路都不再支持。\n", "Independent network namespace (--net mode=nwic) has been removed: the whole veth + NAT + DNS relay chain is gone.\n") +
+			i18n.T("  实测的 ColorOS/OxygenOS 设备在 eBPF 层只承认应用 socket 的流量，容器 netns 出来的包\n", "  On tested ColorOS/OxygenOS devices, eBPF only accepts traffic from app sockets; packets from a container netns\n") +
+			i18n.T("  连本机投递都被丢，隔离出来的网络用不了。现在两种选择：\n", "  are dropped even for local delivery, so an isolated network is unusable. Two choices now:\n") +
+			i18n.T("    abox start ... -n 别名 -net    # 共享 Android 网络栈（能上网）\n", "    abox start ... -n <alias> -net    # shared Android network stack (internet works)\n") +
+			i18n.T("    abox start ... -n 别名         # 只有 lo，出不去（省略 --net）", "    abox start ... -n <alias>         # lo only, no internet (omit --net)"))
 	}
-	return "", fmt.Errorf("无法识别 --net 取值 %q；可选 --net（共享 Android 网络）、"+
-		"--net none（只有 lo），或整个省略", raw)
+	return "", i18n.Errorf("无法识别 --net 取值 %q；可选 --net（共享 Android 网络）、", "Unrecognized --net value %q; choose --net (shared Android network),"+
+		i18n.T("--net none（只有 lo），或整个省略", "--net none (lo only), or omit it entirely"), raw)
 }
 
 // netValue 是 --net 的 pflag 值类型。Type 报 "bool" 让帮助显示成裸 `--net`，
@@ -79,20 +79,20 @@ func (v *netValue) Type() string { return "bool" }
 func netLabel(mode string) string {
 	switch mode {
 	case inst.NetShared:
-		return "共享 Android 网络"
+		return i18n.T("共享 Android 网络", "Shared Android network")
 	case legacyNetMode:
-		return "旧版隔离网络（该模式已移除，停止后不再支持）"
+		return i18n.T("旧版隔离网络（该模式已移除，停止后不再支持）", "Legacy isolated network (mode removed, no longer supported after stop)")
 	}
-	return "无网络（仅 lo）"
+	return i18n.T("无网络（仅 lo）", "No network (lo only)")
 }
 
 // netLabelShort 给 ps 表格用。
 func netLabelShort(mode string) string {
 	switch mode {
 	case inst.NetShared:
-		return "共享"
+		return i18n.T("共享", "Shared")
 	case legacyNetMode:
-		return "旧隔离"
+		return i18n.T("旧隔离", "Legacy isolated")
 	}
-	return "无网络"
+	return i18n.T("无网络", "No network")
 }

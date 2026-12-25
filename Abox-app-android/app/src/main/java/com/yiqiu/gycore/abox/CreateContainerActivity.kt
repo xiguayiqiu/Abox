@@ -18,7 +18,7 @@ import com.yiqiu.gycore.abox.ui.theme.AboxTheme
  * 以前是容器页里的 AlertDialog，字段一多弹窗高度就不够用；整页后表单可以正常滚动，
  * 返回手势即取消。保存成功后把结果消息回传给容器页由它刷新列表并弹提示。
  */
-class CreateContainerActivity : AppCompatActivity() {
+class CreateContainerActivity : BaseActivity() {
 
     private val vm: AboxViewModel by viewModels()
 

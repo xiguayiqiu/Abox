@@ -10,7 +10,6 @@ import com.yiqiu.gycore.abox.core.Versions
 import com.yiqiu.gycore.abox.root.AboxBin
 import com.yiqiu.gycore.abox.root.RootShell
 import com.yiqiu.gycore.abox.root.describe
-import java.io.File
 
 /**
  * 把 APK 内置的 abox 二进制装到设备落点 `/data/local/abox/bin/abox`，再链进 root shell 的 PATH。
@@ -29,152 +28,6 @@ class Installer(
 ) {
 
     private fun log(session: String, kind: String, line: String) = logs.emit(session, kind, line)
-
-    /** APK 里有没有内置 QEMU 运行时（没跑 `make qemu` 的构建是 false）。 */
-    fun hasEmbeddedQemu(): Boolean = assets.hasQemu()
-
-    /**
-     * 把内置的 QEMU 运行时解到落点 [Paths.QEMU_ROOT]（`/data/local/abox/qemu`）。
-     *
-     * 资产不在包里时**不抛异常**：返回 fail，由界面显示「未内置 QEMU 运行时」并给出
-     * `make qemu` 的提示——一个可选资产的缺失不该让整个页面或安装流程崩掉。
-     *
-     * 落地顺序与 abox 二进制同一套：先导出到应用自己的 cacheDir（不需要 root），
-     * root 侧解到一个同盘的新目录，再用 `mv` 换目录。**不用 cp 覆盖**：正在跑的 QEMU
-     * 进程还指着旧 inode，原地覆盖会把它们变成 `(deleted)`；`mv` 只是换一个名字，
-     * 旧进程继续跑完，新启动的虚拟机用新的。
-     */
-    suspend fun installQemu(session: String = "qemu"): Outcome<String> {
-        val dst = Paths.QEMU_ROOT
-        log(session, "info", tr[R.string.vm_install_start, dst])
-        if (!assets.hasQemu()) {
-            log(session, "fail", tr[R.string.vm_install_not_embedded])
-            return Outcome.fail(tr[R.string.vm_install_not_embedded_hint])
-        }
-        val staged = assets.stageAsset(Paths.QEMU_ASSET, EmbeddedAssets.QEMU_STAGE_NAME)
-        if (staged == null) {
-            log(session, "fail", tr[R.string.vm_install_stage_failed])
-            return Outcome.fail(tr[R.string.vm_install_not_embedded_hint])
-        }
-        log(session, "info", tr[R.string.vm_install_staged, staged.length()])
-
-        var r = shell.run(qemuInstallScript(staged.absolutePath), 600)
-        if (r.failure == null && r.exitCode == 0 && r.stdout.contains("OK ")) {
-            staged.delete()
-            return finishQemu(session, r, dst)
-        }
-        // root 域读不到应用私有目录是实测过的失败（su 拿到的 SELinux 上下文没有这个权限）。
-        // 退一步用 su 的 stdin 把压缩包流式写进 /data 上的临时文件，再解它。
-        val why = r.failure?.let { describe(it) } ?: r.firstErrLine().ifEmpty { r.firstOutLine() }
-        log(session, "info", tr[R.string.vm_install_stream_fallback, why])
-        val stream = assets.openAsset(Paths.QEMU_ASSET)
-            ?: run {
-                staged.delete()
-                return Outcome.fail(tr[R.string.vm_install_not_embedded_hint])
-            }
-        val write = "mkdir -p ${Paths.quote(Paths.BIN_DIR)} && cat > ${Paths.quote(Paths.QEMU_TARBALL_TMP)}"
-        val w = stream.use { shell.runStreaming(write, it, 600) { } }
-        staged.delete()
-        if (w.failure != null || w.exitCode != 0) {
-            val msg = tr[R.string.vm_install_write_failed, w.failure?.let { describe(it) } ?: w.firstErrLine()]
-            log(session, "fail", msg)
-            return Outcome.fail(msg)
-        }
-        r = shell.run(qemuInstallScript(Paths.QEMU_TARBALL_TMP), 600)
-        shell.run("rm -f ${Paths.quote(Paths.QEMU_TARBALL_TMP)}", 15)
-        if (r.failure != null || r.exitCode != 0 || !r.stdout.contains("OK ")) {
-            val msg = tr[R.string.vm_install_failed, r.failure?.let { describe(it) } ?: r.firstOutLine()]
-            log(session, "fail", msg)
-            return Outcome.fail(msg)
-        }
-        return finishQemu(session, r, dst)
-    }
-
-    private fun finishQemu(session: String, r: com.yiqiu.gycore.abox.root.Exec, dst: String): Outcome<String> {
-        val out = (r.stdout + r.stderr).trim()
-        log(session, "ok", out.lineSequence().firstOrNull { it.startsWith("OK ") }.orEmpty())
-        val ver = out.lineSequence().firstOrNull { it.startsWith("VER ") }?.removePrefix("VER ")?.trim().orEmpty()
-        val msg = if (ver.isEmpty()) tr[R.string.vm_install_ok, dst] else tr[R.string.vm_install_ok_version, dst, ver]
-        log(session, "ok", msg)
-        return Outcome.ok(dst, msg)
-    }
-
-    /**
-     * 落地脚本：解到 `$R.new`，校验布局，再 `mv` 换目录。
-     *
-     * 布局以 Go 侧 `vm.FindRuntime` 为准：落点下面要有 `bin/qemu-system-x86_64` 或
-     * `bin/qemu-system-aarch64`。压缩包多包一层目录时把它提上来——`make qemu` 的打包
-     * 形态不该决定 abox 认不认得出运行时。
-     */
-    private fun qemuInstallScript(src: String): String = """
-S=${Paths.quote(src)}
-R=${Paths.quote(Paths.QEMU_ROOT)}
-NEW=${Paths.quote(Paths.QEMU_ROOT_NEW)}
-OLD=${Paths.quote(Paths.QEMU_ROOT_OLD)}
-rm -rf "${'$'}NEW" "${'$'}OLD" "${'$'}NEW.tmp"
-mkdir -p "${'$'}NEW" || { echo "FAIL mkdir"; exit 1; }
-tar -xzf "${'$'}S" -C "${'$'}NEW" 2>/dev/null || gzip -dc "${'$'}S" 2>/dev/null | tar -x -C "${'$'}NEW" || { echo "FAIL extract"; exit 1; }
-if [ ! -d "${'$'}NEW/bin" ]; then
-  for d in "${'$'}NEW"/*; do
-    [ -d "${'$'}d/bin" ] || continue
-    mv "${'$'}d" "${'$'}NEW.tmp" && rm -rf "${'$'}NEW" && mv "${'$'}NEW.tmp" "${'$'}NEW"
-    break
-  done
-fi
-[ -d "${'$'}NEW/bin" ] || { echo "FAIL layout: no bin/ under the archive"; exit 1; }
-if [ ! -f "${'$'}NEW/bin/qemu-system-x86_64" ] && [ ! -f "${'$'}NEW/bin/qemu-system-aarch64" ]; then
-  echo "FAIL nobin: neither qemu-system-x86_64 nor qemu-system-aarch64 in bin/"; exit 1
-fi
-chmod 755 "${'$'}NEW/bin" 2>/dev/null
-chmod 755 "${'$'}NEW"/bin/* 2>/dev/null
-[ -e "${'$'}R" ] && mv "${'$'}R" "${'$'}OLD"
-if ! mv "${'$'}NEW" "${'$'}R"; then
-  [ -e "${'$'}OLD" ] && mv "${'$'}OLD" "${'$'}R"
-  echo "FAIL swap"; exit 1
-fi
-rm -rf "${'$'}OLD"
-B="${'$'}(ls "${'$'}R"/bin/qemu-system-* 2>/dev/null | head -1)"
-if [ -n "${'$'}B" ]; then
-  V="${'$'}( "${'$'}B" --version 2>&1 | head -1 )"
-  [ -n "${'$'}V" ] && echo "VER ${'$'}V"
-fi
-echo "OK ${'$'}R"
-""".trimIndent()
-
-    /**
-     * 卸载 QEMU 运行时：删除 /data/local/abox/qemu（连同落地残留的临时目录）。
-     *
-     * 与 installQemu 互逆。删的是运行时目录，不是虚拟机：正在跑的 QEMU 进程已把代码
-     * 加载进内存，删目录不影响它继续跑，镜像也不动；但卸载后 `abox vm env` 就报
-     * 没有运行时，新虚拟机起不来。调用方（界面）负责在卸载前确认没有虚拟机在跑，
-     * 这里只做删除本身，每一步写进 LogBus 便于排查。
-     */
-    suspend fun uninstallQemu(session: String = "qemu"): Outcome<String> {
-        val dst = Paths.QEMU_ROOT
-        log(session, "info", tr[R.string.vm_uninstall_start, dst])
-        val script = """
-R=${Paths.quote(Paths.QEMU_ROOT)}
-NEW=${Paths.quote(Paths.QEMU_ROOT_NEW)}
-OLD=${Paths.quote(Paths.QEMU_ROOT_OLD)}
-TMP=${Paths.quote(Paths.QEMU_TARBALL_TMP)}
-if [ ! -e "${'$'}R" ] && [ ! -e "${'$'}NEW" ] && [ ! -e "${'$'}OLD" ] && [ ! -e "${'$'}TMP" ]; then
-  echo "NOTINSTALLED"; exit 1
-fi
-rm -rf "${'$'}R" "${'$'}NEW" "${'$'}OLD" "${'$'}TMP"
-[ -e "${'$'}R" ] || [ -e "${'$'}NEW" ] || [ -e "${'$'}OLD" ] && { echo "FAIL leftover"; exit 1; }
-echo "OK ${'$'}R"
-""".trimIndent()
-        val r = shell.run(script, 60)
-        val out = (r.stdout + r.stderr).trim()
-        if (r.failure != null || r.exitCode != 0 || !r.stdout.contains("OK ")) {
-            val msg = tr[R.string.vm_uninstall_failed, r.failure?.let { describe(it) } ?: out]
-            log(session, "fail", msg)
-            return Outcome.fail(msg)
-        }
-        val msg = tr[R.string.vm_uninstall_ok, dst]
-        log(session, "ok", msg)
-        return Outcome.ok(dst, msg)
-    }
 
     /**
      * 把内置的 arun 装进一个 rootfs 目录，并放好自启入口。
@@ -239,6 +92,28 @@ echo "OK ${'$'}V"
         // 回给界面的是版本号本身而不是脚本原文（"OK 0.1.0" / "SKIP already 0.1.0"）：
         // 卡片上要显示的是「装好了，版本 0.1.0」，不是让我再猜一次脚本格式
         return Outcome.ok(want)
+    }
+
+    /**
+     * 让 arun 休息：停用 `/etc/abox.init.d/00-arun`（改名成 `.disabled`，可恢复），
+     * 由发行版原版服务管理器接管。不删 arun 二进制与用户服务定义。
+     */
+    suspend fun disableArun(rootfs: String, session: String = "install"): Outcome<String> {
+        if (rootfs.isEmpty()) return Outcome.fail(tr[R.string.abox_rootfs_missing])
+        val q = Paths.quote("$rootfs/etc/abox.init.d/00-arun")
+        val script = """
+if [ -f $q ]; then
+  mv -f $q $q.disabled && echo "DISABLED 00-arun"
+else
+  echo "ALREADY"
+fi
+"""
+        val r = shell.run(script, 30)
+        val out = (r.stdout + r.stderr).trim()
+        log(session, if (r.ok) "ok" else "fail", "停用 arun（$rootfs）: $out")
+        if (r.failure != null) return Outcome.fail(describe(r.failure))
+        if (!r.ok) return Outcome.fail(out.take(120))
+        return Outcome.ok(out)
     }
 
     /** 检查 root、落点二进制、PATH 链接与旧模块残留。 */
@@ -425,8 +300,69 @@ exit 0
         val legacy = cleanupLegacyModule(session)
         if (!legacy.ok) log(session, "info", legacy.error ?: "")
         installBootScript(session)
+        // 内置 UML 内核随 abox 一起落地；缺资产或落地失败不影响 abox 本体安装。
+        val uml = installUmlKernel(session)
+        if (!uml.ok) log(session, "info", uml.error ?: "")
         log(session, "ok", msg)
         return Outcome.ok(dst, msg)
+    }
+
+    /**
+     * 把 APK 内置的 ARM64 UML 内核装到 [Paths.UML_KERNEL]。
+     *
+     * 用 stdin 流式写同目录临时文件再 `mv -f`：不依赖 root 读取应用私有目录，
+     * 也不原地覆盖正在被 UML 实例使用的内核文件。
+     */
+    suspend fun installUmlKernel(session: String = "install"): Outcome<String> {
+        if (!assets.hasUml()) return Outcome.fail("uml kernel asset missing")
+        val stream = assets.openUml() ?: return Outcome.fail("uml kernel asset unreadable")
+        val dir = Paths.quote(Paths.UML_ROOT)
+        val dst = Paths.quote(Paths.UML_KERNEL)
+        val tmp = Paths.quote("${Paths.UML_KERNEL}.new")
+        val script = "mkdir -p $dir && cat > $tmp && chmod 755 $tmp && mv -f $tmp $dst"
+        val r = stream.use { shell.runStreaming(script, it, 600) { } }
+        if (r.failure != null || r.exitCode != 0) {
+            val why = r.failure?.let { describe(it) } ?: r.firstErrLine()
+            log(session, "fail", "uml kernel: $why")
+            return Outcome.fail("uml kernel: $why")
+        }
+        log(session, "ok", "uml kernel: ${Paths.UML_KERNEL}")
+        return Outcome.ok(Paths.UML_KERNEL)
+    }
+
+    /**
+     * 把 APK 内置的 ARM64 UML 内核装进容器 rootfs 的 `/boot/linux.uml`。
+     *
+     * UML 模式启动时宿主直接执行容器里的这份内核（见 Go 侧
+     * `uml.EnsureKernelInRootfs`），容器里也能看到自己的 `/boot/linux.uml`。
+     * 版本标记与内核同目录：版本没变就跳过，避免每次建/改方案都重写 90MB。
+     * 缺资产或落地失败只记日志，不拦容器创建；启动时 Go 侧还会兜底补一次。
+     */
+    suspend fun installUmlKernelToRootfs(rootfs: String, session: String = "install"): Outcome<String> {
+        if (rootfs.isEmpty()) return Outcome.fail(tr[R.string.abox_rootfs_missing])
+        if (!assets.hasUml()) return Outcome.fail("uml kernel asset missing")
+        val dst = "$rootfs/boot/linux.uml"
+        val version = assets.version().ifEmpty { "unknown" }
+        val check = shell.run(
+            "B=${Paths.quote(dst)}; VF=${Paths.quote("$dst.version")}; WANT=${Paths.quote(version)}; " +
+                "[ -x \"${'$'}B\" ] && [ -f \"${'$'}VF\" ] && [ \"${'$'}(cat \"${'$'}VF\")\" = \"${'$'}WANT\" ] && echo SKIP",
+            20,
+        )
+        if (check.stdout.contains("SKIP")) return Outcome.ok(dst)
+        val stream = assets.openUml() ?: return Outcome.fail("uml kernel asset unreadable")
+        val dir = Paths.quote("$rootfs/boot")
+        val target = Paths.quote(dst)
+        val tmp = Paths.quote("$dst.new")
+        val script = "mkdir -p $dir && cat > $tmp && chmod 755 $tmp && mv -f $tmp $target && " +
+            "printf '%s\\n' ${Paths.quote(version)} > ${Paths.quote("$dst.version")}"
+        val r = stream.use { shell.runStreaming(script, it, 600) { } }
+        if (r.failure != null || r.exitCode != 0) {
+            val why = r.failure?.let { describe(it) } ?: r.firstErrLine()
+            log(session, "fail", "uml kernel ($dst): $why")
+            return Outcome.fail("uml kernel ($dst): $why")
+        }
+        log(session, "ok", "uml kernel: $dst")
+        return Outcome.ok(dst)
     }
 
     /**

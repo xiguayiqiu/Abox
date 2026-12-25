@@ -18,7 +18,7 @@ import com.yiqiu.gycore.abox.ui.theme.AboxTheme
  * alias 与服务名由 Intent 传入——这一页不列表，只显示一条服务的日志，
  * 标题直接是「日志 · <服务名>」，不需要再点一层弹窗。
  */
-class ServiceLogActivity : AppCompatActivity() {
+class ServiceLogActivity : BaseActivity() {
 
     private val vm: AboxViewModel by viewModels()
 
@@ -27,9 +27,10 @@ class ServiceLogActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         val alias = intent.getStringExtra(EXTRA_ALIAS).orEmpty()
         val service = intent.getStringExtra(EXTRA_SERVICE).orEmpty()
+        val nativeInit = intent.getBooleanExtra(EXTRA_NATIVE_INIT, false)
         setContent {
             AboxTheme(themeMode = vm.settings.value.theme, themeColor = vm.settings.value.themeColor) {
-                ServiceLogScreen(vm = vm, alias = alias, service = service, onBack = { finish() })
+                ServiceLogScreen(vm = vm, alias = alias, service = service, nativeInit = nativeInit, onBack = { finish() })
             }
         }
     }
@@ -37,10 +38,12 @@ class ServiceLogActivity : AppCompatActivity() {
     companion object {
         private const val EXTRA_ALIAS = "alias"
         private const val EXTRA_SERVICE = "service"
+        private const val EXTRA_NATIVE_INIT = "native_init"
 
-        fun intent(context: Context, alias: String, service: String): Intent =
+        fun intent(context: Context, alias: String, service: String, nativeInit: Boolean = false): Intent =
             Intent(context, ServiceLogActivity::class.java)
                 .putExtra(EXTRA_ALIAS, alias)
                 .putExtra(EXTRA_SERVICE, service)
+                .putExtra(EXTRA_NATIVE_INIT, nativeInit)
     }
 }

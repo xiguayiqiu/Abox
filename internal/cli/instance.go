@@ -2,6 +2,7 @@ package cli
 
 import (
 	"abox/internal/daemon"
+	"abox/internal/i18n"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,18 +34,18 @@ func newExecCmd() *cobra.Command {
 		colsFlag int
 	)
 	cmd := &cobra.Command{
-		Use:     "exec -n <别名> -- <命令> [参数...]",
+		Use:     i18n.T("exec -n <别名> -- <命令> [参数...]", "exec -n <alias> -- <command> [args...]"),
 		Aliases: []string{"e"},
-		Short:   "在已启动的实例里执行命令",
-		Long: `在实例里执行一条命令，输出走 stdout/stderr，退出码原样透传。
+		Short:   i18n.T("在已启动的实例里执行命令", "Execute a command in a running instance"),
+		Long: i18n.T(`在实例里执行一条命令，输出走 stdout/stderr，退出码原样透传。
 
 也支持 PRD 写法 abox -n <别名> exec=<命令> [参数...]，两种写法等价。
-命令整体被引号包成一段、或含管道与重定向时，交给容器内的 /bin/sh -c 执行。`,
-		Example: `  abox -n ubuntu exec=uname -a
+命令整体被引号包成一段、或含管道与重定向时，交给容器内的 /bin/sh -c 执行。`, "Runs a command inside an instance; output goes to stdout/stderr and the exit code is passed through.\n\nThe PRD form abox -n <alias> exec=<command> [args...] is also supported and equivalent.\nWhen the command is quoted as one string or contains pipes/redirection, it is run through /bin/sh -c inside the container."),
+		Example: i18n.T(`  abox -n ubuntu exec=uname -a
   abox -n ubuntu exec='cat /etc/os-release | head -3'
   abox exec -n ubuntu -- ls -la /root
   abox -n ubuntu exec='ps aux' -j          # 单行 JSON，给网站和 App 用
-  abox -n ubuntu exec='echo hi' --tty      # 需要伪终端的程序`,
+  abox -n ubuntu exec='echo hi' --tty      # 需要伪终端的程序`, "  abox -n ubuntu exec=uname -a\n  abox -n ubuntu exec='cat /etc/os-release | head -3'\n  abox exec -n ubuntu -- ls -la /root\n  abox -n ubuntu exec='ps aux' -j          # single-line JSON for websites and apps\n  abox -n ubuntu exec='echo hi' --tty      # programs that need a pseudo-terminal"),
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := needName(name, cmd); err != nil {
@@ -52,7 +53,7 @@ func newExecCmd() *cobra.Command {
 			}
 			argv := buildArgv(args, cmd.ArgsLenAtDash())
 			if len(argv) == 0 {
-				return errors.New("需要命令，例如 abox -n ubuntu exec=uname -a")
+				return errors.New(i18n.T("需要命令，例如 abox -n ubuntu exec=uname -a", "a command is required, e.g. abox -n ubuntu exec=uname -a"))
 			}
 			if err := validSize("rows", rowsFlag); err != nil {
 				return err
@@ -76,12 +77,12 @@ func newExecCmd() *cobra.Command {
 		},
 	}
 	nameFlag(cmd, &name)
-	cmd.Flags().IntVar(&rowsFlag, "rows", 0, "窗口行数（管道客户端用得上；默认问自己的终端）")
-	cmd.Flags().IntVar(&colsFlag, "cols", 0, "窗口列数（同上）")
-	cmd.Flags().BoolVarP(&jsonOut, "json", "j", false, "输出单个 JSON 对象（含 stdout/stderr/code）")
-	cmd.Flags().BoolVar(&tty, "tty", false, "给命令一个伪终端")
-	cmd.Flags().StringVar(&cwd, "cwd", "", "容器内工作目录（默认 /）")
-	cmd.Flags().StringArrayVar(&env, "env", nil, "附加环境变量 KEY=VALUE，可重复")
+	cmd.Flags().IntVar(&rowsFlag, "rows", 0, i18n.T("窗口行数（管道客户端用得上；默认问自己的终端）", "terminal rows (for piped clients; defaults to querying your own terminal)"))
+	cmd.Flags().IntVar(&colsFlag, "cols", 0, i18n.T("窗口列数（同上）", "terminal columns (same as above)"))
+	cmd.Flags().BoolVarP(&jsonOut, "json", "j", false, i18n.T("输出单个 JSON 对象（含 stdout/stderr/code）", "output a single JSON object (with stdout/stderr/code)"))
+	cmd.Flags().BoolVar(&tty, "tty", false, i18n.T("给命令一个伪终端", "allocate a pseudo-terminal for the command"))
+	cmd.Flags().StringVar(&cwd, "cwd", "", i18n.T("容器内工作目录（默认 /）", "working directory inside the container (default /)"))
+	cmd.Flags().StringArrayVar(&env, "env", nil, i18n.T("附加环境变量 KEY=VALUE，可重复", "extra environment variable KEY=VALUE, repeatable"))
 	return cmd
 }
 
@@ -96,20 +97,20 @@ func newEnterCmd() *cobra.Command {
 		colsFlag int
 	)
 	cmd := &cobra.Command{
-		Use:     "enter -n <别名>",
+		Use:     i18n.T("enter -n <别名>", "enter -n <alias>"),
 		Aliases: []string{"in"},
-		Short:   "进入实例的 shell 提示符",
-		Long: `接上（或新建）实例的主交互会话，会话号固定为 0。
+		Short:   i18n.T("进入实例的 shell 提示符", "Enter the instance's shell prompt"),
+		Long: i18n.T(`接上（或新建）实例的主交互会话，会话号固定为 0。
 
 退出 shell 或按 Ctrl-D 只会离开终端，实例本身继续运行；
 再执行一次同样的命令就会接回同一个会话，并回放最近的输出。
 
 默认以实例启动时的默认用户（abox start 的 -u）登录；用 -u 可以换成容器里的
-另一个账号（或数字 uid），只对这一次会话生效，不改变实例默认。`,
-		Example: `  abox -n ubuntu enter
+另一个账号（或数字 uid），只对这一次会话生效，不改变实例默认。`, "Attaches to (or creates) the instance's main interactive session, fixed at session id 0.\n\nExiting the shell or pressing Ctrl-D only leaves the terminal; the instance keeps running;\nrunning the same command again reconnects to the same session and replays recent output.\n\nBy default it logs in as the instance's default user (-u of abox start); use -u to switch to\nanother account in the container (or a numeric uid) for this session only, without changing the instance default."),
+		Example: i18n.T(`  abox -n ubuntu enter
   abox enter -n ubuntu --shell zsh
   abox enter -n ubuntu -u alice     # 以容器里的 alice 登录
-  abox -n ubuntu shell 3     # 另开一个会话，互不干扰`,
+  abox -n ubuntu shell 3     # 另开一个会话，互不干扰`, "  abox -n ubuntu enter\n  abox enter -n ubuntu --shell zsh\n  abox enter -n ubuntu -u alice     # log in as alice in the container\n  abox -n ubuntu shell 3     # open another independent session"),
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := needName(name, cmd); err != nil {
@@ -134,11 +135,11 @@ func newEnterCmd() *cobra.Command {
 		},
 	}
 	nameFlag(cmd, &name)
-	cmd.Flags().StringVar(&session, "session", "0", "会话号（默认 0，即主会话）")
-	cmd.Flags().IntVar(&rowsFlag, "rows", 0, "窗口行数（管道客户端用得上；默认问自己的终端）")
-	cmd.Flags().IntVar(&colsFlag, "cols", 0, "窗口列数（同上）")
-	cmd.Flags().StringVar(&shell, "shell", "", "本次会话使用的 shell，默认按实例元数据或容器内探测")
-	cmd.Flags().StringVarP(&user, "user", "u", "", "以容器里的这个账号登录（用户名或数字 uid；空 = 实例默认用户）")
+	cmd.Flags().StringVar(&session, "session", "0", i18n.T("会话号（默认 0，即主会话）", "session id (default 0, the main session)"))
+	cmd.Flags().IntVar(&rowsFlag, "rows", 0, i18n.T("窗口行数（管道客户端用得上；默认问自己的终端）", "terminal rows (for piped clients; defaults to querying your own terminal)"))
+	cmd.Flags().IntVar(&colsFlag, "cols", 0, i18n.T("窗口列数（同上）", "terminal columns (same as above)"))
+	cmd.Flags().StringVar(&shell, "shell", "", i18n.T("本次会话使用的 shell，默认按实例元数据或容器内探测", "shell for this session, default from instance metadata or container detection"))
+	cmd.Flags().StringVarP(&user, "user", "u", "", i18n.T("以容器里的这个账号登录（用户名或数字 uid；空 = 实例默认用户）", "log in as this account in the container (username or numeric uid; empty = instance default user)"))
 	return cmd
 }
 
@@ -151,16 +152,16 @@ func newShellCmd() *cobra.Command {
 		colsFlag int
 	)
 	cmd := &cobra.Command{
-		Use:     "shell [会话号] -n <别名>",
+		Use:     i18n.T("shell [会话号] -n <别名>", "shell [session id] -n <alias>"),
 		Aliases: []string{"sh"},
-		Short:   "建立或接回一个交互式 shell 会话",
-		Long: `建立或接回交互式 shell 会话，会话号缺省为 1。
+		Short:   i18n.T("建立或接回一个交互式 shell 会话", "Create or reconnect to an interactive shell session"),
+		Long: i18n.T(`建立或接回交互式 shell 会话，会话号缺省为 1。
 
 同一个会话号只有一个 shell：客户端断开后它继续运行，重连时会回放最近的输出
-（上限 256KB），适合在多个终端之间来回切，或者接上被 ssh 掉线打断的会话。`,
-		Example: `  abox -n ubuntu shell        # 会话 1
+（上限 256KB），适合在多个终端之间来回切，或者接上被 ssh 掉线打断的会话。`, "Creates or reconnects to an interactive shell session, defaulting to session id 1.\n\nThere is only one shell per session id: it keeps running after the client disconnects, and replays recent output on reconnect\n(up to 256KB), handy for switching between terminals or resuming a session dropped by ssh."),
+		Example: i18n.T(`  abox -n ubuntu shell        # 会话 1
   abox -n ubuntu shell 2      # 会话 2
-  abox -n ubuntu shell 2      # 再次执行：接回会话 2 并回放历史`,
+  abox -n ubuntu shell 2      # 再次执行：接回会话 2 并回放历史`, "  abox -n ubuntu shell        # session 1\n  abox -n ubuntu shell 2      # session 2\n  abox -n ubuntu shell 2      # again: reconnect to session 2 and replay history"),
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := needName(name, cmd); err != nil {
@@ -169,7 +170,7 @@ func newShellCmd() *cobra.Command {
 			id := "1"
 			if len(args) == 1 {
 				if !isNum(args[0]) {
-					return fmt.Errorf("会话号必须是数字，收到 %q", args[0])
+					return i18n.Errorf("会话号必须是数字，收到 %q", "session id must be a number, got %q", args[0])
 				}
 				id = args[0]
 			}
@@ -192,9 +193,9 @@ func newShellCmd() *cobra.Command {
 		},
 	}
 	nameFlag(cmd, &name)
-	cmd.Flags().StringVar(&shell, "shell", "", "本次会话使用的 shell，默认按实例元数据或容器内探测")
-	cmd.Flags().IntVar(&rowsFlag, "rows", 0, "窗口行数（管道客户端用得上；默认问自己的终端）")
-	cmd.Flags().IntVar(&colsFlag, "cols", 0, "窗口列数（同上）")
+	cmd.Flags().StringVar(&shell, "shell", "", i18n.T("本次会话使用的 shell，默认按实例元数据或容器内探测", "shell for this session, default from instance metadata or container detection"))
+	cmd.Flags().IntVar(&rowsFlag, "rows", 0, i18n.T("窗口行数（管道客户端用得上；默认问自己的终端）", "terminal rows (for piped clients; defaults to querying your own terminal)"))
+	cmd.Flags().IntVar(&colsFlag, "cols", 0, i18n.T("窗口列数（同上）", "terminal columns (same as above)"))
 	return cmd
 }
 
@@ -207,13 +208,13 @@ func newResizeCmd() *cobra.Command {
 		cols    int
 	)
 	cmd := &cobra.Command{
-		Use:   "resize -n <别名> --rows <行> --cols <列>",
-		Short: "把窗口尺寸同步给正在运行的会话",
-		Long: `改一个在跑的交互会话的窗口大小：容器内会收到 SIGWINCH，vim 这类全屏程序自己重画。
+		Use:   i18n.T("resize -n <别名> --rows <行> --cols <列>", "resize -n <alias> --rows <rows> --cols <cols>"),
+		Short: i18n.T("把窗口尺寸同步给正在运行的会话", "Sync the terminal size to a running session"),
+		Long: i18n.T(`改一个在跑的交互会话的窗口大小：容器内会收到 SIGWINCH，vim 这类全屏程序自己重画。
 
 终端 App 与网页终端都是管道客户端，abox 问不到它们的真实尺寸；建会话时用
-` + "`--rows/--cols`" + `，之后尺寸变了（转屏、软键盘弹出、捏合字号）就用这条命令跟上。
-不带这两个开关时不会去猜终端尺寸——那是没有意义的 80x24。`,
+`, "Changes the terminal size of a running interactive session: the container receives SIGWINCH and full-screen programs like vim redraw.\n\nTerminal apps and web terminals are pipe clients, so abox cannot query their real size; pass it when creating a session with\n") + "`--rows/--cols`" + i18n.T(`，之后尺寸变了（转屏、软键盘弹出、捏合字号）就用这条命令跟上。
+不带这两个开关时不会去猜终端尺寸——那是没有意义的 80x24。`, ", and use this command whenever the size changes (rotation, soft keyboard, pinch zoom).\nWithout these flags abox does not guess the terminal size — a meaningless 80x24."),
 		Example: `  abox -n ubuntu resize --rows 54 --cols 108
   abox -n ubuntu resize --session 2 --rows 54 --cols 108`,
 		Args: cobra.NoArgs,
@@ -222,16 +223,16 @@ func newResizeCmd() *cobra.Command {
 				return err
 			}
 			if rows < 1 || rows > maxSessionSize || cols < 1 || cols > maxSessionSize {
-				return fmt.Errorf("--rows 与 --cols 需要在 1-%d 之间，收到 rows=%d cols=%d",
+				return i18n.Errorf("--rows 与 --cols 需要在 1-%d 之间，收到 rows=%d cols=%d", "--rows and --cols must be between 1 and %d, got rows=%d cols=%d",
 					maxSessionSize, rows, cols)
 			}
 			return daemon.ResizeSession(name, session, cols, rows)
 		},
 	}
 	nameFlag(cmd, &name)
-	cmd.Flags().StringVar(&session, "session", "0", "会话号（默认 0，即 enter 的主会话）")
-	cmd.Flags().IntVar(&rows, "rows", 0, "窗口行数（必填）")
-	cmd.Flags().IntVar(&cols, "cols", 0, "窗口列数（必填）")
+	cmd.Flags().StringVar(&session, "session", "0", i18n.T("会话号（默认 0，即 enter 的主会话）", "session id (default 0, the main enter session)"))
+	cmd.Flags().IntVar(&rows, "rows", 0, i18n.T("窗口行数（必填）", "terminal rows (required)"))
+	cmd.Flags().IntVar(&cols, "cols", 0, i18n.T("窗口列数（必填）", "terminal columns (required)"))
 	return cmd
 }
 
@@ -245,7 +246,7 @@ func validSize(kind string, v int) error {
 		return nil
 	}
 	if v < 0 || v > maxSessionSize {
-		return fmt.Errorf("--%s 需要在 1-%d 之间，收到 %d", kind, maxSessionSize, v)
+		return i18n.Errorf("--%s 需要在 1-%d 之间，收到 %d", "--%s must be between 1 and %d, got %d", kind, maxSessionSize, v)
 	}
 	return nil
 }
@@ -295,12 +296,12 @@ func dialSession(name string) (*wire.Conn, error) {
 	c, err := net.DialTimeout("unix", sock, 2*time.Second)
 	if err != nil {
 		if m, lerr := inst.Load(name); lerr != nil {
-			return nil, fmt.Errorf("没有别名 %q 的实例（abox ps 看已有实例）；"+
-				"启动：abox start -r <rootfs 目录> -n %s\n%s", name, name, strings.Join(stateDirNotes(), "\n"))
+			return nil, i18n.Errorf("没有别名 %q 的实例（abox ps 看已有实例）；", "no instance with alias %q (see abox ps for existing instances);"+
+				i18n.T("启动：abox start -r <rootfs 目录> -n %s\n%s", "Start with: abox start -r <rootfs directory> -n %s\n%s"), name, name, strings.Join(stateDirNotes(), "\n"))
 		} else if !m.Running() {
-			return nil, fmt.Errorf("实例 %q 已停止；先 abox start -r %s -n %s", name, m.Image, name)
+			return nil, i18n.Errorf("实例 %q 已停止；先 abox start -r %s -n %s", "Instance %q is stopped; start it first: abox start -r %s -n %s", name, m.Image, name)
 		}
-		return nil, fmt.Errorf("实例 %q 在运行，但连不上它的会话进程: %w", name, err)
+		return nil, i18n.Errorf("实例 %q 在运行，但连不上它的会话进程: %w", "Instance %q is running, but cannot connect to its session process: %w", name, err)
 	}
 	return wire.NewConn(c), nil
 }
@@ -321,7 +322,7 @@ func sessionOp(name string, req wire.Request, jsonOut bool) int {
 	}
 	ev, err := conn.ReadEvent()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "abox: 会话启动失败: %v\n", err)
+		i18n.Fprintf(os.Stderr, "abox: 会话启动失败: %v\n", "abox: failed to start session: %v\n", err)
 		return 1
 	}
 	if ev.Kind == wire.KindError {
@@ -402,14 +403,14 @@ func sessionOp(name string, req wire.Request, jsonOut bool) int {
 			return code
 		case err := <-readErr:
 			if !errors.Is(err, io.EOF) {
-				fmt.Fprintf(os.Stderr, "abox: 连接中断: %v\n", err)
+				i18n.Fprintf(os.Stderr, "abox: 连接中断: %v\n", "abox: connection interrupted: %v\n", err)
 			}
 			if jsonOut {
 				printJSON(wire.Event{Kind: wire.KindExit, Code: code}, outBuf, errBuf, time.Since(start))
 			}
 			return code
 		case <-sessionCap.C:
-			fmt.Fprintln(os.Stderr, "abox: 会话超过 24 小时未结束，主动断开")
+			fmt.Fprintln(os.Stderr, i18n.T("abox: 会话超过 24 小时未结束，主动断开", "abox: session has been open over 24 hours, disconnecting"))
 			return code
 		}
 	}

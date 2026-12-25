@@ -20,7 +20,7 @@ import com.yiqiu.gycore.abox.ui.theme.AboxTheme
  * 条目靠问题的字符串资源 id 传进来（[EXTRA_TOPIC]），不靠列表下标：
  * 下标会随条目增删改序而错位，资源 id 至少在同一版 APK 里是自洽的。
  */
-class HelpDetailActivity : AppCompatActivity() {
+class HelpDetailActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()

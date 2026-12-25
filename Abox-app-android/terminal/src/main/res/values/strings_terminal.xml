@@ -10,6 +10,9 @@
     <string name="no_root">This app needs root to reach ABox instances. Install Magisk / APatch / KernelSU and grant access first.</string>
     <string name="no_abox">There is no abox binary on this device yet. Finish the installation in Abox first.</string>
     <string name="fit">Fit</string>
+    <string name="soft_keyboard">Soft keyboard</string>
+    <string name="soft_keyboard_on">Soft keyboard on</string>
+    <string name="soft_keyboard_off">Soft keyboard off</string>
     <string name="paste">Paste</string>
     <string name="reconnect">Reconnect</string>
     <string name="close">Close</string>

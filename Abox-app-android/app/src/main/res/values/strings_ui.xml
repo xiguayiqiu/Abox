@@ -216,6 +216,8 @@
     <string name="containers_f_dns">DNS (optional, comma separated)</string>
     <string name="containers_f_mem">Memory (UML)</string>
     <string name="containers_f_mem_range">%1$d–%2$d MiB</string>
+    <string name="containers_f_cpus">CPU cores (UML)</string>
+    <string name="containers_f_cpus_value">%1$d</string>
     <string name="containers_f_user">User</string>
     <string name="containers_f_ports">Exposed ports (host:container)</string>
     <string name="containers_ports_ph">8080 or 2222:22</string>

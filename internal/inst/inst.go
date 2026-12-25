@@ -180,6 +180,9 @@ type Meta struct {
 	Mode string `json:"mode,omitempty"`
 	// MemMb 是 UML 客户机内存（MiB），0 表示未指定、退回默认 512M。只对 UML 有意义。
 	MemMb int `json:"mem_mb,omitempty"`
+	// Cpus 是 UML 客户机 CPU 核数（传给内核 ncpus=），0 表示未指定、
+	// 由 SMP 内核按 clamp(host-1, 1, NR_CPUS) 自行决定。只对 UML 有意义。
+	Cpus int `json:"cpus,omitempty"`
 	// UmlKernel 是 --uml-kernel 指定的 UML 内核路径（绝对路径）。只对 UML 有意义；
 	// 留空时按默认顺序查找容器 /boot/linux.uml 与全局安装的内核。
 	UmlKernel string `json:"uml_kernel,omitempty"`

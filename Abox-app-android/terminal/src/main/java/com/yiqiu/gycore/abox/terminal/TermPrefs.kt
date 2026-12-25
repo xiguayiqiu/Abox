@@ -173,6 +173,16 @@ class TermPrefs(context: Context) {
             .putString(KEY_VOLUME_KEYS, if (v in VOLUME_KEY_MODES) v else VOLUME_FUNCTION)
             .apply()
 
+    /**
+     * 软键盘开关（终端顶栏按钮）：
+     * - true：用户手动允许软键盘，忽略「外接 / scrcpy / adb 键盘」抑制，触摸终端任意处即弹软键盘；
+     * - false（默认）：交由 [ExternalKeyboard] 自动判定，接了物理键盘或刚用过 adb 时不弹。
+     * 持久化，避免每次重进终端都要重新打开。
+     */
+    var softKeyboardEnabled: Boolean
+        get() = sp.getBoolean("soft_keyboard_enabled", false)
+        set(v) = sp.edit().putBoolean("soft_keyboard_enabled", v).apply()
+
     /** 滚动行上限（回滚缓冲）。 */
     var scrollback: Int
         get() = sp.getInt("scrollback", 2000)

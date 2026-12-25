@@ -59,6 +59,13 @@
             </LinearLayout>
 
             <ImageButton
+                android:id="@+id/btn_keyboard"
+                style="@style/TermActionIcon"
+                android:src="@drawable/ic_keyboard"
+                android:tint="@color/term_keyboard_tint"
+                android:contentDescription="@string/soft_keyboard" />
+
+            <ImageButton
                 android:id="@+id/btn_mirror"
                 style="@style/TermActionIcon"
                 android:src="@drawable/ic_mirror"

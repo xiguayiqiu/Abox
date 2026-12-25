@@ -41,6 +41,7 @@ func newStartCmd() *cobra.Command {
 		nativeInit bool
 		memStr     string
 		memMb      int
+		cpus       int
 		umlKernel  string
 		waitFor    time.Duration
 	)
@@ -69,7 +70,8 @@ Android 上先 su，PC 上用 sudo。
   abox start -r /data/adb/abox/alpine-rootfs -n alpine --open-dev            # 硬件连接：共享 Android 的 /dev
   abox start -r /data/adb/abox/alpine-rootfs -n alpine --uml                # User-Mode Linux 模式
   abox start -r /data/adb/abox/alpine-rootfs -n alpine --uml --uml-kernel /data/local/abox/linux.uml  # 指定自定义 UML 内核
-  abox start -r /data/adb/abox/alpine-rootfs -n alpine -x 'runsvdir -P /etc/sv'  # 就绪后自动起程序`, "  abox rootfs alpine.tar.gz /data/adb/abox/alpine-rootfs   # unpack a rootfs directory first\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine\n  abox start /data/adb/abox/alpine-rootfs -n alpine -net    # positional argument works too\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine -s /sdcard -s /data/x:/mnt/x\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine bash # specify interactive shell\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine -u nobody  # run session as nobody by default\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine --net -fd 8080,3000  # declare exposed ports\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine --uml --net -fd 2222:22  # host 2222 → container 22\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine --net --open-net      # global open: LAN reaches all ports\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine --open-dev            # hardware access: share Android's /dev\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine --uml                # User-Mode Linux mode\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine --uml --uml-kernel /data/local/abox/linux.uml  # custom UML kernel\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine -x 'runsvdir -P /etc/sv'  # auto-start a program once ready"),
+  abox start -r /data/adb/abox/alpine-rootfs -n alpine --uml --cpus 4       # 指定 UML 客户机 CPU 核数
+  abox start -r /data/adb/abox/alpine-rootfs -n alpine -x 'runsvdir -P /etc/sv'  # 就绪后自动起程序`, "  abox rootfs alpine.tar.gz /data/adb/abox/alpine-rootfs   # unpack a rootfs directory first\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine\n  abox start /data/adb/abox/alpine-rootfs -n alpine -net    # positional argument works too\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine -s /sdcard -s /data/x:/mnt/x\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine bash # specify interactive shell\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine -u nobody  # run session as nobody by default\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine --net -fd 8080,3000  # declare exposed ports\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine --uml --net -fd 2222:22  # host 2222 → container 22\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine --net --open-net      # global open: LAN reaches all ports\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine --open-dev            # hardware access: share Android's /dev\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine --uml                # User-Mode Linux mode\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine --uml --uml-kernel /data/local/abox/linux.uml  # custom UML kernel\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine --uml --cpus 4       # UML guest CPU cores\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine -x 'runsvdir -P /etc/sv'  # auto-start a program once ready"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			mode := netDefaultWhenAbsent
 			if cmd.Flags().Changed("net") {
@@ -116,6 +118,14 @@ Android 上先 su，PC 上用 sudo。
 					return err
 				}
 			}
+			if cpus > 0 {
+				if !umlMode {
+					return errors.New(i18n.T("--cpus 只对 UML 模式有效（需搭配 --uml）", "--cpus only applies to UML mode (use with --uml)"))
+				}
+				if err := uml.ValidateCpus(cpus); err != nil {
+					return err
+				}
+			}
 			if umlKernel != "" {
 				if !umlMode {
 					return errors.New(i18n.T("--uml-kernel 只对 UML 模式有效（需搭配 --uml）", "--uml-kernel only applies to UML mode (use with --uml)"))
@@ -125,7 +135,7 @@ Android 上先 su，PC 上用 sudo。
 					return err
 				}
 			}
-			return startInstance(name, source, mode, shares, shellArg, user, normalized, ports, init, noInit, openNet, openDev, umlMode, nativeInit, memMb, umlKernel, waitFor)
+			return startInstance(name, source, mode, shares, shellArg, user, normalized, ports, init, noInit, openNet, openDev, umlMode, nativeInit, memMb, cpus, umlKernel, waitFor)
 		},
 	}
 	cmd.Flags().StringVarP(&name, "name", "n", "", i18n.T("运行别名（唯一标识，之后所有命令靠它找到实例）", "Run alias (unique identifier used by all later commands to find the instance)"))
@@ -149,6 +159,8 @@ Android 上先 su，PC 上用 sudo。
 		i18n.T("使用发行版原版服务管理器：arun 休息，不参与服务管理", "Use the distribution's native service manager: arun rests and does not manage services"))
 	cmd.Flags().StringVar(&memStr, "mem", "",
 		i18n.T("UML 客户机内存（如 512M / 1G / 1024 表示 MiB）；须预留内存给 Android，所有运行中 UML 之和不超上限", "UML guest memory (e.g. 512M / 1G / 1024 for MiB); must reserve memory for Android, sum of all running UML must not exceed the limit"))
+	cmd.Flags().IntVar(&cpus, "cpus", 0,
+		i18n.T("UML 客户机 CPU 核数（传给内核 ncpus=，1 到设备上限）；0 表示按设备可用核数自动决定", "UML guest CPU cores (passed to kernel as ncpus=, 1 to device limit); 0 picks automatically from available cores"))
 	cmd.Flags().StringVar(&umlKernel, "uml-kernel", "",
 		i18n.T("指定本次 UML 实例使用的内核文件路径（需可执行且架构匹配，只搭配 --uml 使用）", "Path to the kernel file used by this UML instance (must be executable and match architecture, use with --uml only)"))
 	cmd.Flags().StringSliceVar(&dns, "dns", nil,
@@ -222,7 +234,7 @@ func normalizeDNS(in []string) ([]string, error) {
 	return out, nil
 }
 
-func startInstance(name, source, mode string, shares []string, shell, user string, dns []string, forwards []inst.PortForward, init []string, noInit bool, openNet bool, openDev bool, umlMode bool, nativeInit bool, memMb int, umlKernel string, waitFor time.Duration) error {
+func startInstance(name, source, mode string, shares []string, shell, user string, dns []string, forwards []inst.PortForward, init []string, noInit bool, openNet bool, openDev bool, umlMode bool, nativeInit bool, memMb int, cpus int, umlKernel string, waitFor time.Duration) error {
 	if err := requireRoot(); err != nil {
 		return err
 	}
@@ -315,6 +327,14 @@ func startInstance(name, source, mode string, shares []string, shell, user strin
 	modeName := inst.ModeChroot
 	if umlMode {
 		modeName = inst.ModeUML
+		// 已保存方案的核数可能高于启动瞬间设备的在线核数（CPU hotplug 会波动），
+		// 自动收敛到当前上限，避免此前合法的方案突然起不来。
+		if cpus > uml.MaxCpus() {
+			i18n.Printf("  警告       CPU 核数 %d 超过当前设备上限 %d，已按 %d 核启动\n",
+				"  Warning     CPU cores %d exceed the current device limit %d, starting with %d cores\n",
+				cpus, uml.MaxCpus(), uml.MaxCpus())
+			cpus = uml.MaxCpus()
+		}
 	}
 	hostPorts := make([]int, 0, len(forwards))
 	for _, f := range forwards {
@@ -323,7 +343,7 @@ func startInstance(name, source, mode string, shares []string, shell, user strin
 	m := &inst.Meta{
 		Name: name, Image: source, Shell: shell, User: user, Net: mode,
 		Shares: parsed, DNS: dns, Ports: hostPorts, PortMap: forwards, OpenNet: openNet, OpenDev: openDev,
-		Mode: modeName, NativeInit: nativeInit, MemMb: memMb, UmlKernel: umlKernel,
+		Mode: modeName, NativeInit: nativeInit, MemMb: memMb, Cpus: cpus, UmlKernel: umlKernel,
 		Init: init, NoInit: noInit,
 		Mount: source, State: inst.StateStarting, CreatedAt: time.Now(), Home: inst.Home(),
 	}
@@ -333,6 +353,11 @@ func startInstance(name, source, mode string, shares []string, shell, user strin
 	i18n.Printf("启动实例 %s（模式 %s，rootfs 目录 %s，网络 %s）\n", "Starting instance %s (mode %s, rootfs directory %s, network %s)\n", name, modeName, source, netLabel(mode))
 	if umlMode {
 		i18n.Printf("  内核路径   %s\n", "  Kernel path   %s\n", kernel)
+		if cpus > 0 {
+			i18n.Printf("  CPU 核数   %d\n", "  CPU cores     %d\n", cpus)
+		} else {
+			i18n.Printf("  CPU 核数   %d（默认）\n", "  CPU cores     %d (default)\n", uml.MaxCpus())
+		}
 	}
 	if len(dns) > 0 && mode == inst.NetShared {
 		i18n.Printf("  上游 DNS   %s\n", "  Upstream DNS  %s\n", strings.Join(dns, ", "))

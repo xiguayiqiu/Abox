@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 软键盘开关的图标着色：开启（selected）时高亮，关闭时与普通顶栏图标一致。 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:color="@color/term_keyboard_on" android:state_selected="true" />
+    <item android:color="@color/term_action_fg" />
+</selector>

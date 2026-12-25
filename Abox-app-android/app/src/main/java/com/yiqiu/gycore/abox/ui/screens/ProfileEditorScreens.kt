@@ -57,6 +57,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.yiqiu.gycore.abox.ui.components.AnimatedOutlinedButton
+import com.yiqiu.gycore.abox.abox.CpuBudget
 import com.yiqiu.gycore.abox.abox.MemBudget
 import com.yiqiu.gycore.abox.fonts.StoragePerm
 import com.yiqiu.gycore.abox.ui.components.Chip
@@ -97,6 +98,7 @@ private suspend fun saveProfile(
     uml: Boolean,
     nativeInit: Boolean,
     memMb: Int,
+    cpus: Int,
     dns: String,
     shell: String,
     user: String,
@@ -133,6 +135,7 @@ private suspend fun saveProfile(
         uml = uml,
         nativeInit = effectiveNativeInit,
         memMb = if (uml) memMb else 0,
+        cpus = if (uml) cpus else 0,
         shares = shares,
         dns = dns,
         shell = shell,
@@ -303,6 +306,7 @@ private data class ProfileFormDefaults(
     val uml: Boolean,
     val nativeInit: Boolean,
     val memMb: Int,
+    val cpus: Int,
     val dns: String,
     val shell: String,
     val user: String,
@@ -340,6 +344,7 @@ fun CreateProfileScreen(
             uml = false,
             nativeInit = false,
             memMb = 0,
+            cpus = 0,
             dns = settings.defaultDns,
             shell = "",
             user = "",
@@ -381,6 +386,7 @@ fun EditProfileScreen(
             nativeInit = original.uml && original.nativeInit,
             // 只有 UML 用内存；老方案 memMb=0 由 abox 用默认 512M
             memMb = if (original.uml) original.memMb else 0,
+            cpus = if (original.uml) original.cpus else 0,
             dns = original.dns,
             shell = original.shell,
             // 只有 UML 模式能配置 shell 用户；老方案残留的自定义用户不进表单
@@ -417,7 +423,9 @@ private fun ProfileEditorPage(
     var uml by remember { mutableStateOf(defaults.uml) }
     var nativeInit by remember { mutableStateOf(defaults.nativeInit) }
     var memMb by remember { mutableStateOf(defaults.memMb) }
+    var cpus by remember { mutableStateOf(defaults.cpus) }
     var budget by remember { mutableStateOf<MemBudget?>(null) }
+    var cpuBudget by remember { mutableStateOf<CpuBudget?>(null) }
     var dns by remember { mutableStateOf(defaults.dns) }
     var shell by remember { mutableStateOf(defaults.shell) }
     var user by remember { mutableStateOf(if (defaults.uml) defaults.user else "") }
@@ -441,11 +449,21 @@ private fun ProfileEditorPage(
     val memEffective = if (memMb > 0) memMb.coerceIn(memMin, memUpper)
     else (budget?.defaultMb ?: 512).coerceIn(memMin, memUpper)
     val memSteps = ((memUpper - memMin) / memStep - 1).coerceAtLeast(0)
+    // UML CPU 核数滑块：上限直接取 abox cpu -j，与 --cpus 校验同源
+    // （App 进程与 su/root 进程看到的 CPU 亲和性可能不同，不能各自推算）
+    val cpuMax = cpuBudget?.maxCpus?.coerceAtLeast(1) ?: 1
+    val cpuEffective = if (cpus > 0) cpus.coerceIn(1, cpuMax) else cpuMax
+    val cpuSteps = (cpuMax - 2).coerceAtLeast(0)
 
     // 读取设备 UML 内存预算，用来给滑块定上限；编辑已运行实例时排除它自身
     LaunchedEffect(defaults.replacing) {
         val r = vm.container.cli.memBudget(defaults.replacing.orEmpty())
         if (r.ok) budget = r.data
+    }
+    // 读取设备 UML CPU 核数预算
+    LaunchedEffect(Unit) {
+        val r = vm.container.cli.cpuBudget()
+        if (r.ok) cpuBudget = r.data
     }
     // 保存失败等一次性提示在本页用 snackbar 显示（主界面的那个收不到本页 ViewModel 的消息）。
     LaunchedEffect(Unit) {
@@ -562,6 +580,33 @@ private fun ProfileEditorPage(
                     )
                 }
             }
+            AnimatedVisibility(visible = uml) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            stringResource(R.string.containers_f_cpus),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            stringResource(R.string.containers_f_cpus_value, cpuEffective),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    ExpressiveSlider(
+                        value = cpuEffective.toFloat(),
+                        onValueChange = { cpus = it.toInt() },
+                        enabled = !busy && cpuMax > 1,
+                        valueRange = 1f..cpuMax.toFloat(),
+                        steps = cpuSteps,
+                    )
+                }
+            }
             PortsField(ports = ports, onChange = { ports = it })
             InitField(init = init, onChange = { init = it })
             SharesField(vm = vm, shares = shares, onChange = { shares = it })
@@ -586,10 +631,11 @@ private fun ProfileEditorPage(
                     if (want) {
                         openDev = false
                     } else {
-                        // 关掉 UML 后只能用 arun 与 root：原版服务管理器、自定义用户与内存一并复位
+                        // 关掉 UML 后只能用 arun 与 root：原版服务管理器、自定义用户、内存与核数一并复位
                         nativeInit = false
                         user = ""
                         memMb = 0
+                        cpus = 0
                         if (init.isBlank()) init = Paths.ARUN_INIT_CMD
                     }
                 },
@@ -631,6 +677,7 @@ private fun ProfileEditorPage(
                                 uml = uml,
                                 nativeInit = nativeInit,
                                 memMb = if (uml) memEffective else 0,
+                                cpus = if (uml) cpuEffective else 0,
                                 dns = dns,
                                 shell = shell,
                                 user = if (uml) user else "",

@@ -2,12 +2,13 @@
 # 交叉编译 ARM64 bionic 版 User-Mode Linux 内核（ARCH=um SUBARCH=arm64），
 # 产物 dist/linux.uml，随 Abox App 装到 /data/local/abox/uml/linux.uml。
 #
-# 源码来自 https://github.com/liudaoziwa/linux-um-arm64（分支 um-arm64，GPL-2.0）；
+# 源码基于 https://github.com/liudaoziwa/linux-um-arm64（分支 um-arm64，GPL-2.0），
+# 已打入 patches/um-arm64-bionic-smp.patch（Android/bionic 上 SMP 稳定性与 hostfs
+# 属主修复），并重新打包成 _dl/linux-um-arm64.tar.gz 通过 Git LFS 入库。
 # 构建方式沿用其 tools/um-arm64/harness/build-bionic.sh：用 clang shim 在 kbuild
 # 的命令行末尾追加 --target=aarch64-linux-android30，让内核自己识别 bionic 并静态链接。
-# _dl/linux-um-arm64.tar.gz 源码包通过 Git LFS 入库（256M，超 GitHub 100MB 单文件限制），
-# clone 后执行 `git lfs pull` 即得真实源码包；_dl/ 常驻源码包、_src/ 常驻解压树，
-# 所以 dist 里没有产物时可以完全离线重编。
+# clone 后执行 `git lfs pull` 即得打过补丁的源码包；本脚本完全离线编译，不再下载。
+# _dl/ 常驻源码包、_src/ 常驻解压树，所以 dist 里没有产物时可以完全离线重编。
 set -e
 
 DIR=$(cd "$(dirname "$0")" && pwd)
@@ -16,7 +17,7 @@ SRC="$DIR/_src"
 BUILD="$DIR/_build"
 OUT="$(cd "$DIR/.." && pwd)/dist"
 TAR="$DL/linux-um-arm64.tar.gz"
-URL="https://codeload.github.com/liudaoziwa/linux-um-arm64/tar.gz/refs/heads/um-arm64"
+PATCH="$DIR/patches/um-arm64-bionic-smp.patch"
 TARGET="$OUT/linux.uml"
 API=${API:-30}
 
@@ -38,29 +39,38 @@ setup_toolchain() {
   log "NDK=$NDK API=$API"
 }
 
-fetch() {
-  mkdir -p "$DL"
-  if [ -s "$TAR" ]; then
-    # 未装 git-lfs 的 clone 拿到的是 LFS 指针文本，不是真源码包
-    if head -c 45 "$TAR" | grep -q 'version https://git-lfs.github.com/spec/v1'; then
-      die "$TAR 是 Git LFS 指针文件：请先执行 git lfs pull（或删除该文件后联网重新下载）"
-    fi
-    log "源码包已存在：$TAR"
-    return
+# 源码包随仓库以 Git LFS 分发，绝不联网下载；缺失或仍是 LFS 指针时直接报错。
+check_tar() {
+  if [ ! -s "$TAR" ]; then
+    die "缺少 $TAR：请先执行 git lfs pull 获取打过补丁的 UML 内核源码包"
   fi
-  log "下载 UML 内核源码 $URL"
-  curl -fSL --retry 5 -C - -o "$TAR" "$URL"
+  if head -c 45 "$TAR" | grep -q 'version https://git-lfs.github.com/spec/v1'; then
+    die "$TAR 是 Git LFS 指针文件：请先执行 git lfs pull（源码包不再联网下载）"
+  fi
+  log "源码包已存在：$TAR"
+}
+
+ensure_patch() {
+  [ -f "$PATCH" ] || die "缺少补丁文件 $PATCH"
+  if grep -q '__real_malloc(size)' "$SRC/arch/um/os-Linux/main.c" &&
+     grep -q 'cpu_key_ready' "$SRC/arch/um/os-Linux/smp.c" &&
+     grep -q 'hostfs_owner' "$SRC/fs/hostfs/hostfs_kern.c"; then
+    return 0
+  fi
+  log "检测到未打补丁的源码，自动应用 $PATCH"
+  (cd "$SRC" && patch -p1 -s < "$PATCH") || die "应用 UML 内核补丁失败"
 }
 
 extract() {
-  [ -s "$TAR" ] || die "缺少 $TAR（先跑 ./build.sh fetch）"
+  check_tar
   mkdir -p "$SRC"
   if [ ! -f "$SRC/Makefile" ]; then
-    log "解压源码到 $SRC"
+    log "解压打过补丁的源码到 $SRC"
     # -m 不恢复 mtime：某些文件系统（FUSE/沙箱）不支持 utime
     tar -xzmf "$TAR" -C "$SRC" --strip-components=1
   fi
   [ -f "$SRC/Makefile" ] || die "解压后找不到 Makefile"
+  ensure_patch
 }
 
 build() {
@@ -98,7 +108,9 @@ EOF
   cd "$SRC"
   log "defconfig（ARCH=um SUBARCH=arm64 LLVM=1）..."
   make O="$BUILD" ARCH=um SUBARCH=arm64 LLVM=1 $HOST_ARGS -j"$(nproc)" defconfig >/dev/null
-  "$SRC/scripts/config" --file "$BUILD/.config" -e STATIC_LINK -e UML_NET_VECTOR
+  # 启用 SMP 让 UML 支持多核（ncpus= 引导参数决定实际核数）；
+  # NR_CPUS 只是上限，设 8 足以覆盖手机/平板，运行时由 ncpus= 钳到 <= 宿主机核数。
+  "$SRC/scripts/config" --file "$BUILD/.config" -e STATIC_LINK -e UML_NET_VECTOR -e SMP -d VMAP_STACK --set-val NR_CPUS 8
   make O="$BUILD" ARCH=um SUBARCH=arm64 LLVM=1 $HOST_ARGS -j"$(nproc)" olddefconfig >/dev/null
   log "编译内核（静态 bionic）..."
   make O="$BUILD" ARCH=um SUBARCH=arm64 LLVM=1 $HOST_ARGS -j"$(nproc)" linux
@@ -119,10 +131,10 @@ clean() {
 }
 
 case "${1:-all}" in
-  fetch) fetch ;;
-  extract) fetch; extract ;;
+  fetch) check_tar ;;
+  extract) extract ;;
   build) build ;;
   clean) clean ;;
-  all) fetch; extract; build ;;
-  *) sed -n '2,13p' "$0"; exit 1 ;;
+  all) check_tar; build ;;
+  *) sed -n '2,11p' "$0"; exit 1 ;;
 esac

@@ -14,6 +14,7 @@ import (
 	"abox/internal/img"
 	"abox/internal/inst"
 	"abox/internal/netfw"
+	"abox/internal/uml"
 
 	"github.com/spf13/cobra"
 )
@@ -350,6 +351,13 @@ func printStatus(m *inst.Meta, state string, sessions []struct {
 	i18n.Printf("模式      %s\n", "Mode      %s\n", m.ModeLabel())
 	if m.UmlKernel != "" {
 		i18n.Printf("UML 内核  %s\n", "UML kernel  %s\n", m.UmlKernel)
+	}
+	if m.IsUML() {
+		if m.Cpus > 0 {
+			i18n.Printf("CPU 核数  %d\n", "CPU cores  %d\n", m.Cpus)
+		} else {
+			i18n.Printf("CPU 核数  %d（默认）\n", "CPU cores  %d (default)\n", uml.MaxCpus())
+		}
 	}
 	i18n.Printf("状态      %s\n", "State      %s\n", state)
 	fmt.Printf("rootfs    %s\n", img.DirSummary(m.Image))

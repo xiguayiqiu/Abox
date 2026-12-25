@@ -145,6 +145,11 @@ class AboxCli(
             args.add("--mem")
             args.add(req.memMb.toString())
         }
+        // UML 客户机 CPU 核数：0 表示由 SMP 内核按可用核数自动决定，>0 时传 --cpus
+        if (req.uml && req.cpus > 0) {
+            args.add("--cpus")
+            args.add(req.cpus.toString())
+        }
         return runText(120, args, onLine)
     }
 
@@ -160,6 +165,17 @@ class AboxCli(
         val r = shell.run(args.joinToString(" "), 30)
         if (r.failure != null || r.exitCode != 0) return Outcome.fail(tr[R.string.abox_exec_failed])
         val obj = decode(MemBudget.serializer(), r.stdout)
+            ?: return Outcome.fail(tr[R.string.abox_bad_output])
+        return Outcome.ok(obj)
+    }
+
+    /** 读取设备 UML CPU 核数预算（abox cpu -j）；与 --cpus 校验同源。 */
+    suspend fun cpuBudget(): Outcome<CpuBudget> {
+        val b = bin.detect()
+        if (b.isEmpty()) return Outcome.fail(tr[R.string.abox_bin_unavailable])
+        val r = shell.run("${Paths.quote(b)} cpu -j", 30)
+        if (r.failure != null || r.exitCode != 0) return Outcome.fail(tr[R.string.abox_exec_failed])
+        val obj = decode(CpuBudget.serializer(), r.stdout)
             ?: return Outcome.fail(tr[R.string.abox_bad_output])
         return Outcome.ok(obj)
     }

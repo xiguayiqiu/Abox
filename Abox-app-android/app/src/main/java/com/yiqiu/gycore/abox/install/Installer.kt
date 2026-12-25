@@ -319,7 +319,9 @@ exit 0
         val dir = Paths.quote(Paths.UML_ROOT)
         val dst = Paths.quote(Paths.UML_KERNEL)
         val tmp = Paths.quote("${Paths.UML_KERNEL}.new")
-        val script = "mkdir -p $dir && cat > $tmp && chmod 755 $tmp && mv -f $tmp $dst"
+        val version = assets.version().ifEmpty { "unknown" }
+        val script = "mkdir -p $dir && cat > $tmp && chmod 755 $tmp && mv -f $tmp $dst && " +
+            "printf '%s\\n' ${Paths.quote(version)} > ${Paths.quote("${Paths.UML_KERNEL}.version")}"
         val r = stream.use { shell.runStreaming(script, it, 600) { } }
         if (r.failure != null || r.exitCode != 0) {
             val why = r.failure?.let { describe(it) } ?: r.firstErrLine()

@@ -31,6 +31,13 @@ object ExternalKeyboard {
     private var lastKeyAt = 0L
 
     /**
+     * 用户在终端顶栏手动打开的「软键盘开关」：开启后无视外接 / scrcpy / adb 键盘抑制，
+     * 允许触摸终端弹软键盘。单例状态由终端页与 Compose 页面共享，随偏好持久化。
+     */
+    @Volatile
+    var softKeyboardEnabled: Boolean = false
+
+    /**
      * 在 Activity 的 `dispatchKeyEvent` 中调用。记录外部按键时间，返回是否判定为外部按键。
      * 软键盘打字走 `InputConnection.commitText`，不经过这里；个别 IME 回发的按键带
      * `FLAG_SOFT_KEYBOARD`，据此排除，避免触屏用户在输入框打字被误判成外接键盘。
@@ -48,9 +55,10 @@ object ExternalKeyboard {
     fun hasPhysicalKeyboard(context: Context): Boolean =
         context.resources.configuration.keyboard != Configuration.KEYBOARD_NOKEYS
 
-    /** 是否抑制软键盘：接了物理键盘，或最近用过 scrcpy / adb / 外接键盘。 */
+    /** 是否抑制软键盘：用户手动开了软键盘开关就不抑制；否则接了物理键盘或最近用过 scrcpy / adb。 */
     fun shouldSuppress(context: Context): Boolean =
-        hasPhysicalKeyboard(context) || System.currentTimeMillis() - lastKeyAt < GRACE_MS
+        !softKeyboardEnabled &&
+            (hasPhysicalKeyboard(context) || System.currentTimeMillis() - lastKeyAt < GRACE_MS)
 
     /** 按当前状态刷新窗口 flag；抑制时收起已弹出的软键盘。 */
     fun apply(activity: Activity) {

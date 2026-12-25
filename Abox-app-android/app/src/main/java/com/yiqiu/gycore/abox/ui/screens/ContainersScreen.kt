@@ -565,6 +565,8 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                                                     openDev = row?.openDev == true,
                                                     uml = row?.mode == "uml",
                                                     nativeInit = row?.mode == "uml" && row?.nativeInit == true,
+                                                    memMb = if (row?.mode == "uml") row.memMb else 0,
+                                                    cpus = if (row?.mode == "uml") row.cpus else 0,
                                                     init = row?.init.orEmpty().joinToString("\n"),
                                                 )
                                                 val r = c.cli.start(req, onLine = { line ->

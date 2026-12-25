@@ -68,6 +68,14 @@ data class MemBudget(
     @SerialName("default_mb") val defaultMb: Int = 512,
 )
 
+/** UML CPU 核数预算（abox cpu -j），与 abox --cpus 校验同一口径。 */
+@Serializable
+data class CpuBudget(
+    @SerialName("host_cpus") val hostCpus: Int = 0,
+    @SerialName("max_cpus") val maxCpus: Int = 0,
+    val limit: Int = 8,
+)
+
 /** abox check -j 的一条能力检查。 */
 @Serializable
 data class CheckItem(
@@ -181,6 +189,9 @@ data class InstanceRow(
     val mode: String = "",
     /** 使用发行版原版服务管理器（arun 休息，不参与服务管理）。 */
     @SerialName("native_init") val nativeInit: Boolean = false,
+    /** UML 客户机内存（MiB）与 CPU 核数；重启无方案时按实例记录兜底重建。 */
+    @SerialName("mem_mb") val memMb: Int = 0,
+    val cpus: Int = 0,
     // 实例记录的默认用户；重启时要带回去，否则一次重启就把 -u 抹成 root
     val user: String = "",
     val state: String = "",
@@ -253,6 +264,8 @@ data class StartRequest(
     val nativeInit: Boolean = false,
     // UML 客户机内存（abox start --mem，单位 MiB）；0 表示用默认 512M，仅 UML 有效。
     val memMb: Int = 0,
+    // UML 客户机 CPU 核数（abox start --cpus → ncpus=）；0 表示由 SMP 内核自动决定，仅 UML 有效。
+    val cpus: Int = 0,
     /** 自启命令（abox start -x），一行一条，顺序就是执行顺序。
      *  留空 = 不声明，改由容器里的 /etc/abox.init.d 决定——所以「空」是有意义的状态。 */
     val init: String = "",

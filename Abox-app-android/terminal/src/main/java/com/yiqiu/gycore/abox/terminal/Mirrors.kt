@@ -47,10 +47,11 @@ object MirrorManager {
 
     private const val USTC = "mirrors.ustc.edu.cn"
 
-    /** 识别/清理所有镜像站主机用（含旧版遗留下来的华为云，方便把旧配置改到新目标）。 */
+    /** 识别/清理所有镜像站主机用（含旧版遗留下来的华为云，以及 SJTUG 重定向后的新域名）。 */
     private const val MIRROR_HOSTS =
         "mirrors\\.tuna\\.tsinghua\\.edu\\.cn|mirrors\\.ustc\\.edu\\.cn|" +
-            "mirrors\\.sjtug\\.sjt\\.edu\\.cn|mirrors\\.aliyun\\.com|" +
+            "mirrors\\.sjtug\\.sjtu\\.edu\\.cn|mirror\\.sjtug\\.sjtu\\.edu\\.cn|" +
+            "mirror\\.sjtu\\.edu\\.cn|mirrors\\.aliyun\\.com|" +
             "mirrors\\.cloud\\.tencent\\.com|repo\\.huaweicloud\\.com"
 
     private enum class Site(val id: String, val label: String, val host: String) {
@@ -256,8 +257,11 @@ esac | head -40 | sed 's#^#url=#'
         }
         val hosts = urls.mapNotNull { hostOf(it)?.lowercase() }.toSet()
         val matched = optionsFor(family, id).firstOrNull { opt ->
-            val mh = opt.host.lowercase()
-            hosts.any { h -> h == mh || h.endsWith(".$mh") }
+            // SJTUG 旧域名 mirrors.sjtug.sjtu.edu.cn 会 302 到 mirror.sjtu.edu.cn，两者都算同一站
+            val aliases = if (opt.id == "sjtug") {
+                listOf(opt.host.lowercase(), "mirror.sjtu.edu.cn")
+            } else listOf(opt.host.lowercase())
+            hosts.any { h -> aliases.any { a -> h == a || h.endsWith(".$a") } }
         }
         return MirrorState(
             distro = distro,
@@ -598,9 +602,13 @@ echo OK
             )
             id.contains("rocky") -> {
                 val prefix = rockyBase(site) ?: return null
+                // Rocky 官方 baseurl 用 $contentdir（值为 pub/rocky），而国内镜像站的 Rocky
+                // 仓库直接是 /rocky/<releasever>/...，不带 pub/rocky。旧规则只替换主机与
+                // 官方前缀，把 $contentdir 留在了镜像站 URL 里，展开后变成 /rocky/pub/rocky/10/...
+                // 导致 404；这里把主机后的所有路径片段整段归一到 <prefix>/，既能清掉变量与
+                // /pub/rocky、/yum/rocky、重复 /rocky 等历史残留，也保证反复换源幂等。
                 listOf(
-                    "s#https?://dl\\.rockylinux\\.org/(\\@contentdir|pub/rocky|rocky)#${prefix}#g",
-                    "s#https?://($mh)/(rockylinux|rocky)(/pub/rocky)?#${prefix}#g",
+                    "s#https?://($mh|dl\\.rockylinux\\.org)(/(rockylinux|rocky|pub/rocky|yum/rocky|\\@contentdir))*/#${prefix}/#g",
                 )
             }
             id.contains("fedora") -> {

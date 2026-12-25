@@ -10,6 +10,9 @@
     <string name="no_root">本应用需要 Root 才能进入 ABox 实例，请先安装并授权 Magisk / APatch / KernelSU。</string>
     <string name="no_abox">设备上还没有 abox 二进制，请先在 Abox 里完成安装。</string>
     <string name="fit">适配</string>
+    <string name="soft_keyboard">软键盘</string>
+    <string name="soft_keyboard_on">软键盘已开启</string>
+    <string name="soft_keyboard_off">软键盘已关闭</string>
     <string name="paste">粘贴</string>
     <string name="reconnect">重连</string>
     <string name="close">关闭</string>

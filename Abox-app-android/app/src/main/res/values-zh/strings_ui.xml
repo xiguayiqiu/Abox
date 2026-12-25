@@ -217,6 +217,8 @@
     <string name="containers_f_dns">DNS（可选，逗号分隔）</string>
     <string name="containers_f_mem">内存（UML）</string>
     <string name="containers_f_mem_range">%1$d–%2$d MiB</string>
+    <string name="containers_f_cpus">CPU 核数（UML）</string>
+    <string name="containers_f_cpus_value">%1$d 核</string>
     <string name="containers_f_user">用户</string>
     <string name="containers_f_ports">暴露端口（宿主:容器）</string>
     <string name="containers_ports_ph">8080 或 2222:22</string>

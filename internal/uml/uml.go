@@ -141,22 +141,21 @@ func KernelPathForMeta(m *inst.Meta) (string, error) {
 	return EnsureKernelInRootfs(rootfs)
 }
 
-// EnsureKernelInRootfs 保证容器 rootfs 的 /boot/linux.uml 存在且可执行，
-// 返回这份容器内核的路径。APP 建容器时已直接把内置内核写进 /boot；
-// 这里补齐命令行创建、旧容器升级等没走 APP 安装路径的场景。
-// 内核从全局落点（或 ABOX_UML_KERNEL）按「临时文件 + rename」复制，
-// 不原地覆盖正在被其他 UML 实例使用的文件。
+// EnsureKernelInRootfs 保证容器 rootfs 的 /boot/linux.uml 与当前全局内核一致且可执行，
+// 返回这份容器内核的路径。UML 启动直接执行容器 /boot 里的这份内核，所以升级了内置内核之后，
+// 老容器也必须同步过来，否则会一直用旧的单核内核（即使 App 已装了 SMP 内核）。
+// 内核按「临时文件 + rename」复制，不原地覆盖正在被其他 UML 实例使用的文件。
 func EnsureKernelInRootfs(rootfs string) (string, error) {
 	if rootfs == "" {
 		return KernelPath()
 	}
 	target := filepath.Join(rootfs, strings.TrimPrefix(KernelGuestPath, "/"))
-	if st, err := os.Stat(target); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 && checkKernelELF(target) == nil {
-		return target, nil
-	}
 	src, err := KernelPath()
 	if err != nil {
 		return "", err
+	}
+	if kernelMatches(target, src) {
+		return target, nil
 	}
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		return "", i18n.Errorf("创建容器 /boot 失败: %w", "failed to create container /boot: %w", err)
@@ -184,10 +183,45 @@ func EnsureKernelInRootfs(rootfs string) (string, error) {
 		_ = os.Remove(tmp)
 		return "", err
 	}
+	// 版本标记与 App 的 installUmlKernelToRootfs 共用 target+".version"，
+	// 下次启动用它避开重复拷贝 90MB。
+	_ = os.WriteFile(target+".version", []byte(kernelVersionOf(src)), 0o644)
 	if err := checkKernelELF(target); err != nil {
 		return "", err
 	}
 	return target, nil
+}
+
+// kernelVersionOf 返回内核的版本标记；无标记时用文件大小兜底，
+// 这样命令行手动替换的内核变化也能被识别。
+func kernelVersionOf(path string) string {
+	if b, err := os.ReadFile(path + ".version"); err == nil {
+		if v := strings.TrimSpace(string(b)); v != "" {
+			return v
+		}
+	}
+	if st, err := os.Stat(path); err == nil {
+		return strconv.FormatInt(st.Size(), 10)
+	}
+	return ""
+}
+
+// kernelMatches 判断容器内核是否已经是当前全局内核，避免每次启动都重写 90MB。
+// 大小不同一定不是同一份；大小相同时再比版本标记，覆盖「重新编译后大小恰好一样」的情况。
+func kernelMatches(target, src string) bool {
+	ts, err := os.Stat(target)
+	if err != nil || ts.IsDir() || ts.Mode()&0o111 == 0 || checkKernelELF(target) != nil {
+		return false
+	}
+	ss, err := os.Stat(src)
+	if err != nil || ss.Size() != ts.Size() {
+		return false
+	}
+	sv, tv := kernelVersionOf(src), kernelVersionOf(target)
+	if sv == "" {
+		return true // 源无标记且大小一致，按已是同一份处理
+	}
+	return sv == tv
 }
 
 // checkKernelELF 确认内核是可执行的 ELF，且架构与当前主机一致。
@@ -399,6 +433,7 @@ func (d *umlDaemon) setup() error {
 	d.logf = logf
 	args := []string{
 		"mem=" + MemArgFor(d.m),
+		"ncpus=" + CpusArgFor(d.m),
 		"root=/dev/root",
 		"rootfstype=hostfs",
 		"rootflags=" + m.Rootfs(),

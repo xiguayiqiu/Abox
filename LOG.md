@@ -11,22 +11,24 @@
 
 ## 优化
 - 优化软键盘策略，在使用物理键盘时不在弹出软键盘
+- 终端顶栏新增软键盘开关，可手动开/关，开启后触摸终端任意处即可弹出软键盘
 - 服务页加载时显示「正在加载服务」与进度条
 - 暴露端口字段标注 `宿主:容器` 映射规则
 - 详情页在 UML 模式下统计显示容器运行时间（类 chroot 不统计）
 - 创建/编辑 UML 容器可自由调节内存，为 Android 预留内存并限制总内存上限
+- UML 内核启用 SMP（`CONFIG_SMP=y`、`CONFIG_NR_CPUS=8`），默认按设备可用核数自动分配多核；创建/编辑 UML 容器可调节 CPU 核数，`abox start --uml --cpus <N>` 传 `ncpus=`
 - `abox start --uml --uml-kernel <路径>` 支持用户指定自定义 UML 内核
 - abox 二进制支持 i18n，按 Android 系统语言自动切换中文/英文输出（可用 `ABOX_LANG` 覆盖）
+- 修复 Rocky 系换源后 dnf/yum 报 404 的问题（`$contentdir` 变量被重复拼进镜像站地址），换源规则改为幂等且可修复已损坏的软件源配置
 
 ## 删除
 - 彻底移除了虚拟机功能
 
 ## 获取 UML 内核源码
-- 源码仓库：`https://github.com/liudaoziwa/linux-um-arm64`（分支 `um-arm64`，GPL-2.0）
-- 直接获取：`git clone -b um-arm64 https://github.com/liudaoziwa/linux-um-arm64.git`，
-  或下载源码包 `https://codeload.github.com/liudaoziwa/linux-um-arm64/tar.gz/refs/heads/um-arm64`
-- 一键获取并编译：`make uml`（下载到 `uml-src/_dl/linux-um-arm64.tar.gz`、解压到 `uml-src/_src/`，
-  再用 Android NDK 交叉编译出 `dist/linux.uml`）；只下载源码可执行 `cd uml-src && ./build.sh fetch`
-- 源码包已通过 Git LFS 随本项目入库：clone 后执行 `git lfs pull`（安装 git-lfs 时通常自动下载）
-  即得完整源码，无需另去上游下载；`make uml` / `make app` 可完全离线重编
+- 上游来源：`https://github.com/liudaoziwa/linux-um-arm64`（分支 `um-arm64`，GPL-2.0）
+- 本项目已将打过补丁的源码重新打包为 `uml-src/_dl/linux-um-arm64.tar.gz`，通过 Git LFS 随仓库入库；
+  补丁明文保存在 `uml-src/patches/um-arm64-bionic-smp.patch`（SMP 稳定性 + hostfs 属主修复）
+- clone 后执行 `git lfs pull`（安装 git-lfs 时通常自动下载）即得打过补丁的源码包，
+  `make uml` / `make app` 完全离线编译，不再联网下载；`cd uml-src && ./build.sh fetch` 仅校验本地源码包
+- 构建脚本会自动校验补丁标记，万一换成未打补丁的上游源码也会自动应用补丁
 - 源码包与解压树常驻本地，`make clean` 不会删除，断网也能离线重编

@@ -1,0 +1,372 @@
+# ARM64 bionic UML 内核补丁（适用于 liudaoziwa/linux-um-arm64 的 um-arm64 分支）
+#
+# 1. arch/um/os-Linux/main.c + smp.c：
+#    Android/bionic 上启用 SMP 的稳定性修复。bionic 的 __thread 走 emutls，
+#    secondary pthread 首次访问 __thread 触发 __emutls_get_address -> realloc，
+#    而 bionic 的 realloc 未被 --wrap 接管；旧 __wrap_malloc 返回内核 kmalloc
+#    指针会造成 jemalloc 元数据破坏（SIGABRT/SIGBUS）。现统一让 __wrap_malloc /
+#    __wrap_free 使用 __real_malloc / __real_free 隔离 libc 与内核堆，
+#    uml_curr_cpu() 改用 pthread_key_t（纯 TLS 读写，不触发 malloc），
+#    secondary 线程入口主动 emutls_preinit()，并硬屏蔽 SIGALRM。
+# 2. fs/hostfs/*：
+#    hostfs 创建路径按 guest 当前进程 fsuid/fsgid 设置宿主文件属主与 mode，
+#    修复普通用户下 fish 的 fish_variables 等文件 EACCES。
+#
+# 应用方式：在解压后的源码根目录执行 `patch -p1 < patches/um-arm64-bionic-smp.patch`
+# （build.sh 会自动校验；若源码未打补丁则自动应用本补丁）。
+diff -u a/arch/um/os-Linux/main.c b/arch/um/os-Linux/main.c
+--- a/arch/um/os-Linux/main.c
++++ b/arch/um/os-Linux/main.c
+@@ -201,22 +201,10 @@
+ 
+ void *__wrap_malloc(int size)
+ {
+-	void *ret;
++	void *ret = __real_malloc(size);
+ 
+-	if (!kmalloc_ok)
+-		return __real_malloc(size);
+-	else if (size <= UM_KERN_PAGE_SIZE)
+-		/* finding contiguous pages can be hard*/
+-		ret = uml_kmalloc(size, UM_GFP_KERNEL);
+-	else ret = vmalloc(size);
+-
+-	/*
+-	 * glibc people insist that if malloc fails, errno should be
+-	 * set by malloc as well. So we do.
+-	 */
+ 	if (ret == NULL)
+ 		errno = ENOMEM;
+-
+ 	return ret;
+ }
+ 
+@@ -232,47 +220,5 @@
+ 
+ void __wrap_free(void *ptr)
+ {
+-	unsigned long addr = (unsigned long) ptr;
+-
+-	/*
+-	 * We need to know how the allocation happened, so it can be correctly
+-	 * freed.  This is done by seeing what region of memory the pointer is
+-	 * in -
+-	 * 	physical memory - kmalloc/kfree
+-	 *	kernel virtual memory - vmalloc/vfree
+-	 * 	anywhere else - malloc/free
+-	 * If kmalloc is not yet possible, then either high_physmem and/or
+-	 * end_vm are still 0 (as at startup), in which case we call free, or
+-	 * we have set them, but anyway addr has not been allocated from those
+-	 * areas. So, in both cases __real_free is called.
+-	 *
+-	 * CAN_KMALLOC is checked because it would be bad to free a buffer
+-	 * with kmalloc/vmalloc after they have been turned off during
+-	 * shutdown.
+-	 * XXX: However, we sometimes shutdown CAN_KMALLOC temporarily, so
+-	 * there is a possibility for memory leaks.
+-	 */
+-
+-	if ((addr >= uml_physmem) && (addr < high_physmem)) {
+-		/*
+-		 * Not everything in physical memory came from kmalloc. Host
+-		 * libc can serve allocations made before kmalloc_ok from the
+-		 * brk heap just past the kernel image, and that is inside
+-		 * physical memory too -- reserved, so the page allocator never
+-		 * hands it out, which is how such a pointer is told apart.
+-		 * kfree() on one corrupts the kernel heap. The check is only
+-		 * made here, where virt_to_page() is valid for the address.
+-		 */
+-		if (kmalloc_ok) {
+-			if (reserved_address(ptr))
+-				__real_free(ptr);
+-			else
+-				kfree(ptr);
+-		}
+-	}
+-	else if ((addr >= start_vm) && (addr < end_vm)) {
+-		if (kmalloc_ok)
+-			vfree(ptr);
+-	}
+-	else __real_free(ptr);
++	__real_free(ptr);
+ }
+diff -u a/arch/um/os-Linux/smp.c b/arch/um/os-Linux/smp.c
+--- a/arch/um/os-Linux/smp.c
++++ b/arch/um/os-Linux/smp.c
+@@ -19,21 +19,55 @@
+ 	sigset_t sigset;
+ };
+ 
+-static __thread int __curr_cpu;
++/*
++ * bionic 的 __thread 走 emutls：secondary pthread 首次访问任一 __thread 变量时
++ * 会调用 __emutls_get_address -> realloc/__wrap_malloc -> uml_kmalloc ->
++ * __kmalloc_noprof -> uml_curr_cpu() -> __emutls_get_address，形成无限递归并
++ * 破坏 jemalloc 的 TLS/GOT 状态。
++ *
++ * 改用 pthread_key：pthread_getspecific/setspecific 在 bionic 上只是基于
++ * TPIDR_EL0 的纯内存读写，不经过 malloc，天然适合在 uml_curr_cpu() 这种
++ * 内存分配器内部调用。key 在主线程 os_init_smp() 里创建一次。
++ */
++static pthread_key_t cpu_key;
++static int cpu_key_ready;
+ 
+ int uml_curr_cpu(void)
+ {
+-	return __curr_cpu;
++	if (!cpu_key_ready)
++		return 0;
++	return (int)(long)pthread_getspecific(cpu_key);
+ }
+ 
+ static pthread_t cpu_threads[CONFIG_NR_CPUS];
+ 
++/*
++ * bionic 的 __thread 变量（signals_enabled、signals_pending、wake_signals 等）
++ * 首次在 secondary pthread 访问时都会走 __emutls_get_address，首次分配 TLS
++ * 数组经 __wrap_malloc（现统一走 __real_malloc，与内核 kmalloc 彻底隔离），
++ * 扩容则走未 wrap 的 realloc。uml_curr_cpu() 已改用 pthread_getspecific
++ * （纯 TLS 读写，不触发 malloc），因此这条路径不再递归；这里在进入 UML 内核前
++ * 主动触碰一个 __thread 变量，让 emutls 一次性按全二进制槽位总数分配好本线程的
++ * TLS 数组，避免之后在中断/调度上下文中再触发 realloc。
++ *
++ * 注意：绝不能为了绕开 __wrap_malloc 去临时改写全局 kmalloc_ok——主线程正在
++ * 并发运行 start_kernel()，会看到 kmalloc_ok=0 拿到 libc 堆指针，随后在
++ * __wrap_free 中按 kmalloc_ok=1 交给 kfree()，从而破坏内核 slab。
++ */
++static noinline void emutls_preinit(void)
++{
++	extern __thread int signals_enabled;
++	volatile int *p = &signals_enabled;
++
++	*p = *p;
++}
++
+ static void *cpu_thread(void *arg)
+ {
+ 	struct cpu_thread_data *data = arg;
+ 
+-	__curr_cpu = data->cpu;
+-
++	pthread_setspecific(cpu_key, (void *)(long)data->cpu);
++	emutls_preinit();
+ 	uml_start_secondary(data);
+ 
+ 	return NULL;
+@@ -102,6 +136,7 @@
+ 
+ 	sigemptyset(&sigset);
+ 	sigaddset(&sigset, IPI_SIGNAL);
++	sigaddset(&sigset, SIGALRM);
+ 
+ 	if (sigprocmask(enable ? SIG_UNBLOCK : SIG_BLOCK, &sigset, NULL) < 0)
+ 		panic("%s: sigprocmask failed, errno = %d", __func__, errno);
+@@ -145,4 +180,9 @@
+ 		panic("%s: sigaction failed, errno = %d", __func__, errno);
+ 
+ 	cpu_threads[0] = pthread_self();
++
++	if (pthread_key_create(&cpu_key, NULL) != 0)
++		panic("Failed to create CPU TLS key");
++	pthread_setspecific(cpu_key, (void *)0);
++	cpu_key_ready = 1;
+ }
+diff -u a/fs/hostfs/hostfs.h b/fs/hostfs/hostfs.h
+--- a/fs/hostfs/hostfs.h
++++ b/fs/hostfs/hostfs.h
+@@ -53,14 +53,14 @@
+ 		      int len);
+ extern int lseek_file(int fd, long long offset, int whence);
+ extern int fsync_file(int fd, int datasync);
+-extern int file_create(char *name, int mode);
++extern int file_create(char *name, int mode, uid_t uid, gid_t gid);
+ extern int set_attr(const char *file, struct hostfs_iattr *attrs, int fd);
+-extern int make_symlink(const char *from, const char *to);
++extern int make_symlink(const char *from, const char *to, uid_t uid, gid_t gid);
+ extern int unlink_file(const char *file);
+-extern int do_mkdir(const char *file, int mode);
++extern int do_mkdir(const char *file, int mode, uid_t uid, gid_t gid);
+ extern int hostfs_do_rmdir(const char *file);
+ extern int do_mknod(const char *file, int mode, unsigned int major,
+-		    unsigned int minor);
++		    unsigned int minor, uid_t uid, gid_t gid);
+ extern int link_file(const char *to, const char *from);
+ extern int hostfs_do_readlink(char *file, char *buf, int size);
+ extern int rename_file(char *from, char *to);
+diff -u a/fs/hostfs/hostfs_kern.c b/fs/hostfs/hostfs_kern.c
+--- a/fs/hostfs/hostfs_kern.c
++++ b/fs/hostfs/hostfs_kern.c
+@@ -592,18 +592,28 @@
+ 	return inode;
+ }
+ 
++/* guest 当前进程的身份，折算成宿主 uid/gid（宿主与 guest 使用同一套数字 ID）。 */
++static inline void hostfs_owner(uid_t *uid, gid_t *gid)
++{
++	*uid = from_kuid(&init_user_ns, current_fsuid());
++	*gid = from_kgid(&init_user_ns, current_fsgid());
++}
++
+ static int hostfs_create(struct mnt_idmap *idmap, struct inode *dir,
+ 			 struct dentry *dentry, umode_t mode, bool excl)
+ {
+ 	struct inode *inode;
+ 	char *name;
++	uid_t uid;
++	gid_t gid;
+ 	int fd;
+ 
+ 	name = dentry_name(dentry);
+ 	if (name == NULL)
+ 		return -ENOMEM;
+ 
+-	fd = file_create(name, mode & 0777);
++	hostfs_owner(&uid, &gid);
++	fd = file_create(name, mode & 0777, uid, gid);
+ 	if (fd < 0) {
+ 		__putname(name);
+ 		return fd;
+@@ -677,11 +687,14 @@
+ 			  struct dentry *dentry, const char *to)
+ {
+ 	char *file;
++	uid_t uid;
++	gid_t gid;
+ 	int err;
+ 
+ 	if ((file = dentry_name(dentry)) == NULL)
+ 		return -ENOMEM;
+-	err = make_symlink(file, to);
++	hostfs_owner(&uid, &gid);
++	err = make_symlink(file, to, uid, gid);
+ 	__putname(file);
+ 	return err;
+ }
+@@ -691,11 +704,14 @@
+ {
+ 	struct inode *inode;
+ 	char *file;
++	uid_t uid;
++	gid_t gid;
+ 	int err;
+ 
+ 	if ((file = dentry_name(dentry)) == NULL)
+ 		return ERR_PTR(-ENOMEM);
+-	err = do_mkdir(file, mode);
++	hostfs_owner(&uid, &gid);
++	err = do_mkdir(file, mode, uid, gid);
+ 	if (err) {
+ 		dentry = ERR_PTR(err);
+ 	} else {
+@@ -724,13 +740,16 @@
+ {
+ 	struct inode *inode;
+ 	char *name;
++	uid_t uid;
++	gid_t gid;
+ 	int err;
+ 
+ 	name = dentry_name(dentry);
+ 	if (name == NULL)
+ 		return -ENOMEM;
+ 
+-	err = do_mknod(name, mode, MAJOR(dev), MINOR(dev));
++	hostfs_owner(&uid, &gid);
++	err = do_mknod(name, mode, MAJOR(dev), MINOR(dev), uid, gid);
+ 	if (err) {
+ 		__putname(name);
+ 		return err;
+diff -u a/fs/hostfs/hostfs_user.c b/fs/hostfs/hostfs_user.c
+--- a/fs/hostfs/hostfs_user.c
++++ b/fs/hostfs/hostfs_user.c
+@@ -192,13 +192,31 @@
+ 	closedir(stream);
+ }
+ 
+-int file_create(char *name, int mode)
++/*
++ * hostfs 创建路径的属主修正：
++ * UML 宿主进程以 root 运行，直接 open/mkdir/symlink/mknod 出来的文件会归宿主
++ * uid(0) 所有，guest 里的普通用户随后无法写自己刚建的文件（例如 fish 的
++ * fish_variables 为 0600，立刻 EACCES）。创建后立刻把宿主侧属主改回 guest
++ * 当前进程的 fsuid/fsgid，并恢复 mode，避免宿主 umask 二次收窄。
++ * 属主修正失败时返回错误，避免留下归 root 所有的文件。
++ */
++int file_create(char *name, int mode, uid_t uid, gid_t gid)
+ {
+-	int fd;
++	int fd, err;
+ 
+ 	fd = open64(name, O_CREAT | O_RDWR, mode);
+ 	if (fd < 0)
+ 		return -errno;
++	if (fchown(fd, uid, gid) != 0) {
++		err = -errno;
++		close(fd);
++		return err;
++	}
++	if (fchmod(fd, mode) != 0) {
++		err = -errno;
++		close(fd);
++		return err;
++	}
+ 	return fd;
+ }
+ 
+@@ -285,13 +303,16 @@
+ 	return 0;
+ }
+ 
+-int make_symlink(const char *from, const char *to)
++int make_symlink(const char *from, const char *to, uid_t uid, gid_t gid)
+ {
+ 	int err;
+ 
+ 	err = symlink(to, from);
+ 	if (err)
+ 		return -errno;
++	/* lchown：不能跟随符号链接改到目标文件 */
++	if (lchown(from, uid, gid) != 0)
++		return -errno;
+ 	return 0;
+ }
+ 
+@@ -305,13 +326,17 @@
+ 	return 0;
+ }
+ 
+-int do_mkdir(const char *file, int mode)
++int do_mkdir(const char *file, int mode, uid_t uid, gid_t gid)
+ {
+ 	int err;
+ 
+ 	err = mkdir(file, mode);
+ 	if (err)
+ 		return -errno;
++	if (chown(file, uid, gid) != 0)
++		return -errno;
++	if (chmod(file, mode) != 0)
++		return -errno;
+ 	return 0;
+ }
+ 
+@@ -325,13 +350,18 @@
+ 	return 0;
+ }
+ 
+-int do_mknod(const char *file, int mode, unsigned int major, unsigned int minor)
++int do_mknod(const char *file, int mode, unsigned int major, unsigned int minor,
++	     uid_t uid, gid_t gid)
+ {
+ 	int err;
+ 
+ 	err = mknod(file, mode, os_makedev(major, minor));
+ 	if (err)
+ 		return -errno;
++	if (chown(file, uid, gid) != 0)
++		return -errno;
++	if (chmod(file, mode) != 0)
++		return -errno;
+ 	return 0;
+ }
+ 

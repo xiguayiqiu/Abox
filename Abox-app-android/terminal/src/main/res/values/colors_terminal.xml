@@ -8,4 +8,6 @@
     <!-- 终端顶栏动作与状态：底色恒为 term_bg，颜色必须固定浅色，不随主题 -->
     <color name="term_action_fg">#A5D6A7</color>
     <color name="term_status_fg">#9AA7B0</color>
+    <!-- 软键盘开关开启态：比普通图标更亮，深色顶栏上一眼能分辨开/关 -->
+    <color name="term_keyboard_on">#69F0AE</color>
 </resources>

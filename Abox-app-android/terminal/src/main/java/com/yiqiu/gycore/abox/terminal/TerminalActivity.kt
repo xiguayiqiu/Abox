@@ -288,12 +288,17 @@ class TerminalActivity : AppCompatActivity() {
         override fun onSingleTapUp(e: MotionEvent) {
             // 有物理键盘 / 正在用 scrcpy、adb 或外接键盘输入时不再弹软键盘：
             // 软键盘只会挡住终端画面，而且此时根本用不上它。
+            // 用户手动打开软键盘开关后 shouldSuppress 恒为 false，触摸终端任意处都能弹。
             if (ExternalKeyboard.shouldSuppress(this@TerminalActivity)) {
                 ExternalKeyboard.hide(this@TerminalActivity)
                 return
             }
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-            imm.showSoftInput(terminalView, InputMethodManager.SHOW_IMPLICIT)
+            terminalView.requestFocus()
+            // 开关打开时用 SHOW_FORCED：绕过部分 ROM 对隐式弹出的限制，触摸即弹。
+            val flags = if (prefs.softKeyboardEnabled) InputMethodManager.SHOW_FORCED
+            else InputMethodManager.SHOW_IMPLICIT
+            imm.showSoftInput(terminalView, flags)
         }
 
         override fun shouldBackButtonBeMappedToEscape() = false
@@ -452,6 +457,10 @@ class TerminalActivity : AppCompatActivity() {
         action(R.id.btn_fit, R.string.fit) { syncWinsize(force = true) }
         action(R.id.btn_paste, R.string.paste) { pasteFromClipboard() }
         action(R.id.btn_reconnect, R.string.reconnect) { reconnect() }
+        // 软键盘开关：状态从偏好恢复，点击可开/关，开启后触摸终端任意处即弹软键盘
+        ExternalKeyboard.softKeyboardEnabled = prefs.softKeyboardEnabled
+        findViewById<ImageButton>(R.id.btn_keyboard).setOnClickListener { toggleSoftKeyboard() }
+        refreshSoftKeyboardButton()
 
         // 按键行按表生成（终端设置里可自定义），见 rebuildKeyRows
         rebuildKeyRows()
@@ -470,6 +479,36 @@ class TerminalActivity : AppCompatActivity() {
         val v = findViewById<ImageButton>(id)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) v.tooltipText = getString(label)
         v.setOnClickListener { onClick() }
+    }
+
+    /**
+     * 软键盘开关：开→无视外接键盘抑制、立即弹软键盘，触摸终端任意处也能弹；
+     * 关→恢复自动抑制（adb / 物理键盘时不弹）。状态写偏好，跨会话与重启保留。
+     */
+    private fun toggleSoftKeyboard() {
+        val on = !prefs.softKeyboardEnabled
+        prefs.softKeyboardEnabled = on
+        ExternalKeyboard.softKeyboardEnabled = on
+        refreshSoftKeyboardButton()
+        ExternalKeyboard.apply(this)
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        if (on) {
+            terminalView.requestFocus()
+            // SHOW_FORCED：绕过 FLAG_ALT_FOCUSABLE_IM 与「隐式弹出」限制，点开关就能看到软键盘
+            imm.showSoftInput(terminalView, InputMethodManager.SHOW_FORCED)
+        } else {
+            imm.hideSoftInputFromWindow(terminalView.windowToken, 0)
+        }
+    }
+
+    /** 开关高亮与无障碍提示跟随当前软键盘开关状态。 */
+    private fun refreshSoftKeyboardButton() {
+        val btn = findViewById<ImageButton>(R.id.btn_keyboard)
+        val on = prefs.softKeyboardEnabled
+        btn.isSelected = on
+        val label = getString(if (on) R.string.soft_keyboard_on else R.string.soft_keyboard_off)
+        btn.contentDescription = label
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) btn.tooltipText = label
     }
 
     /** 套用字号、字体族、背景图与光标闪烁。 */
@@ -512,6 +551,8 @@ class TerminalActivity : AppCompatActivity() {
         // 设置页可能改了按键表，两边只共用偏好、没有回调
         rebuildKeyRows()
         // 接入物理键盘 / scrcpy 时系统可能已把软键盘弹起，回到终端就按窗口状态收掉
+        ExternalKeyboard.softKeyboardEnabled = prefs.softKeyboardEnabled
+        refreshSoftKeyboardButton()
         ExternalKeyboard.apply(this)
     }
 

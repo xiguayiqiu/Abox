@@ -108,6 +108,7 @@ func newRoot() *cobra.Command {
 		withGroup(newDoctorCmd(), "misc"),
 		withGroup(newCheckCmd(), "misc"),
 		withGroup(newMemCmd(), "misc"),
+		withGroup(newCpuCmd(), "misc"),
 		withGroup(newVersionCmd(), "misc"),
 	)
 	root.InitDefaultCompletionCmd()

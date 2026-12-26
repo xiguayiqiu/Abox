@@ -19,6 +19,7 @@ import (
 	"abox/internal/mnt"
 	"abox/internal/netcfg"
 	"abox/internal/passwd"
+	"abox/internal/unbuf"
 	"abox/internal/wire"
 
 	"golang.org/x/sys/unix"
@@ -290,6 +291,10 @@ func (h *holder) prepareFS() error {
 		if err := h.bindShare(s); err != nil {
 			return err
 		}
+	}
+	// 交互提示符无缓冲 shim 落到 /run（tmpfs），不污染 rootfs；见 internal/unbuf。
+	if _, err := unbuf.Install(filepath.Join(h.rootfs, "run")); err != nil {
+		i18n.Fprintf(os.Stderr, "abox holder(%s): 安装 stdout 无缓冲 shim 失败，交互提示可能延迟: %v\n", "abox holder(%s): failed to install stdout unbuffered shim: %v\n", h.name, err)
 	}
 	// bash 的启动脚本放 /run（刚挂上的 tmpfs）：交互 bash 用它一次读全 profile 与 ~/.bashrc。
 	if err := writeBashStartup(filepath.Join(h.rootfs, "run")); err != nil {

@@ -26,6 +26,7 @@ import com.yiqiu.gycore.abox.ui.components.AnimatedButton
 import androidx.compose.material3.Icon
 import com.yiqiu.gycore.abox.ui.components.AnimatedIconButton
 import com.yiqiu.gycore.abox.ui.components.fieldFeedback
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -37,8 +38,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
 import com.yiqiu.gycore.abox.ui.components.ExpressiveDivider
+import com.yiqiu.gycore.abox.ui.components.ExpressiveOptionChip
 import com.yiqiu.gycore.abox.ui.components.ExpressiveSlider
 import com.yiqiu.gycore.abox.ui.components.ExpressiveSwitchRow
+import com.yiqiu.gycore.abox.ui.components.dialogStayOpen
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -78,9 +81,29 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
+import kotlin.math.roundToInt
 
 /** 解包进度区最多留这么多行，再多只会被系统吃掉。 */
 private const val UNPACK_LOG_KEEP = 200
+
+/** 内存输入单位：Linux mem= 的 M/G 按 1024 进制，MB 等价于 MiB、GB 等于 1024 MiB。 */
+private enum class MemInputUnit(val label: String, val mibPerUnit: Int) {
+    MB("MB", 1),
+    GB("GB", 1024),
+}
+
+/** 把 MiB 按所选单位格式化为输入框/显示文本；步进 128 MiB = 0.125 GB，三位小数可无损表示。 */
+private fun formatMemForUnit(mib: Int, unit: MemInputUnit): String =
+    if (unit == MemInputUnit.MB) mib.toString()
+    else String.format(Locale.US, "%.3f", mib / 1024.0).trimEnd('0').trimEnd('.')
+
+/** 解析输入框数值为 MiB；空、非数字或非正数返回 null。 */
+private fun parseMemInput(text: String, unit: MemInputUnit): Int? {
+    val v = text.trim().toDoubleOrNull() ?: return null
+    if (!v.isFinite() || v <= 0) return null
+    return (v * unit.mibPerUnit).roundToInt()
+}
 
 /**
  * 建与改共用的落盘动作：压缩包先解成目录，再把方案写进 profiles.json。
@@ -97,6 +120,7 @@ private suspend fun saveProfile(
     openDev: Boolean,
     uml: Boolean,
     nativeInit: Boolean,
+    umlSwap: Boolean,
     memMb: Int,
     cpus: Int,
     dns: String,
@@ -134,6 +158,7 @@ private suspend fun saveProfile(
         openDev = openDev,
         uml = uml,
         nativeInit = effectiveNativeInit,
+        umlSwap = umlSwap,
         memMb = if (uml) memMb else 0,
         cpus = if (uml) cpus else 0,
         shares = shares,
@@ -305,6 +330,7 @@ private data class ProfileFormDefaults(
     val openDev: Boolean,
     val uml: Boolean,
     val nativeInit: Boolean,
+    val umlSwap: Boolean = true,
     val memMb: Int,
     val cpus: Int,
     val dns: String,
@@ -343,6 +369,7 @@ fun CreateProfileScreen(
             openDev = settings.defaultOpenDev,
             uml = false,
             nativeInit = false,
+            umlSwap = true,
             memMb = 0,
             cpus = 0,
             dns = settings.defaultDns,
@@ -384,6 +411,7 @@ fun EditProfileScreen(
             uml = original.uml,
             // 原版服务管理器只在 UML 下有效；老方案残留的 nativeInit 一并纠正
             nativeInit = original.uml && original.nativeInit,
+            umlSwap = original.uml && original.umlSwap,
             // 只有 UML 用内存；老方案 memMb=0 由 abox 用默认 512M
             memMb = if (original.uml) original.memMb else 0,
             cpus = if (original.uml) original.cpus else 0,
@@ -422,7 +450,12 @@ private fun ProfileEditorPage(
     var openDev by remember { mutableStateOf(defaults.openDev) }
     var uml by remember { mutableStateOf(defaults.uml) }
     var nativeInit by remember { mutableStateOf(defaults.nativeInit) }
+    var umlSwap by remember { mutableStateOf(defaults.umlSwap) }
     var memMb by remember { mutableStateOf(defaults.memMb) }
+    var memUnit by remember { mutableStateOf(MemInputUnit.MB) }
+    var memEditOpen by remember { mutableStateOf(false) }
+    var memEditValue by remember { mutableStateOf("") }
+    var memEditUnit by remember { mutableStateOf(MemInputUnit.MB) }
     var cpus by remember { mutableStateOf(defaults.cpus) }
     var budget by remember { mutableStateOf<MemBudget?>(null) }
     var cpuBudget by remember { mutableStateOf<CpuBudget?>(null) }
@@ -486,6 +519,64 @@ private fun ProfileEditorPage(
             title = stringResource(R.string.containers_pick_source),
             onDismiss = { browseOpen = false },
             onPick = { picked -> source = picked; browseOpen = false },
+        )
+    }
+
+    if (memEditOpen) {
+        val parsedMib = parseMemInput(memEditValue, memEditUnit)?.takeIf { it in memMin..memUpper }
+        AlertDialog(
+            onDismissRequest = { memEditOpen = false },
+            properties = dialogStayOpen(),
+            title = { Text(stringResource(R.string.containers_f_mem)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = memEditValue,
+                        onValueChange = { memEditValue = it },
+                        singleLine = true,
+                        isError = memEditValue.isNotEmpty() && parsedMib == null,
+                        label = { Text(memEditUnit.label) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth().fieldFeedback(),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MemInputUnit.entries.forEach { unit ->
+                            ExpressiveOptionChip(
+                                label = unit.label,
+                                selected = memEditUnit == unit,
+                                onClick = {
+                                    if (unit != memEditUnit) {
+                                        val mib = parseMemInput(memEditValue, memEditUnit)
+                                        memEditUnit = unit
+                                        if (mib != null) memEditValue = formatMemForUnit(mib, unit)
+                                    }
+                                },
+                            )
+                        }
+                    }
+                    Text(
+                        stringResource(R.string.containers_f_mem_range, memMin, memUpper),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                AnimatedButton(onClick = {
+                    if (parsedMib != null) {
+                        memMb = parsedMib
+                        memUnit = memEditUnit
+                        memEditOpen = false
+                    }
+                }, enabled = parsedMib != null) {
+                    Text(stringResource(R.string.common_ok))
+                }
+            },
+            dismissButton = {
+                AnimatedTextButton(onClick = { memEditOpen = false }) {
+                    Text(stringResource(R.string.containers_cancel))
+                }
+            },
         )
     }
 
@@ -560,11 +651,21 @@ private fun ProfileEditorPage(
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Text(
-                            "$memEffective MiB",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
+                        AnimatedTextButton(
+                            onClick = {
+                                memEditValue = formatMemForUnit(memEffective, memUnit)
+                                memEditUnit = memUnit
+                                memEditOpen = true
+                            },
+                            enabled = !busy,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        ) {
+                            Text(
+                                "${formatMemForUnit(memEffective, memUnit)} ${memUnit.label}",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                     }
                     ExpressiveSlider(
                         value = memEffective.toFloat(),
@@ -633,6 +734,7 @@ private fun ProfileEditorPage(
                     } else {
                         // 关掉 UML 后只能用 arun 与 root：原版服务管理器、自定义用户、内存与核数一并复位
                         nativeInit = false
+                        umlSwap = true
                         user = ""
                         memMb = 0
                         cpus = 0
@@ -650,6 +752,13 @@ private fun ProfileEditorPage(
                     if (want && init == Paths.ARUN_INIT_CMD) init = ""
                     if (!want && init.isBlank()) init = Paths.ARUN_INIT_CMD
                 },
+                enabled = !busy && uml,
+            )
+            ExpressiveDivider()
+            ExpressiveSwitchRow(
+                title = stringResource(R.string.containers_f_uml_swap_title),
+                checked = umlSwap,
+                onCheckedChange = { umlSwap = it },
                 enabled = !busy && uml,
             )
             UnpackProgress(busy, unpackPercent, unpackLines, logScroll)
@@ -676,6 +785,7 @@ private fun ProfileEditorPage(
                                 openDev = openDev,
                                 uml = uml,
                                 nativeInit = nativeInit,
+                                umlSwap = umlSwap,
                                 memMb = if (uml) memEffective else 0,
                                 cpus = if (uml) cpuEffective else 0,
                                 dns = dns,

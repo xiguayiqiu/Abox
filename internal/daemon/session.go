@@ -17,6 +17,7 @@ import (
 	"abox/internal/passwd"
 	"abox/internal/ptyx"
 	"abox/internal/shellinit"
+	"abox/internal/unbuf"
 	"abox/internal/wire"
 
 	"golang.org/x/sys/unix"
@@ -162,6 +163,10 @@ func (h *holder) baseEnv(spec sessionSpec) []string {
 	env = overlayEnv(env, h.pamEnv)
 	if spec.LoginEnv && len(h.bootEnv) > 0 {
 		env = overlayEnv(env, h.bootEnv)
+	}
+	// 交互会话加上 stdout 无缓冲 shim，让 musl 下 vncpasswd 这类无换行提示能及时显示。
+	if spec.Tty {
+		env = overlayEnv(env, unbuf.PreloadEnvFor(env))
 	}
 	// 会话显式给的变量最后盖：`abox exec -e FOO=bar` 就是最终值，LANG 也不例外
 	return overlayEnv(env, spec.Env)

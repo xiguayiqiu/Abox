@@ -11,6 +11,7 @@
     <string name="nav_settings">设置</string>
     <string name="nav_containers">容器</string>
     <string name="common_save">保存</string>
+    <string name="common_ok">确定</string>
     <string name="common_discard">放弃</string>
     <string name="common_fallback_error">操作失败</string>
     <!-- 1=msg -->
@@ -206,6 +207,7 @@
     <string name="containers_dev_warn_body">硬件连接功能会bind Android系统的/dev 会在容器中的/dev出现，因此如果你的程序是不可信的请不要打开！有黑砖风险！你确定要打开吗？</string>
     <string name="containers_dev_warn_confirm">确定打开</string>
     <string name="containers_f_uml_title">UML 模式</string>
+    <string name="containers_f_uml_swap_title">共享 Android 交换空间</string>
     <string name="containers_f_native_init_title">使用发行版原版服务管理器</string>
     <string name="containers_uml_warn_title">启用 UML 模式？</string>
     <string name="containers_uml_warn_body">UML 模式会有性能牺牲，确定开启吗？</string>

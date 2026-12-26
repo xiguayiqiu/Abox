@@ -159,7 +159,10 @@ abox start alpine-rootfs -n alpine -net -fd 8080,3000  # 声明对外开放的�
   容器2 `-fd 2223:22`）；  不支持 `--open-dev` 与 `--open-net`（端口开放靠 `-fd`）。内核随 App 内置，安装时先落到
   `/data/local/abox/uml/linux.uml`，建容器时再写进容器自己的 `/boot/linux.uml`，UML 启动直接执行
   容器 `/boot` 里的这份内核（老容器缺文件时自动补齐）；可用 `ABOX_UML_KERNEL` 与
-  `ABOX_UML_MEM`（默认 `512M`）覆盖；
+  `ABOX_UML_MEM`（默认 `512M`）覆盖；共享 Android swap 默认开启（`--uml-swap` / `hostswap=on`）：
+  客户机物理内存由内核用 memfd（匿名 shmem）支撑，宿主内存紧张时可直接把不活跃页换出压缩进
+  Android 的 zRAM，避免落到 flash；用 `--uml-swap=false` 关闭并退回临时文件，
+  也可用 `ABOX_UML_SWAP=0` 覆盖，记在 `meta.json` 的 `uml_swap`；
   `enter` / `shell` / `exec` / `stop` / `sessions` / `resize` 的用法与类 chroot 模式一致，
   `--shell` 与登录环境/profile/rc 加载也与类 chroot 模式共用同一套逻辑。
 - `--native-init` **使用发行版原版服务管理器**：arun 休息、不参与服务管理，

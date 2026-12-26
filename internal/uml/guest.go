@@ -22,6 +22,7 @@ import (
 	"abox/internal/passwd"
 	"abox/internal/ptyx"
 	"abox/internal/shellinit"
+	"abox/internal/unbuf"
 	"abox/internal/wire"
 
 	"golang.org/x/sys/unix"
@@ -252,6 +253,10 @@ func mountGuestFS() {
 	for _, d := range []string{"/tmp", "/run"} {
 		_ = os.MkdirAll(d, 0o755)
 		_ = unix.Mount("tmpfs", d, "tmpfs", 0, "mode=1777")
+	}
+	// 交互提示符无缓冲 shim 落到 /run（tmpfs），不污染 rootfs；见 internal/unbuf。
+	if _, err := unbuf.Install("/run"); err != nil {
+		i18n.Fprintf(os.Stderr, "abox uml-init: 安装 stdout 无缓冲 shim 失败: %v\n", "abox uml-init: failed to install stdout unbuffered shim: %v\n", err)
 	}
 	// 交互 bash 的启动脚本（/etc/profile + ~/.profile + ~/.bashrc 各读一次），
 	// 与类 chroot 模式一致；/run 是新挂的 tmpfs，停止实例即消失，不污染 rootfs。
@@ -512,6 +517,11 @@ func (g *guest) start(c *wire.Conn, spec guestSpec) (*guestSession, error) {
 		env = shellinit.OverlayEnv(env, []string{"HOSTNAME=" + g.hostname})
 	}
 	env = shellinit.OverlayEnv(env, environ.From(os.Environ()))
+	// 交互会话加上 stdout 无缓冲 shim：musl 下 vncpasswd 这类「fputs 提示 + 无换行 +
+	// 不 fflush」的程序才能及时把 Password: 显示出来。显式 -e LD_PRELOAD 仍可覆盖。
+	if spec.Tty {
+		env = shellinit.OverlayEnv(env, unbuf.PreloadEnvFor(env))
+	}
 	env = shellinit.OverlayEnv(env, g.pamEnv)
 	if spec.LoginEnv {
 		// 交互式 shell 自己会读 profile/rc，登录快照只给 exec / 自启。

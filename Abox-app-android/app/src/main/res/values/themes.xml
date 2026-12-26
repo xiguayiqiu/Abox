@@ -4,5 +4,14 @@
         <!-- 状态栏/导航栏由 Compose 侧的 edge-to-edge + insets 处理，这里只保证不画旧式阴影。 -->
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
+        <!-- 全局 Activity 转场：打开/返回都带轻滑淡入淡出，与 Compose 侧 Motion 曲线一致。 -->
+        <item name="android:windowAnimationStyle">@style/Theme.Abox.WindowAnimation</item>
+    </style>
+
+    <style name="Theme.Abox.WindowAnimation" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/abox_open_enter</item>
+        <item name="android:activityOpenExitAnimation">@anim/abox_open_exit</item>
+        <item name="android:activityCloseEnterAnimation">@anim/abox_close_enter</item>
+        <item name="android:activityCloseExitAnimation">@anim/abox_close_exit</item>
     </style>
 </resources>

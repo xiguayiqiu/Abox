@@ -192,6 +192,8 @@ data class InstanceRow(
     /** UML 客户机内存（MiB）与 CPU 核数；重启无方案时按实例记录兜底重建。 */
     @SerialName("mem_mb") val memMb: Int = 0,
     val cpus: Int = 0,
+    /** 共享 Android swap（uml_swap）；老实例没有这个字段，按默认开启处理。 */
+    @SerialName("uml_swap") val umlSwap: Boolean = true,
     // 实例记录的默认用户；重启时要带回去，否则一次重启就把 -u 抹成 root
     val user: String = "",
     val state: String = "",
@@ -266,6 +268,8 @@ data class StartRequest(
     val memMb: Int = 0,
     // UML 客户机 CPU 核数（abox start --cpus → ncpus=）；0 表示由 SMP 内核自动决定，仅 UML 有效。
     val cpus: Int = 0,
+    // 共享 Android swap（abox start --uml-swap）；默认开启，仅 UML 有效。
+    val umlSwap: Boolean = true,
     /** 自启命令（abox start -x），一行一条，顺序就是执行顺序。
      *  留空 = 不声明，改由容器里的 /etc/abox.init.d 决定——所以「空」是有意义的状态。 */
     val init: String = "",

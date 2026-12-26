@@ -85,4 +85,24 @@ arun restart nginx.service
     <string name="help_item24_a">那枚胶囊说的是「这个实例有没有装上跨 cgroup 的进程拦截层」：\n\n- 隔离：装上了。容器里 kill / ptrace / process_vm / 改调度与优先级等打向 Android 进程的操作会被拒绝（回 EPERM）。\n- 传统：没装，退回旧行为——容器里能看见也能动宿主进程。\n\n为什么 App 里总是「传统」：App 是用 su 把 abox 拉起来的，这条进程链上继承着 Android 应用级的 seccomp 过滤器链。拦截层要在会话入口再装一个 seccomp 过滤器，而内核不允许关掉继承来的那条链（prctl(PR_SET_SECCOMP, SECCOMP_MODE_DISABLED) 回 EINVAL）；叠一层又会把继承链一并激活，把容器里的 glibc 程序当场 SIGSYS 掉。所以 App 启动的实例一律跳过这层，卡片上就是「传统」。\n\n想要「隔离」：从 adb / root 终端 / 开机服务这类干净起点启动实例（例如在 adb shell 里 su -c \'abox start -n &lt;别名&gt; -r &lt;rootfs&gt;\'），那条路径没有继承链，拦截层就能装上，卡片会显示「隔离」。\n\n不管显示哪一个：危险能力（CAP_SYS_BOOT / CAP_SYS_MODULE）在会话入口一律丢掉，reboot / kexec / 模块加载都回 EPERM，两条路径都成立；内存与 CPU 限额也两条路径都生效（CPU 用 cpuset 限核集合 + uclamp 单任务封顶，实际取值看 abox status -n &lt;别名&gt; -j 的 isolation 字段）。\n\n这层只拦 syscall 入口，不是强安全边界：容器里仍能读写 /proc/&lt;pid&gt;/mem、/proc/sys/* 这些文件路径，也能用 nsenter 进宿主命名空间。容器里就是 root，别把不信任的程序放进去。</string>
     <string name="help_item23_q">为什么 VNC 自己可以连接但是其他设备无法连接？</string>
     <string name="help_item23_a">默认状态下 VNC 绑定的是本地回环（127.0.0.1）而不是 0.0.0.0，所以局域网的其他设备连不上，只有本机能连。解决办法：启动 vncserver 时加 `-localhost=no`，另外在容器设置里把 VNC 端口加上（端口 = 5900 + display 号）。</string>
+
+    <string name="help_item25_q">为什么开启共享 Android 交换空间在容器中显示 0？</string>
+    <string name="help_item25_a">这是正常的，不代表开关没生效。「共享 Android swap」（共享 Android 交换空间）是在宿主层实现的，并不是给容器内部挂一个 swap 设备：开启后，UML 客户机的物理内存改由宿主上的 memfd（匿名 shmem）支撑，容器里的每一个内存页本身就是宿主的一页 shmem。\n\n整机内存紧张时，Android 宿主内核的 kswapd 会直接把这些不活跃页压缩进 zRAM（lz4，纯内存、不落盘），一次换出就是最短路径。容器内的 guest 内核没有自己的 swap 设备，而 `free` 的 Swap 行和 `/proc/swaps` 只列 guest 自己 `swapon` 过的设备，所以必然显示 0——换出对容器完全透明。\n\n想确认它确实在工作，在 root / adb 下检查：\n- UML 内核命令行带 `hostswap=on`（关掉开关则变成 `hostswap=off`）\n- UML 进程的文件描述符里有 `/memfd:uml-physmem`\n- 宿主 `/proc/swaps` 能看到 `/dev/block/zram0`\n\n不建议再给容器挂 swap 镜像来「补」这个 0：镜像落在 hostfs 上会写闪存，落在宿主 tmpfs 上则是双层换出（guest 先换出到镜像、宿主再把镜像换出到 zRAM），都只会更慢。要让 swap 少触发，把容器内存调大、减少不必要的自启服务更直接。</string>
+    <string name="help_item25_cmd" translatable="false"># 宿主 zRAM 交换空间
+cat /proc/swaps
+# UML 内核参数应含 hostswap=on（关掉开关则为 hostswap=off）
+xargs -0 -n1 &lt; /proc/$(pidof linux.uml)/cmdline | grep hostswap
+# UML 物理内存由 memfd 支撑
+ls -l /proc/$(pidof linux.uml)/fd | grep uml-physmem
+# 对比 guest 内看到的（Swap 为 0 属正常）
+abox exec -n &lt;别名&gt; -- free -m</string>
+
+    <string name="help_item26_q">为什么 iotop 的 SWAPIN / IO 列显示「?unavailable?」，还说 CONFIG_TASK_DELAY_ACCT 没开启？</string>
+    <string name="help_item26_a">内核其实已经开启了：UML 内核编译了 CONFIG_TASKSTATS、CONFIG_TASK_DELAY_ACCT、CONFIG_TASK_XACCT、CONFIG_TASK_IO_ACCOUNTING，启动时还带 `delayacct` 参数，`/proc/sys/kernel/task_delayacct` 为 1、`/proc/&lt;pid&gt;/io` 可读，所以 `iotop` 能正常列出进程和磁盘读写，不再报「内核配置不满足」。\n\n那两列显示「?unavailable?」（交互界面还会提示 CONFIG_TASK_DELAY_ACCT and kernel.task_delayacct sysctl not enabled in kernel）不是配置没生效，而是 iotop 自己的判断方式：它并不直接读 sysctl，而是靠 taskstats netlink 返回的 `blkio_delay_total` 是否不为 0 来启发式判断是否启用 delay accounting。UML 用 hostfs 直接读写宿主文件，guest 内核没有真实块设备，块层 I/O 延迟统计恒为 0，于是 iotop 认为这两列不可用，只能显示「?unavailable?」。\n\n这不影响 iotop 的 DISK READ / DISK WRITE 与进程列表。要让 SWAPIN / IO 也显示数值，需要给 guest 挂上真实块设备（例如 ubd 磁盘镜像），而不是打开某个内核开关——现有的四个配置选项已经全部就位。</string>
+    <string name="help_item26_cmd" translatable="false"># 确认 delay accounting 已开启（应为 1）
+cat /proc/sys/kernel/task_delayacct
+# 确认 per-task I/O 统计可读
+cat /proc/self/io
+# iotop 正常运行；SWAPIN / IO 显示 ?unavailable? 属 UML(hostfs) 固有限制
+iotop -b -n 1</string>
 </resources>

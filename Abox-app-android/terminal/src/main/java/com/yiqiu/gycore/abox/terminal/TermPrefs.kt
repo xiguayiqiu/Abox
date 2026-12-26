@@ -4,7 +4,10 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.Typeface
-import android.view.HapticFeedbackConstants
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.provider.Settings
 
 /** 终端外观与行为偏好，全部落在 SharedPreferences。独立于主应用可能已有的 Prefs。 */
 class TermPrefs(context: Context) {
@@ -110,12 +113,11 @@ class TermPrefs(context: Context) {
         set(v) = sp.edit().putBoolean("cursor_blink", v).apply()
 
     /**
-     * 特殊按键的振动档位：off / light / normal / heavy。默认 normal：按下去没有触感，
-     * 长按与单击在手感上分不出来。
+     * 特殊按键的振动档位：off / light / normal / heavy。默认 normal。
      *
-     * 走 View.performHapticFeedback 而不是 Vibrator：前者不需要 VIBRATE 权限，
-     * 而且自动尊重系统的「触摸反馈」开关——用户在系统里关了触感，这里就不该硬震。
-     * 档位靠不同的 HapticFeedbackConstants 拉开手感，见 [keyHapticConstant]。
+     * 走 Vibrator + VibrationEffect 明确指定时长与振幅，而不是 View.performHapticFeedback
+     * 的系统常量（KEYBOARD_TAP / VIRTUAL_KEY 在很多 ROM 上轻到几乎无感，且无法调幅）。
+     * 仍然尊重系统的「触摸反馈」开关，见 [performKeyHaptic]。
      *
      * 旧版只有布尔 key_haptics（默认开）：没写过新键时按它翻译一次，关→off、开→normal。
      */
@@ -130,12 +132,12 @@ class TermPrefs(context: Context) {
             .putString(KEY_HAPTICS_LEVEL, if (v in KEY_HAPTICS_LEVELS) v else LEVEL_NORMAL)
             .apply()
 
-    /** 档位对应的 HapticFeedbackConstants；off 返回 null。 */
-    fun keyHapticConstant(level: String = keyHaptics): Int? = when (level) {
+    /** 档位对应的触感 (时长 ms, 振幅 1-255)；off 返回 null。 */
+    fun keyHapticPulse(level: String = keyHaptics): Pair<Long, Int>? = when (level) {
         LEVEL_OFF -> null
-        LEVEL_LIGHT -> HapticFeedbackConstants.KEYBOARD_TAP
-        LEVEL_HEAVY -> HapticFeedbackConstants.LONG_PRESS
-        else -> HapticFeedbackConstants.VIRTUAL_KEY
+        LEVEL_LIGHT -> 30L to 90
+        LEVEL_HEAVY -> 80L to 255
+        else -> 50L to 180
     }
 
     /** 响铃：silent / vibrate / sound。 */
@@ -235,5 +237,27 @@ class TermPrefs(context: Context) {
 
         private const val KEY_HAPTICS_LEVEL = "key_haptics_level"
         private const val LEGACY_KEY_HAPTICS = "key_haptics"
+    }
+}
+
+/**
+ * 触发一次特殊按键触感：尊重系统「触摸反馈」总开关（系统关了就不硬震）；
+ * 按档位给出明确的时长与振幅，比系统预定义 HapticFeedback 常量明显更强。
+ * 缺 VIBRATE 权限或 Vibrator 服务异常时静默跳过，不影响终端会话。
+ *
+ * TerminalActivity 的按键与设置页的档位预览共用这一条路径，保证所见即所得。
+ */
+fun Context.performKeyHaptic(level: String) {
+    val pulse = TermPrefs(this).keyHapticPulse(level) ?: return
+    if (Settings.System.getInt(contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) == 0) return
+    runCatching {
+        val v = getSystemService(Vibrator::class.java) ?: return
+        val (durationMs, amplitude) = pulse
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            v.vibrate(VibrationEffect.createOneShot(durationMs, amplitude))
+        } else {
+            @Suppress("DEPRECATION")
+            v.vibrate(durationMs)
+        }
     }
 }

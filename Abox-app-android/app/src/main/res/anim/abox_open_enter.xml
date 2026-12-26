@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 打开新 Activity：从右侧轻滑进入 + 淡入，对应 Motion 的柔性减速曲线。 -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:duration="280"
+    android:interpolator="@anim/abox_ease_out"
+    android:shareInterpolator="true">
+    <translate
+        android:fromXDelta="6%p"
+        android:toXDelta="0" />
+    <alpha
+        android:fromAlpha="0"
+        android:toAlpha="1" />
+</set>

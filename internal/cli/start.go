@@ -43,6 +43,7 @@ func newStartCmd() *cobra.Command {
 		memMb      int
 		cpus       int
 		umlKernel  string
+		umlSwap    bool
 		waitFor    time.Duration
 	)
 	cmd := &cobra.Command{
@@ -71,7 +72,8 @@ Android 上先 su，PC 上用 sudo。
   abox start -r /data/adb/abox/alpine-rootfs -n alpine --uml                # User-Mode Linux 模式
   abox start -r /data/adb/abox/alpine-rootfs -n alpine --uml --uml-kernel /data/local/abox/linux.uml  # 指定自定义 UML 内核
   abox start -r /data/adb/abox/alpine-rootfs -n alpine --uml --cpus 4       # 指定 UML 客户机 CPU 核数
-  abox start -r /data/adb/abox/alpine-rootfs -n alpine -x 'runsvdir -P /etc/sv'  # 就绪后自动起程序`, "  abox rootfs alpine.tar.gz /data/adb/abox/alpine-rootfs   # unpack a rootfs directory first\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine\n  abox start /data/adb/abox/alpine-rootfs -n alpine -net    # positional argument works too\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine -s /sdcard -s /data/x:/mnt/x\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine bash # specify interactive shell\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine -u nobody  # run session as nobody by default\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine --net -fd 8080,3000  # declare exposed ports\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine --uml --net -fd 2222:22  # host 2222 → container 22\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine --net --open-net      # global open: LAN reaches all ports\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine --open-dev            # hardware access: share Android's /dev\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine --uml                # User-Mode Linux mode\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine --uml --uml-kernel /data/local/abox/linux.uml  # custom UML kernel\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine --uml --cpus 4       # UML guest CPU cores\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine -x 'runsvdir -P /etc/sv'  # auto-start a program once ready"),
+  abox start -r /data/adb/abox/alpine-rootfs -n alpine --uml --uml-swap=false  # 关闭共享 Android swap
+  abox start -r /data/adb/abox/alpine-rootfs -n alpine -x 'runsvdir -P /etc/sv'  # 就绪后自动起程序`, "  abox rootfs alpine.tar.gz /data/adb/abox/alpine-rootfs   # unpack a rootfs directory first\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine\n  abox start /data/adb/abox/alpine-rootfs -n alpine -net    # positional argument works too\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine -s /sdcard -s /data/x:/mnt/x\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine bash # specify interactive shell\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine -u nobody  # run session as nobody by default\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine --net -fd 8080,3000  # declare exposed ports\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine --uml --net -fd 2222:22  # host 2222 → container 22\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine --net --open-net      # global open: LAN reaches all ports\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine --open-dev            # hardware access: share Android's /dev\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine --uml                # User-Mode Linux mode\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine --uml --uml-kernel /data/local/abox/linux.uml  # custom UML kernel\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine --uml --cpus 4       # UML guest CPU cores\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine --uml --uml-swap=false  # disable sharing Android swap\n  abox start -r /data/adb/abox/alpine-rootfs -n alpine -x 'runsvdir -P /etc/sv'  # auto-start a program once ready"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			mode := netDefaultWhenAbsent
 			if cmd.Flags().Changed("net") {
@@ -135,7 +137,10 @@ Android 上先 su，PC 上用 sudo。
 					return err
 				}
 			}
-			return startInstance(name, source, mode, shares, shellArg, user, normalized, ports, init, noInit, openNet, openDev, umlMode, nativeInit, memMb, cpus, umlKernel, waitFor)
+			if cmd.Flags().Changed("uml-swap") && !umlMode {
+				return errors.New(i18n.T("--uml-swap 只对 UML 模式有效（需搭配 --uml）", "--uml-swap only applies to UML mode (use with --uml)"))
+			}
+			return startInstance(name, source, mode, shares, shellArg, user, normalized, ports, init, noInit, openNet, openDev, umlMode, nativeInit, memMb, cpus, umlKernel, umlSwap, waitFor)
 		},
 	}
 	cmd.Flags().StringVarP(&name, "name", "n", "", i18n.T("运行别名（唯一标识，之后所有命令靠它找到实例）", "Run alias (unique identifier used by all later commands to find the instance)"))
@@ -163,6 +168,8 @@ Android 上先 su，PC 上用 sudo。
 		i18n.T("UML 客户机 CPU 核数（传给内核 ncpus=，1 到设备上限）；0 表示按设备可用核数自动决定", "UML guest CPU cores (passed to kernel as ncpus=, 1 to device limit); 0 picks automatically from available cores"))
 	cmd.Flags().StringVar(&umlKernel, "uml-kernel", "",
 		i18n.T("指定本次 UML 实例使用的内核文件路径（需可执行且架构匹配，只搭配 --uml 使用）", "Path to the kernel file used by this UML instance (must be executable and match architecture, use with --uml only)"))
+	cmd.Flags().BoolVar(&umlSwap, "uml-swap", true,
+		i18n.T("UML 客户机内存共享 Android 的 swap（宿主 zRAM，内存紧张时换出压缩）；关闭则退回临时文件（只对 --uml 有意义）", "Share Android's swap (host zRAM) for UML guest memory, so inactive pages are swapped out compressed; off falls back to a tempfile (only with --uml)"))
 	cmd.Flags().StringSliceVar(&dns, "dns", nil,
 		i18n.T("容器用的上游 DNS，逗号分隔或重复传；默认按 114.114.114.114 / 223.5.5.5 / 网关 / 公共 DNS 顺序发现", "Upstream DNS for the container, comma-separated or repeatable; auto-discovered in order 114.114.114.114 / 223.5.5.5 / gateway / public DNS"))
 	cmd.Flags().StringArrayVarP(&initCmds, "exec", "x", nil,
@@ -234,7 +241,7 @@ func normalizeDNS(in []string) ([]string, error) {
 	return out, nil
 }
 
-func startInstance(name, source, mode string, shares []string, shell, user string, dns []string, forwards []inst.PortForward, init []string, noInit bool, openNet bool, openDev bool, umlMode bool, nativeInit bool, memMb int, cpus int, umlKernel string, waitFor time.Duration) error {
+func startInstance(name, source, mode string, shares []string, shell, user string, dns []string, forwards []inst.PortForward, init []string, noInit bool, openNet bool, openDev bool, umlMode bool, nativeInit bool, memMb int, cpus int, umlKernel string, umlSwap bool, waitFor time.Duration) error {
 	if err := requireRoot(); err != nil {
 		return err
 	}
@@ -340,10 +347,14 @@ func startInstance(name, source, mode string, shares []string, shell, user strin
 	for _, f := range forwards {
 		hostPorts = append(hostPorts, f.Host)
 	}
+	swapPtr := &umlSwap
+	if !umlMode {
+		swapPtr = nil
+	}
 	m := &inst.Meta{
 		Name: name, Image: source, Shell: shell, User: user, Net: mode,
 		Shares: parsed, DNS: dns, Ports: hostPorts, PortMap: forwards, OpenNet: openNet, OpenDev: openDev,
-		Mode: modeName, NativeInit: nativeInit, MemMb: memMb, Cpus: cpus, UmlKernel: umlKernel,
+		Mode: modeName, NativeInit: nativeInit, MemMb: memMb, Cpus: cpus, UmlKernel: umlKernel, UmlSwap: swapPtr,
 		Init: init, NoInit: noInit,
 		Mount: source, State: inst.StateStarting, CreatedAt: time.Now(), Home: inst.Home(),
 	}
@@ -357,6 +368,11 @@ func startInstance(name, source, mode string, shares []string, shell, user strin
 			i18n.Printf("  CPU 核数   %d\n", "  CPU cores     %d\n", cpus)
 		} else {
 			i18n.Printf("  CPU 核数   %d（默认）\n", "  CPU cores     %d (default)\n", uml.MaxCpus())
+		}
+		if umlSwap {
+			i18n.Printf("  Android swap   已开启（客户机内存共享宿主 zRAM）\n", "  Android swap   enabled (guest memory shares host zRAM)\n")
+		} else {
+			i18n.Printf("  Android swap   关闭（使用临时文件）\n", "  Android swap   off (uses a tempfile)\n")
 		}
 	}
 	if len(dns) > 0 && mode == inst.NetShared {

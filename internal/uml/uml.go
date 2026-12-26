@@ -62,6 +62,8 @@ const (
 	MemEnv = "ABOX_UML_MEM"
 	// DefaultMem 是未指定时的客户机内存。
 	DefaultMem = "512M"
+	// SwapEnv 覆盖客户机是否共享 Android 的 swap（0/false/off 关闭，其余为开启）。
+	SwapEnv = "ABOX_UML_SWAP"
 )
 
 // KernelPath 找到可用的 ARM64 UML 内核并校验 ELF 架构。
@@ -252,6 +254,31 @@ func MemSize() string {
 	return DefaultMem
 }
 
+// SwapEnabled 决定本次 UML 启动是否共享 Android 的 swap（宿主 zRAM）。
+// 优先级：实例 meta.json 的 uml_swap > ABOX_UML_SWAP > 默认开启。
+func SwapEnabled(m *inst.Meta) bool {
+	if m != nil && m.UmlSwap != nil {
+		return *m.UmlSwap
+	}
+	if v := strings.TrimSpace(os.Getenv(SwapEnv)); v != "" {
+		switch strings.ToLower(v) {
+		case "0", "false", "no", "off":
+			return false
+		}
+	}
+	return true
+}
+
+// SwapArgFor 返回传给 UML 内核的 hostswap= 参数值。
+// 开启时内核用 memfd（匿名 shmem）支撑客户机物理内存，宿主内存紧张时
+// 可直接把不活跃页换出压缩到 Android 的 zRAM；关闭时退回 tempdir 临时文件。
+func SwapArgFor(m *inst.Meta) string {
+	if SwapEnabled(m) {
+		return "on"
+	}
+	return "off"
+}
+
 // Spawn 以脱离终端的方式启动 UML 守护进程，父进程立即返回。
 func Spawn(m *inst.Meta) error {
 	self, err := os.Executable()
@@ -434,6 +461,10 @@ func (d *umlDaemon) setup() error {
 	args := []string{
 		"mem=" + MemArgFor(d.m),
 		"ncpus=" + CpusArgFor(d.m),
+		"hostswap=" + SwapArgFor(d.m),
+		// 默认开启 per-task delay accounting，使 /proc/sys/kernel/task_delayacct=1，
+		// 满足 iotop 等工具对 I/O accounting 的检查（内核已编入 TASKSTATS/DELAY_ACCT/IO_ACCOUNTING）。
+		"delayacct",
 		"root=/dev/root",
 		"rootfstype=hostfs",
 		"rootflags=" + m.Rootfs(),

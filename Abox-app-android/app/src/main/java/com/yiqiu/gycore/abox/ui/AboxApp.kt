@@ -1,14 +1,20 @@
 package com.yiqiu.gycore.abox.ui
 
 import android.content.Intent
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
@@ -19,15 +25,15 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import com.yiqiu.gycore.abox.ui.components.AnimatedIconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
+import com.yiqiu.gycore.abox.ui.components.ExpressiveNavigationBar
+import com.yiqiu.gycore.abox.ui.components.ExpressiveNavigationRail
+import com.yiqiu.gycore.abox.ui.components.NavItemSpec
+import com.yiqiu.gycore.abox.ui.theme.Motion
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.AlertDialog
 import com.yiqiu.gycore.abox.core.AboxCompat
@@ -67,6 +73,8 @@ private val NAV_ITEMS = listOf(
     NavSpec(Tab.CONTAINERS, R.drawable.ic_box, R.string.nav_containers),
     NavSpec(Tab.SETTINGS, R.drawable.ic_settings, R.string.nav_settings),
 )
+
+private val NAV_VISUALS = NAV_ITEMS.map { NavItemSpec(it.icon, it.label) }
 
 /**
  * 应用外壳：品牌条 + 三个页面 + 底部导航，与 Vue 版 App.vue 同构。
@@ -162,8 +170,9 @@ fun AboxApp(vm: AboxViewModel, onWelcomePending: () -> Unit = {}) {
     androidx.activity.compose.BackHandler(enabled = tab != Tab.STATUS) { tab = Tab.STATUS }
 
     val ctx = LocalContext.current
-    // 宽屏（平板、展开的折叠屏）改用左侧导航栏；窄屏仍是底部导航栏。
+    // 宽屏（平板、展开的折叠屏）改用右侧导航栏；窄屏仍是底部导航栏。
     val wide = rememberWindowSizeInfo().isWide
+    val selectedIndex = NAV_ITEMS.indexOfFirst { it.tab == tab }.coerceAtLeast(0)
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
@@ -191,16 +200,11 @@ fun AboxApp(vm: AboxViewModel, onWelcomePending: () -> Unit = {}) {
         },
         bottomBar = {
             if (!wide) {
-                NavigationBar {
-                    NAV_ITEMS.forEach { item ->
-                        NavigationBarItem(
-                            selected = tab == item.tab,
-                            onClick = { tab = item.tab },
-                            icon = { Icon(painterResource(item.icon), null) },
-                            label = { Text(stringResource(item.label)) },
-                        )
-                    }
-                }
+                ExpressiveNavigationBar(
+                    items = NAV_VISUALS,
+                    selectedIndex = selectedIndex,
+                    onSelect = { tab = NAV_ITEMS[it].tab },
+                )
             }
         },
     ) { insets ->
@@ -213,28 +217,35 @@ fun AboxApp(vm: AboxViewModel, onWelcomePending: () -> Unit = {}) {
                 .padding(insets)
                 .consumeWindowInsets(insets),
         ) {
-            Column(Modifier.fillMaxSize().weight(1f)) {
+            Column(Modifier.fillMaxHeight().weight(1f)) {
                 // 设置读写异常在主界面也要看得见：丢了主题/语言的人未必会走到欢迎流程里去。
                 SettingsProblemBanner(problem, onDismiss = { vm.container.settings.acknowledgeProblem() })
                 val content = Modifier.fillMaxWidth().weight(1f)
-                when (tab) {
-                    Tab.STATUS -> StatusScreen(vm, content)
-                    Tab.CONTAINERS -> ContainersScreen(vm, content)
-                    Tab.SETTINGS -> SettingsScreen(vm, content)
+                AnimatedContent(
+                    targetState = tab,
+                    transitionSpec = {
+                        (fadeIn(animationSpec = tween(220, easing = Motion.Ease)) +
+                            scaleIn(initialScale = 0.97f, animationSpec = tween(220, easing = Motion.Ease))) togetherWith
+                            fadeOut(animationSpec = tween(110, easing = Motion.Ease))
+                    },
+                    label = "tab-content",
+                    modifier = content,
+                ) { current ->
+                    when (current) {
+                        Tab.STATUS -> StatusScreen(vm, Modifier.fillMaxSize())
+                        Tab.CONTAINERS -> ContainersScreen(vm, Modifier.fillMaxSize())
+                        Tab.SETTINGS -> SettingsScreen(vm, Modifier.fillMaxSize())
+                    }
                 }
             }
             if (wide) {
-                // 外层已经吃掉了系统栏 inset，这里不要再叠一层，否则导航栏会被顶下去
-                NavigationRail(windowInsets = WindowInsets(0, 0, 0, 0)) {
-                    NAV_ITEMS.forEach { item ->
-                        NavigationRailItem(
-                            selected = tab == item.tab,
-                            onClick = { tab = item.tab },
-                            icon = { Icon(painterResource(item.icon), null) },
-                            label = { Text(stringResource(item.label)) },
-                        )
-                    }
-                }
+                // 宽屏右侧导航栏：放在内容后面（右侧），外层已经吃掉了系统栏 inset，这里不要再叠一层
+                ExpressiveNavigationRail(
+                    items = NAV_VISUALS,
+                    selectedIndex = selectedIndex,
+                    onSelect = { tab = NAV_ITEMS[it].tab },
+                    modifier = Modifier.fillMaxHeight(),
+                )
             }
         }
     }

@@ -4,7 +4,8 @@
 #
 # 源码基于 https://github.com/liudaoziwa/linux-um-arm64（分支 um-arm64，GPL-2.0），
 # 已打入 patches/um-arm64-bionic-smp.patch（Android/bionic 上 SMP 稳定性与 hostfs
-# 属主修复），并重新打包成 _dl/linux-um-arm64.tar.gz 通过 Git LFS 入库。
+# 属主修复）与 patches/um-arm64-hostswap.patch（memfd 支撑客户机内存，共享 Android
+# zRAM swap），并重新打包成 _dl/linux-um-arm64.tar.gz 通过 Git LFS 入库。
 # 构建方式沿用其 tools/um-arm64/harness/build-bionic.sh：用 clang shim 在 kbuild
 # 的命令行末尾追加 --target=aarch64-linux-android30，让内核自己识别 bionic 并静态链接。
 # clone 后执行 `git lfs pull` 即得打过补丁的源码包；本脚本完全离线编译，不再下载。
@@ -18,6 +19,7 @@ BUILD="$DIR/_build"
 OUT="$(cd "$DIR/.." && pwd)/dist"
 TAR="$DL/linux-um-arm64.tar.gz"
 PATCH="$DIR/patches/um-arm64-bionic-smp.patch"
+PATCH_HOSTSWAP="$DIR/patches/um-arm64-hostswap.patch"
 TARGET="$OUT/linux.uml"
 API=${API:-30}
 
@@ -52,13 +54,17 @@ check_tar() {
 
 ensure_patch() {
   [ -f "$PATCH" ] || die "缺少补丁文件 $PATCH"
-  if grep -q '__real_malloc(size)' "$SRC/arch/um/os-Linux/main.c" &&
-     grep -q 'cpu_key_ready' "$SRC/arch/um/os-Linux/smp.c" &&
-     grep -q 'hostfs_owner' "$SRC/fs/hostfs/hostfs_kern.c"; then
-    return 0
+  [ -f "$PATCH_HOSTSWAP" ] || die "缺少补丁文件 $PATCH_HOSTSWAP"
+  if ! grep -q '__real_malloc(size)' "$SRC/arch/um/os-Linux/main.c" ||
+     ! grep -q 'cpu_key_ready' "$SRC/arch/um/os-Linux/smp.c" ||
+     ! grep -q 'hostfs_owner' "$SRC/fs/hostfs/hostfs_kern.c"; then
+    log "检测到未打 SMP/hostfs 补丁的源码，自动应用 $PATCH"
+    (cd "$SRC" && patch -p1 -s < "$PATCH") || die "应用 UML 内核 SMP/hostfs 补丁失败"
   fi
-  log "检测到未打补丁的源码，自动应用 $PATCH"
-  (cd "$SRC" && patch -p1 -s < "$PATCH") || die "应用 UML 内核补丁失败"
+  if ! grep -q 'host_swap_enabled' "$SRC/arch/um/os-Linux/mem.c"; then
+    log "检测到未打 hostswap 补丁的源码，自动应用 $PATCH_HOSTSWAP"
+    (cd "$SRC" && patch -p1 -s < "$PATCH_HOSTSWAP") || die "应用 UML 内核 hostswap 补丁失败"
+  fi
 }
 
 extract() {
@@ -110,7 +116,12 @@ EOF
   make O="$BUILD" ARCH=um SUBARCH=arm64 LLVM=1 $HOST_ARGS -j"$(nproc)" defconfig >/dev/null
   # 启用 SMP 让 UML 支持多核（ncpus= 引导参数决定实际核数）；
   # NR_CPUS 只是上限，设 8 足以覆盖手机/平板，运行时由 ncpus= 钳到 <= 宿主机核数。
-  "$SRC/scripts/config" --file "$BUILD/.config" -e STATIC_LINK -e UML_NET_VECTOR -e SMP -d VMAP_STACK --set-val NR_CPUS 8
+  # 启用 task/delay/I/O accounting（iotop 等工具依赖）：
+  # TASKSTATS -> TASK_DELAY_ACCT（提供 /proc/sys/kernel/task_delayacct）、
+  #              TASK_XACCT -> TASK_IO_ACCOUNTING（提供 /proc/<pid>/io 与 taskstats netlink）。
+  "$SRC/scripts/config" --file "$BUILD/.config" \
+    -e STATIC_LINK -e UML_NET_VECTOR -e SMP -d VMAP_STACK --set-val NR_CPUS 8 \
+    -e TASKSTATS -e TASK_DELAY_ACCT -e TASK_XACCT -e TASK_IO_ACCOUNTING
   make O="$BUILD" ARCH=um SUBARCH=arm64 LLVM=1 $HOST_ARGS -j"$(nproc)" olddefconfig >/dev/null
   log "编译内核（静态 bionic）..."
   make O="$BUILD" ARCH=um SUBARCH=arm64 LLVM=1 $HOST_ARGS -j"$(nproc)" linux

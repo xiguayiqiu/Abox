@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 退出用加速曲线，起手干脆、收尾利落（cubic-bezier 0.4,0 1,1）。 -->
+<pathInterpolator xmlns:android="http://schemas.android.com/apk/res/android"
+    android:pathData="M 0,0 C 0.4,0 1,1 1,1" />

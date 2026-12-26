@@ -42,10 +42,12 @@ App 安装时把内置内核写到 `/data/local/abox/uml/linux.uml`，建容器�
 命令行可用 `abox start --uml --uml-kernel <路径>` 指定自定义内核，此时直接执行该路径、不覆写容器 `/boot/linux.uml`。
 内置内核启用 SMP（`CONFIG_SMP=y`、`CONFIG_NR_CPUS=8`），`abox start --uml --cpus <N>` 通过内核参数 `ncpus=N` 指定客户机核数（上限 `clamp(host-1, 1, 8)`，至少给 Android 留 1 核），不传时同样显式传 `ncpus=MaxCpus()`；`abox cpu -j` 输出 `host_cpus / max_cpus / limit`，App 创建/编辑页的 CPU 核数滑块与 `--cpus` 校验同源。升级内置内核后，`uml.EnsureKernelInRootfs` 会按大小与版本标记把全局内核同步到容器 `/boot/linux.uml`，避免老容器一直用旧的单核内核。Android/bionic 上 SMP 稳定的关键在 `arch/um/os-Linux/main.c` 的 `__wrap_malloc`/`__wrap_free` 统一走 `__real_malloc`/`__real_free`（避免未 wrap 的 bionic `realloc` 把内核 slab 当 jemalloc 元数据解释），以及 `smp.c` 的 `uml_curr_cpu()` 改用 `pthread_key_t`、secondary 线程入口主动 `emutls_preinit()`。
 
+共享 Android swap：UML 客户机物理内存由 `arch/um/os-Linux/mem.c` 的 `create_mem_file()` 创建的文件支撑并 `MAP_SHARED` 映射；默认（`hostswap=on`）用 `memfd_create` 建匿名 shmem，宿主内核内存紧张时可直接把不活跃页换出压缩进 Android 的 zRAM（不走 flash、不需要客户机自己建 swap 设备）。`--uml-swap=false` / `ABOX_UML_SWAP=0` 传 `hostswap=off`，退回原来的 tempdir 临时文件；实例字段 `uml_swap` 存在 `meta.json`，老实例缺省按开启处理。`arch/um/os-Linux/mem.c` 的改动见明文补丁 `uml-src/patches/um-arm64-hostswap.patch`。
+
 产物一律进 `bin/` 与 `dist/`，两者都在 `.gitignore` 里；`git add -An` 应该只列出源码文件。
 UML 内核源码包 `uml-src/_dl/linux-um-arm64.tar.gz`（256M，超 GitHub 单文件上限）走 Git LFS
 （见 `.gitattributes`），且**已内置补丁并重新打包**，对应的明文补丁为 `uml-src/patches/um-arm64-bionic-smp.patch`
-（SMP 稳定性 + hostfs 属主修复）。`build.sh` 不再联网下载：clone 后执行 `git lfs pull` 即得打过补丁的源码包，
+（SMP 稳定性 + hostfs 属主修复）与 `uml-src/patches/um-arm64-hostswap.patch`（memfd 支撑客户机内存，共享 Android zRAM swap）。`build.sh` 不再联网下载：clone 后执行 `git lfs pull` 即得打过补丁的源码包，
 `make uml` / `make app` 完全离线编译；`extract` 阶段会校验补丁标记，若源码未打补丁则自动套用该补丁。
 `_src/`、`_build/` 仍是本地产物、不入库。
 

@@ -59,7 +59,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -74,6 +73,7 @@ import com.yiqiu.gycore.abox.terminal.AboxUserDirs
 import com.yiqiu.gycore.abox.terminal.SpecialKeys
 import com.yiqiu.gycore.abox.terminal.TermPrefs
 import com.yiqiu.gycore.abox.terminal.TermPresets
+import com.yiqiu.gycore.abox.terminal.performKeyHaptic
 import com.yiqiu.gycore.abox.terminal.UserImages
 import com.yiqiu.gycore.abox.terminal.UserFonts
 import com.yiqiu.gycore.abox.ui.components.MCard
@@ -110,8 +110,6 @@ private val THEME_KEYS = listOf("auto", "dark", "light")
 @Composable
 fun TerminalSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    // 选振动档位时用它当场震一下做预览（回调里不能读 LocalView，所以先拿到手）
-    val view = LocalView.current
     val prefs = remember(context) { TermPrefs(context) }
     val scope = rememberCoroutineScope()
 
@@ -515,7 +513,7 @@ fun TerminalSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                     prefs.keyHaptics = v
                     keyHaptics = v
                     // 选完立刻按新档位震一下：档位差别只能靠手感判断，不动一下没法比较
-                    prefs.keyHapticConstant(v)?.let { view.performHapticFeedback(it) }
+                    context.performKeyHaptic(v)
                 }
 
                 FieldHead(

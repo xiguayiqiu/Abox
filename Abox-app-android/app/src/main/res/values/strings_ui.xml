@@ -10,6 +10,7 @@
     <string name="nav_settings">Settings</string>
     <string name="nav_containers">Containers</string>
     <string name="common_save">Save</string>
+    <string name="common_ok">OK</string>
     <string name="common_discard">Discard</string>
     <string name="common_fallback_error">Operation failed</string>
     <!-- 1=msg -->
@@ -205,6 +206,7 @@
     <string name="containers_dev_warn_body">Hardware connection binds Android\'s /dev into the container\'s /dev, so those device nodes will show up under /dev inside the container. If the programs you run there are untrusted, do not enable this! There is a risk of bricking the device! Are you sure you want to enable it?</string>
     <string name="containers_dev_warn_confirm">Enable</string>
     <string name="containers_f_uml_title">UML mode</string>
+    <string name="containers_f_uml_swap_title">Share Android swap</string>
     <string name="containers_f_native_init_title">Use distro native service manager</string>
     <string name="containers_uml_warn_title">Enable UML mode?</string>
     <string name="containers_uml_warn_body">UML mode reduces performance. Enable it?</string>

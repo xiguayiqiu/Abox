@@ -365,6 +365,28 @@ func sessionOp(name string, req wire.Request, jsonOut bool) int {
 		}
 	}()
 
+	// 行内刷新（\r 进度条）合并：包管理器（apt / apk / dnf / xbps 等）用
+	// "\r<空格>\r" 清行、隔几十毫秒再 "\r<新进度>\r" 重画同一行，是两次独立 write。
+	// 若逐帧透传，App 终端会在两帧之间把「只清了半行」的残缺态画出来，表现为进度条
+	// 一闪一闪。把连续的 \r 刷新帧攒一小段时间合并成一次写出，让终端一次渲染出完整
+	// 的新进度；带 \n 的普通输出仍立即透传，不影响交互式回显与正常命令输出。
+	var pendingRefresh []byte
+	var refreshTimer *time.Timer
+	var refreshC <-chan time.Time
+	var refreshFirst time.Time
+	flushRefresh := func() {
+		if len(pendingRefresh) > 0 {
+			_, _ = os.Stdout.Write(pendingRefresh)
+			pendingRefresh = nil
+		}
+		if refreshTimer != nil {
+			refreshTimer.Stop()
+			refreshTimer = nil
+			refreshC = nil
+		}
+	}
+	defer flushRefresh()
+
 	sessionCap := time.NewTimer(24 * time.Hour)
 	defer sessionCap.Stop()
 	for {
@@ -374,16 +396,34 @@ func sessionOp(name string, req wire.Request, jsonOut bool) int {
 			case wire.FrameStdout:
 				if jsonOut {
 					outBuf = append(outBuf, f.Payload...)
+				} else if isInlineRefresh(f.Payload) && len(pendingRefresh)+len(f.Payload) <= 256<<10 {
+					if len(pendingRefresh) == 0 {
+						refreshFirst = time.Now()
+					}
+					pendingRefresh = append(pendingRefresh, f.Payload...)
+					wait := refreshIdle
+					if time.Since(refreshFirst) >= refreshCap {
+						wait = 0
+					}
+					if refreshTimer == nil {
+						refreshTimer = time.NewTimer(wait)
+						refreshC = refreshTimer.C
+					} else {
+						refreshTimer.Reset(wait)
+					}
 				} else {
+					flushRefresh()
 					_, _ = os.Stdout.Write(f.Payload)
 				}
 			case wire.FrameStderr:
+				flushRefresh()
 				if jsonOut {
 					errBuf = append(errBuf, f.Payload...)
 				} else {
 					_, _ = os.Stderr.Write(f.Payload)
 				}
 			case wire.FrameEvent:
+				flushRefresh()
 				var ev wire.Event
 				if json.Unmarshal(f.Payload, &ev) == nil && ev.Kind == wire.KindExit {
 					code = ev.Code
@@ -395,6 +435,8 @@ func sessionOp(name string, req wire.Request, jsonOut bool) int {
 					return code
 				}
 			}
+		case <-refreshC:
+			flushRefresh()
 		case <-drain:
 			if jsonOut {
 				printJSON(wire.Event{Kind: wire.KindExit, Code: code, Session: ev.Session},
@@ -414,6 +456,32 @@ func sessionOp(name string, req wire.Request, jsonOut bool) int {
 			return code
 		}
 	}
+}
+
+const (
+	// refreshIdle 是行内刷新帧的空闲合并窗口：相邻两次 \r 刷新（如清行与重绘）
+	// 落在窗口内就合并为一次写出，避免终端渲染中间残缺态。
+	refreshIdle = 70 * time.Millisecond
+	// refreshCap 保证持续刷新的进度条最多攒这么久就输出一次，不会停住不动。
+	refreshCap = 250 * time.Millisecond
+)
+
+// isInlineRefresh 报告 p 是否是行内刷新片段：含 \r 或 DECSC/DECRC（\e7 / \e8），
+// 且不含 \n。典型是进度条用 "\r<空格>\r" 清行、"\r<新进度>\r" 重画同一行，
+// 或 apk 用 "\e7...\e8\e[0K" 覆盖同一行。含 \n 的普通输出不合并，
+// 保证命令行回显与常规输出即时到达。
+func isInlineRefresh(p []byte) bool {
+	refresh := false
+	for i := 0; i < len(p); i++ {
+		b := p[i]
+		if b == '\n' {
+			return false
+		}
+		if b == '\r' || (b == 0x1b && i+1 < len(p) && (p[i+1] == '7' || p[i+1] == '8')) {
+			refresh = true
+		}
+	}
+	return refresh
 }
 
 // pumpInput 转发本地 stdin；EOF 不代表会话该结束。

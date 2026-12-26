@@ -186,6 +186,9 @@ type Meta struct {
 	// UmlKernel 是 --uml-kernel 指定的 UML 内核路径（绝对路径）。只对 UML 有意义；
 	// 留空时按默认顺序查找容器 /boot/linux.uml 与全局安装的内核。
 	UmlKernel string `json:"uml_kernel,omitempty"`
+	// UmlSwap 表示 UML 客户机内存是否共享 Android 的 swap（宿主 zRAM）。
+	// nil 表示老实例未显式设置，按 UmlSwapEnabled 的默认值开启处理。
+	UmlSwap *bool `json:"uml_swap,omitempty"`
 	// NativeInit 表示使用发行版原版服务管理器：arun 休息，不参与服务管理。
 	NativeInit bool `json:"native_init,omitempty"`
 	// Init 是 --exec 声明的自启命令，实例就绪后按顺序各起一个分离会话。
@@ -204,6 +207,11 @@ type Meta struct {
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
 	Home        string    `json:"home"`
+}
+
+// UmlSwapEnabled 返回 UML 实例是否共享 Android swap；老实例（字段缺失）按开启处理。
+func (m *Meta) UmlSwapEnabled() bool {
+	return m == nil || m.UmlSwap == nil || *m.UmlSwap
 }
 
 // PortForwards 返回完整的端口映射：优先 PortMap，老实例回退到 Host==Guest 的 Ports。

@@ -1,0 +1,68 @@
+--- a/arch/um/os-Linux/mem.c
++++ b/arch/um/os-Linux/mem.c
+@@ -180,6 +180,39 @@
+ 
+ #define TEMPNAME_TEMPLATE "/vm_file-XXXXXX"
+ 
++/*
++ * 共享 Android swap（宿主 zRAM）：
++ *
++ * UML 客户机物理内存由 create_mem_file() 创建的无链接文件支撑，再以 MAP_SHARED
++ * 映射进 UML 内核进程与每个 stub 进程。宿主内核回收内存时，tmpfs/shmem 页
++ * （包括 memfd 与在 tmpfs 上 O_TMPFILE 打开的文件）可以换出到宿主 swap；
++ * Android 的 swap 就是 zRAM，所以这份内存天然与 Android 共享 swap，
++ * 不需要客户机自己再建 swap 设备，也不会多一份 flash 写入。
++ *
++ * 能否换出取决于 backing 文件是否落在 tmpfs 上：Android 的 TMPDIR 通常是
++ * /data/local/tmp（f2fs 闪存），choose_tempdir() 会优先选它；落在闪存上的
++ * 文件页无法换出到 zRAM，内存紧张时只能回写 flash 或直接 OOM。
++ * memfd_create() 创建的是匿名 shmem 文件，不依赖任何挂载点，必然可被宿主
++ * 换出到 zRAM，因此默认用它作为物理内存 backing。
++ *
++ * hostswap=on（默认）  使用 memfd，共享 Android 的 zRAM swap
++ * hostswap=off        退回原来的 tempdir 临时文件（旧行为 / 不支持 memfd 的宿主）
++ */
++static int host_swap_enabled = 1;
++
++static int __init hostswap_setup(char *line, int *add)
++{
++	*add = 0;
++	host_swap_enabled = strcmp(line, "off") != 0 && strcmp(line, "0") != 0;
++	return 0;
++}
++__uml_setup("hostswap=", hostswap_setup,
++"hostswap=on|off\n"
++"    Back guest physical memory with a memfd (anonymous shmem) so inactive\n"
++"    pages can be swapped out to the host's swap (Android zRAM). Default on.\n"
++"    hostswap=off uses a tempfile in tempdir instead.\n\n"
++);
++
+ static int __init create_tmp_file(unsigned long long len)
+ {
+ 	int fd, err;
+@@ -212,6 +245,25 @@
+ int __init create_mem_file(unsigned long long len)
+ {
+ 	int err, fd;
++
++	if (host_swap_enabled) {
++		fd = memfd_create("uml-physmem", MFD_CLOEXEC);
++		if (fd >= 0) {
++			/* 稀疏扩展到 len：与 create_tmp_file 一样不实际填满整段内存 */
++			if (ftruncate(fd, len) == 0) {
++				os_info("Guest RAM backed by memfd (host swap enabled)\n");
++				return fd;
++			}
++			os_warn("memfd ftruncate failed: %s, falling back to tempfile\n",
++				strerror(errno));
++			close(fd);
++		} else {
++			os_warn("memfd_create failed: %s, falling back to tempfile\n",
++				strerror(errno));
++		}
++		/* 本次及后续分配都退回 tempdir，避免每次都重试失败的 memfd */
++		host_swap_enabled = 0;
++	}
+ 
+ 	fd = create_tmp_file(len);
+ 

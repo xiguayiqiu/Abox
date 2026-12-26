@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 返回时当前 Activity 退出：向右轻滑 + 淡出。 -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:duration="260"
+    android:interpolator="@anim/abox_ease_in"
+    android:shareInterpolator="true">
+    <translate
+        android:fromXDelta="0"
+        android:toXDelta="6%p" />
+    <alpha
+        android:fromAlpha="1"
+        android:toAlpha="0" />
+</set>

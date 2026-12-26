@@ -930,13 +930,13 @@ class TerminalActivity : AppCompatActivity() {
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                     // 无障碍点击走这里；物理触控由下面的 OnTouchListener 接管（长按要连发）
                     setOnClickListener {
-                        keyHaptic(it)
+                        keyHaptic()
                         pressKey(k)
                     }
                     setOnTouchListener { v, e ->
                         when (e.actionMasked) {
                             MotionEvent.ACTION_DOWN -> {
-                                keyHaptic(v)
+                                keyHaptic()
                                 beginKeyHold(k, v)
                                 true
                             }
@@ -963,9 +963,9 @@ class TerminalActivity : AppCompatActivity() {
         refreshSticky()
     }
 
-    /** 按键触感：档位来自终端设置，系统触感关了则整体无效。 */
-    private fun keyHaptic(v: android.view.View) {
-        prefs.keyHapticConstant()?.let { v.performHapticFeedback(it) }
+    /** 按键触感：档位来自终端设置，走 Vibrator 明确时长/振幅，系统触感关了则整体无效。 */
+    private fun keyHaptic() {
+        performKeyHaptic(prefs.keyHaptics)
     }
 
     /** 按下特殊按键：到长按阈值后连发，或发第二 payload；松手前不发普通点击。 */

@@ -150,6 +150,8 @@ class AboxCli(
             args.add("--cpus")
             args.add(req.cpus.toString())
         }
+        // 共享 Android swap 默认开启，只有显式关闭时才传 --uml-swap=false
+        if (req.uml && !req.umlSwap) args.add("--uml-swap=false")
         return runText(120, args, onLine)
     }
 

@@ -19,12 +19,12 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import com.yiqiu.gycore.abox.ui.components.AnimatedButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
 import com.yiqiu.gycore.abox.ui.AdaptiveScrollColumn
 import com.yiqiu.gycore.abox.ui.components.ExpressiveCheckbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -180,7 +180,7 @@ private fun ConsentScreen(
                     ),
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                TextButton(onClick = { showLicense = true }) {
+                AnimatedTextButton(onClick = { showLicense = true }) {
                     Text(
                         stringResource(
                             R.string.welcome_consent_view_license,
@@ -244,7 +244,7 @@ private fun ConsentScreen(
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            Button(
+            AnimatedButton(
                 enabled = checked,
                 onClick = {
                     // 同意当场落盘：中途杀掉 App 也不该再问一次。
@@ -253,7 +253,7 @@ private fun ConsentScreen(
                     onAgreed()
                 },
             ) { Text(stringResource(R.string.welcome_consent_agree_btn)) }
-            TextButton(onClick = onRefused) { Text(stringResource(R.string.welcome_consent_disagree_btn)) }
+            AnimatedTextButton(onClick = onRefused) { Text(stringResource(R.string.welcome_consent_disagree_btn)) }
         }
 
         Text(
@@ -287,7 +287,7 @@ private fun ConsentScreen(
                     }
                 },
                 confirmButton = {
-                    Button(onClick = { showLicense = false }) { Text(stringResource(R.string.welcome_consent_close)) }
+                    AnimatedButton(onClick = { showLicense = false }) { Text(stringResource(R.string.welcome_consent_close)) }
                 },
             )
         }

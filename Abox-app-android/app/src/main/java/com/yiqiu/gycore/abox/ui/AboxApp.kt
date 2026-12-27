@@ -1,53 +1,43 @@
 package com.yiqiu.gycore.abox.ui
 
 import android.content.Intent
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.togetherWith
+import android.content.res.Configuration
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Info
-import com.yiqiu.gycore.abox.ui.components.AnimatedButton
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import com.yiqiu.gycore.abox.ui.components.AnimatedIconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
-import com.yiqiu.gycore.abox.ui.components.ExpressiveNavigationBar
-import com.yiqiu.gycore.abox.ui.components.ExpressiveNavigationRail
-import com.yiqiu.gycore.abox.ui.components.NavItemSpec
-import com.yiqiu.gycore.abox.ui.theme.Motion
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.AlertDialog
-import com.yiqiu.gycore.abox.core.AboxCompat
-import com.yiqiu.gycore.abox.core.Versions
-import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -56,87 +46,67 @@ import com.yiqiu.gycore.abox.AboutActivity
 import com.yiqiu.gycore.abox.DoctorActivity
 import com.yiqiu.gycore.abox.HelpActivity
 import com.yiqiu.gycore.abox.R
+import com.yiqiu.gycore.abox.core.AboxCompat
 import com.yiqiu.gycore.abox.core.SettingsIssue
 import com.yiqiu.gycore.abox.core.SettingsProblem
+import com.yiqiu.gycore.abox.core.Versions
+import com.yiqiu.gycore.abox.ui.components.AboxGlassTopBar
+import com.yiqiu.gycore.abox.ui.components.AnimatedButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedIconButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
+import com.yiqiu.gycore.abox.ui.components.MCard
 import com.yiqiu.gycore.abox.ui.components.Mono
-import com.yiqiu.gycore.abox.ui.screens.SettingsScreen
+import com.yiqiu.gycore.abox.ui.theme.LocalAboxDark
 import com.yiqiu.gycore.abox.ui.screens.ContainersScreen
+import com.yiqiu.gycore.abox.ui.screens.SettingsScreen
 import com.yiqiu.gycore.abox.ui.screens.StatusScreen
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
+import ui.feice.mochi.basic.MochiTabBarDefaults
+import ui.feice.mochi.basic.MochiTabItem
+import ui.feice.mochi.icons.MochiLucideIcon
+import ui.feice.mochi.navigation.MochiNavigationRail
+import ui.feice.mochi.navigation.MochiNavigationRailDefaults
+import ui.feice.mochi.navigation.MochiTabScaffold
+import ui.feice.mochi.navigation.rememberMochiTabScaffoldState
 
-private enum class Tab { STATUS, CONTAINERS, SETTINGS }
-
-private data class NavSpec(val tab: Tab, val icon: Int, val label: Int)
-
-private val NAV_ITEMS = listOf(
-    NavSpec(Tab.STATUS, R.drawable.ic_dashboard, R.string.nav_status),
-    NavSpec(Tab.CONTAINERS, R.drawable.ic_box, R.string.nav_containers),
-    NavSpec(Tab.SETTINGS, R.drawable.ic_settings, R.string.nav_settings),
-)
-
-private val NAV_VISUALS = NAV_ITEMS.map { NavItemSpec(it.icon, it.label) }
-
-/**
- * 应用外壳：品牌条 + 三个页面 + 底部导航，与 Vue 版 App.vue 同构。
- *
- * 返回手势：不在「状态」页时先回状态页，弹窗打开时先关弹窗——
- * 用 BackHandler 分层，替代 WebView 版那套 history 栈。
- *
- * 欢迎流程不在这里渲染：它已经交给 WelcomeActivity / ConsentActivity。
- * 但「没同意就不渲染主界面」这条必须留着——三个主页面一挂上就会发 cli.info() / installer.status()，
- * 那是实打实的 su 调用，同意之前一次都不能发。
- */
 @Composable
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 fun AboxApp(vm: AboxViewModel, onWelcomePending: () -> Unit = {}) {
     val settings by vm.settings.collectAsState()
     val welcomePending = !settings.welcomeDone || settings.agreedAt.isEmpty()
     val problem by vm.container.settings.problem.collectAsState()
 
     if (welcomePending) {
-        // 拉起走调用方给的闸：MainActivity.onResume 与这里都会命中，冷启动时两条一起开火
-        // 就会叠出两个 WelcomeActivity，各自再拉一个 ConsentActivity——用户看到的是
-        // 「开始之前」的同意页出现两次（关掉一个还剩一个）。
-        // 只靠 onResume 又不行：从设置里点「重新查看欢迎页」时 App 已在前台，不会再走
-        // 那条路径，这一屏空白就得等用户切走再切回来才动（实测至少 5 秒）。
         LaunchedEffect(welcomePending) { if (welcomePending) onWelcomePending() }
-        // 欢迎流程正被拉起来，这里只占住一屏，别闪出主界面。
         Column(
             Modifier.fillMaxSize().systemBarsPadding().padding(24.dp),
             verticalArrangement = Arrangement.Center,
         ) {
-            Text(
-                stringResource(R.string.welcome_activity_pending),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            MCard {
+                Text(
+                    stringResource(R.string.welcome_activity_pending),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             SettingsProblemBanner(problem, onDismiss = { vm.container.settings.acknowledgeProblem() })
         }
         return
     }
 
-    var tab by remember { mutableStateOf(Tab.STATUS) }
-
-    // 设备上的 abox 太旧：新命令在它上面根本不存在，静默失败比弹一次窗难查得多。
-    // 「暂不升级」只压住这一次运行——冷启动还会再问，因为版本没变，而功能缺失是一直在的。
     val scope = rememberCoroutineScope()
     val aboxOutdated by vm.aboxOutdated.collectAsState()
     val aboxUpgrading by vm.aboxUpgrading.collectAsState()
     var outdatedDeclined by remember { mutableStateOf(false) }
     if (aboxOutdated && !outdatedDeclined) {
-        // 环境卡片存的是 `abox version` 那一整行（带构建时间戳），这里只留版本号
         val shown = vm.env.value?.version?.takeIf { it.isNotBlank() }
             ?.let { Versions.parse(it) } ?: stringResource(R.string.abox_old_unknown)
         AlertDialog(
-            // 不给「点外面关掉」：这必须是一次明确的选择，不是可以被误触掉的提示
             onDismissRequest = { },
             title = { Text(stringResource(R.string.abox_old_title)) },
             text = {
-                Text(
-                    stringResource(
-                        R.string.abox_old_body, shown, AboxCompat.MIN_ABOX_VERSION,
-                    ),
-                )
+                Text(stringResource(R.string.abox_old_body, shown, AboxCompat.MIN_ABOX_VERSION))
             },
             confirmButton = {
                 AnimatedButton(
@@ -157,9 +127,9 @@ fun AboxApp(vm: AboxViewModel, onWelcomePending: () -> Unit = {}) {
             },
         )
     }
+
     val snackbarHostState = remember { SnackbarHostState() }
     val message by vm.message.collectAsState()
-
     LaunchedEffect(Unit) {
         vm.message.filterNotNull().collect {
             snackbarHostState.showSnackbar(it)
@@ -167,94 +137,134 @@ fun AboxApp(vm: AboxViewModel, onWelcomePending: () -> Unit = {}) {
         }
     }
 
-    androidx.activity.compose.BackHandler(enabled = tab != Tab.STATUS) { tab = Tab.STATUS }
-
     val ctx = LocalContext.current
-    // 宽屏（平板、展开的折叠屏）改用右侧导航栏；窄屏仍是底部导航栏。
-    val wide = rememberWindowSizeInfo().isWide
-    val selectedIndex = NAV_ITEMS.indexOfFirst { it.tab == tab }.coerceAtLeast(0)
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleMedium) },
+    val statusLabel = stringResource(R.string.nav_status)
+    val containersLabel = stringResource(R.string.nav_containers)
+    val settingsLabel = stringResource(R.string.nav_settings)
+    val tabs = remember(statusLabel, containersLabel, settingsLabel) {
+        persistentListOf(
+            MochiTabItem(statusLabel) { tint -> MochiLucideIcon("activity", tint = tint) },
+            MochiTabItem(containersLabel) { tint -> MochiLucideIcon("box", tint = tint) },
+            MochiTabItem(settingsLabel) { tint -> MochiLucideIcon("settings", tint = tint) },
+        )
+    }
+    val tabState = rememberMochiTabScaffoldState(initialIndex = 0)
+    androidx.activity.compose.BackHandler(enabled = tabState.selectedIndex != 0) { tabState.select(0) }
+
+    // 暗色下 Mochi 默认悬浮栏用 surfaceContainerHigh（比卡片亮一档），叠加 adaptive 玻璃
+    // 高光后在全局暗黑里最跳眼；压到与分组卡片同色阶并把指示器一起压暗，只保留选中态的可辨度。
+    val dark = LocalAboxDark.current
+    val tabColors = MochiTabBarDefaults.colors().let { base ->
+        if (dark) base.copy(
+            container = Color(0xFF222225).copy(alpha = 0.96f),
+            indicator = Color(0xFF2C2C30),
+        ) else base
+    }
+    @Composable
+    fun pageContent(page: Int) {
+        Column(Modifier.fillMaxSize()) {
+            // MochiTitleBar 自带状态栏避让；统一换成 AboxGlassTopBar 后由这里补上。
+            Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
+            AboxGlassTopBar(
+                title = {
+                    Text(
+                        when (page) {
+                            0 -> stringResource(R.string.app_name)
+                            1 -> containersLabel
+                            else -> settingsLabel
+                        },
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                },
                 actions = {
-                    // 三个入口都是独立 Activity：检测页会发 su 调用，关于页只联网查更新，帮助页纯静态
-                    AnimatedIconButton(onClick = {
-                        ctx.startActivity(Intent(ctx, DoctorActivity::class.java))
-                    }) {
-                        Icon(Icons.Filled.Build, stringResource(R.string.doctor_title))
-                    }
-                    AnimatedIconButton(onClick = {
-                        ctx.startActivity(Intent(ctx, AboutActivity::class.java))
-                    }) {
-                        Icon(Icons.Filled.Info, stringResource(R.string.about_title))
-                    }
-                    AnimatedIconButton(onClick = {
-                        ctx.startActivity(Intent(ctx, HelpActivity::class.java))
-                    }) {
-                        Icon(painterResource(R.drawable.ic_help), stringResource(R.string.help_title))
+                    if (page == 0) {
+                        AnimatedIconButton(onClick = {
+                            ctx.startActivity(Intent(ctx, DoctorActivity::class.java))
+                        }) {
+                            Icon(Icons.Filled.Build, stringResource(R.string.doctor_title))
+                        }
+                        AnimatedIconButton(onClick = {
+                            ctx.startActivity(Intent(ctx, AboutActivity::class.java))
+                        }) {
+                            Icon(Icons.Filled.Info, stringResource(R.string.about_title))
+                        }
+                        AnimatedIconButton(onClick = {
+                            ctx.startActivity(Intent(ctx, HelpActivity::class.java))
+                        }) {
+                            Icon(painterResource(R.drawable.ic_help), stringResource(R.string.help_title))
+                        }
                     }
                 },
             )
-        },
-        bottomBar = {
-            if (!wide) {
-                ExpressiveNavigationBar(
-                    items = NAV_VISUALS,
-                    selectedIndex = selectedIndex,
-                    onSelect = { tab = NAV_ITEMS[it].tab },
-                )
+            SettingsProblemBanner(problem, onDismiss = { vm.container.settings.acknowledgeProblem() })
+            when (page) {
+                0 -> StatusScreen(vm, Modifier.fillMaxSize(), active = tabState.selectedIndex == 0)
+                1 -> ContainersScreen(vm, Modifier.fillMaxSize(), active = tabState.selectedIndex == 1)
+                else -> SettingsScreen(vm, Modifier.fillMaxSize())
             }
-        },
-    ) { insets ->
-        // consumeWindowInsets：底层已经用 padding(insets) 让出了顶栏/底栏，
-        // 页面里的 imePadding() 只需要补「键盘高度 - 已让出的底部内边距」，
-        // 否则键盘弹出时内容底部到键盘之间会多出一截底栏高度的空白。
-        Row(
+        }
+    }
+
+    // 竖屏悬浮底栏与宽屏 Floating 侧栏的玻璃底色都由 bar 玻璃材质渲染，暗色默认折射成
+    // surfaceContainerHigh（比分组卡片亮一档，全局暗黑里最跳眼）。套一层不透明暗色玻璃，
+    // 压到与卡片同色阶，竖屏底栏与横屏侧栏共用，不影响页面其它玻璃。
+    val railMaterials = if (dark) {
+        val opaqueDark = ui.feice.mochi.theme.MochiGlassDefaults.Regular.copy(
+            tint = Color(0xFF222225),
+            adaptive = false,
+            fallback = Color(0xFF222225),
+        )
+        ui.feice.mochi.theme.LocalMochiMaterials.current.copy(bar = opaqueDark)
+    } else ui.feice.mochi.theme.LocalMochiMaterials.current
+    val config = LocalConfiguration.current
+    // 横屏与平板宽屏统一走右侧悬浮栏；只按方向判断会让平板竖屏落回
+    // MochiTabScaffold 自带的左侧栏（且其暗色配色不吃我们传入的 tabColors）。
+    val wideScreen = config.orientation == Configuration.ORIENTATION_LANDSCAPE || config.screenWidthDp >= 600
+    CompositionLocalProvider(ui.feice.mochi.theme.LocalMochiMaterials provides railMaterials) {
+        Box(
             Modifier
                 .fillMaxSize()
-                .padding(insets)
-                .consumeWindowInsets(insets),
+                .background(ui.feice.mochi.theme.MochiDefaults.groupedBackground()),
         ) {
-            Column(Modifier.fillMaxHeight().weight(1f)) {
-                // 设置读写异常在主界面也要看得见：丢了主题/语言的人未必会走到欢迎流程里去。
-                SettingsProblemBanner(problem, onDismiss = { vm.container.settings.acknowledgeProblem() })
-                val content = Modifier.fillMaxWidth().weight(1f)
-                AnimatedContent(
-                    targetState = tab,
-                    transitionSpec = {
-                        (fadeIn(animationSpec = tween(220, easing = Motion.Ease)) +
-                            scaleIn(initialScale = 0.97f, animationSpec = tween(220, easing = Motion.Ease))) togetherWith
-                            fadeOut(animationSpec = tween(110, easing = Motion.Ease))
-                    },
-                    label = "tab-content",
-                    modifier = content,
-                ) { current ->
-                    when (current) {
-                        Tab.STATUS -> StatusScreen(vm, Modifier.fillMaxSize())
-                        Tab.CONTAINERS -> ContainersScreen(vm, Modifier.fillMaxSize())
-                        Tab.SETTINGS -> SettingsScreen(vm, Modifier.fillMaxSize())
+            if (wideScreen) {
+                // 宽屏：菜单栏放右侧，内容区在左；侧栏不占底部，因此底部 inset 归零。
+                Row(Modifier.fillMaxSize()) {
+                    CompositionLocalProvider(ui.feice.mochi.navigation.LocalMochiBottomBarInset provides 0.dp) {
+                        Box(Modifier.weight(1f).fillMaxHeight()) {
+                            pageContent(tabState.selectedIndex)
+                        }
                     }
+                    // 与竖屏底栏一致：悬浮圆角玻璃胶囊 + 选中胶囊指示器，而不是贴边直条。
+                    MochiNavigationRail(
+                        items = tabs,
+                        selectedIndex = tabState.selectedIndex,
+                        onSelect = { tabState.select(it) },
+                        preset = MochiNavigationRailDefaults.FloatingPreset,
+                        colors = tabColors,
+                        modifier = Modifier.fillMaxHeight(),
+                    )
                 }
+            } else {
+                MochiTabScaffold(
+                    items = tabs,
+                    state = tabState,
+                    onSelect = { tabState.select(it) },
+                    colors = tabColors,
+                    swipeBetweenTabs = true,
+                    collapseOnScroll = false,
+                ) { page -> pageContent(page) }
             }
-            if (wide) {
-                // 宽屏右侧导航栏：放在内容后面（右侧），外层已经吃掉了系统栏 inset，这里不要再叠一层
-                ExpressiveNavigationRail(
-                    items = NAV_VISUALS,
-                    selectedIndex = selectedIndex,
-                    onSelect = { tab = NAV_ITEMS[it].tab },
-                    modifier = Modifier.fillMaxHeight(),
-                )
-            }
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(bottom = 88.dp),
+            )
         }
     }
 }
 
-/**
- * 设置读写异常的行内提示。文案按 issue 分条，技术串（异常信息、文件名）另起一行等宽，
- * 排查时能直接照抄路径，不用再猜是哪一种失败。
- */
 @Composable
 fun SettingsProblemBanner(
     problem: SettingsProblem?,
@@ -269,11 +279,8 @@ fun SettingsProblemBanner(
         SettingsIssue.RECOVERED_FROM_BACKUP -> R.string.settings_issue_recovered
         SettingsIssue.SAVE_FAILED -> R.string.settings_issue_save_failed
     }
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-    ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    MCard(modifier = modifier) {
+        Column(Modifier.padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(stringResource(R.string.settings_issue_title), style = MaterialTheme.typography.titleSmall)
             Text(stringResource(bodyId), style = MaterialTheme.typography.bodySmall)
             Mono(problem.detail)

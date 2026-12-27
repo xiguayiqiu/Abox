@@ -15,9 +15,9 @@ import androidx.compose.material3.Icon
 import com.yiqiu.gycore.abox.ui.AdaptiveScrollColumn
 import com.yiqiu.gycore.abox.ui.components.AnimatedIconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
+import com.yiqiu.gycore.abox.ui.components.AboxGlassScaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import com.yiqiu.gycore.abox.ui.components.AboxGlassTopBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -52,9 +52,9 @@ private val SECTIONS = listOf(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProgramHelpScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
-    Scaffold(
+    AboxGlassScaffold(
         topBar = {
-            TopAppBar(
+            AboxGlassTopBar(
                 title = { Text(stringResource(R.string.prog_title)) },
                 navigationIcon = {
                     AnimatedIconButton(onClick = onBack) {

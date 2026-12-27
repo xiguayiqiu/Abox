@@ -84,7 +84,10 @@ func stopOne(m *inst.Meta, waitFor time.Duration, forceKill, keep bool) error {
 			if err := requireRoot(); err != nil {
 				return err
 			}
-			if err := daemon.Cleanup(m); err != nil {
+			daemon.ResetProgress(m.Name)
+			err := daemon.Cleanup(m)
+			daemon.FlushProgress(m.Name)
+			if err != nil {
 				return err
 			}
 			forget(m, keep)
@@ -95,7 +98,10 @@ func stopOne(m *inst.Meta, waitFor time.Duration, forceKill, keep bool) error {
 			if err := requireRoot(); err != nil {
 				return err
 			}
-			if err := daemon.Cleanup(m); err != nil {
+			daemon.ResetProgress(m.Name)
+			err := daemon.Cleanup(m)
+			daemon.FlushProgress(m.Name)
+			if err != nil {
 				return err
 			}
 			forget(m, keep)
@@ -110,7 +116,10 @@ func stopOne(m *inst.Meta, waitFor time.Duration, forceKill, keep bool) error {
 		return err
 	}
 	if forceKill {
-		if err := daemon.Cleanup(m); err != nil {
+		daemon.ResetProgress(m.Name)
+		err := daemon.Cleanup(m)
+		daemon.FlushProgress(m.Name)
+		if err != nil {
 			return err
 		}
 		forget(m, keep)

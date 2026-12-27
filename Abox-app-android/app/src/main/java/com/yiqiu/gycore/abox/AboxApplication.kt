@@ -2,11 +2,13 @@ package com.yiqiu.gycore.abox
 
 import android.app.Application
 import com.yiqiu.gycore.abox.abox.AboxCli
+import com.yiqiu.gycore.abox.audio.AudioBridge
 import com.yiqiu.gycore.abox.cloud.CloudService
 import com.yiqiu.gycore.abox.core.LogBus
 import com.yiqiu.gycore.abox.core.SettingsStore
 import com.yiqiu.gycore.abox.core.Language
 import com.yiqiu.gycore.abox.core.Tr
+import com.yiqiu.gycore.abox.core.lockAppTimeZone
 import com.yiqiu.gycore.abox.guide.OtherTerminals
 import com.yiqiu.gycore.abox.install.EmbeddedAssets
 import com.yiqiu.gycore.abox.install.Installer
@@ -51,7 +53,12 @@ class AboxApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // 全 App 锁定上海时区，先于任何单例/SimpleDateFormat 构造
+        lockAppTimeZone()
         container = Container(this)
+        // 容器音频桥：常驻监听 127.0.0.1:47130，承接 abox 容器转发出来的 ALSA 播放流，
+        // 用系统 AudioTrack 经 Android 音频 HAL 输出（媒体音量/耳机/蓝牙切换均生效）
+        AudioBridge.start(this)
         // 从 Wails 版覆盖安装上来时，settings.json 里可能存过显式语言；系统那边还是空的话补设一次。
         // 语言以 settings.json 为准往 AppCompat 落一次（apply 内部幂等，已经是那个值就不动）
         Language.syncFromSettings(container.settings.load().language)

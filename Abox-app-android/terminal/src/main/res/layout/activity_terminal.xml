@@ -26,7 +26,8 @@
             android:gravity="center_vertical"
             android:paddingHorizontal="10dp"
             android:paddingTop="6dp"
-            android:paddingBottom="4dp">
+            android:paddingBottom="4dp"
+            android:background="@drawable/term_glass_header">
 
             <ImageButton
                 android:id="@+id/btn_sessions"
@@ -125,7 +126,9 @@
             android:orientation="vertical"
             android:gravity="center_horizontal"
             android:paddingHorizontal="4dp"
-            android:paddingBottom="4dp" />
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp"
+            android:background="@drawable/term_glass_bar" />
 
     </LinearLayout>
 
@@ -135,7 +138,7 @@
         android:layout_width="284dp"
         android:layout_height="match_parent"
         android:layout_gravity="start"
-        android:background="@color/key_bg"
+        android:background="#E61C1C1E"
         android:orientation="vertical">
 
         <!-- 当前容器名：点它打开「连接容器」选择，和切会话是同一类动作 -->

@@ -1,13 +1,12 @@
 plugins {
     id 'com.android.application'
-    id 'org.jetbrains.kotlin.android'
     id 'org.jetbrains.kotlin.plugin.compose'
     id 'org.jetbrains.kotlin.plugin.serialization'
 }
 
 android {
     namespace 'com.yiqiu.gycore.abox'
-    compileSdk 35
+    compileSdk 37
 
     defaultConfig {
         applicationId "com.yiqiu.gycore.abox"
@@ -16,8 +15,8 @@ android {
         // 版本分两层：具体版本号来自 cmd/abox/main.go 的 VERSION（v0.3.8.4，二进制永远不带 +pN），
         // App 只在「只改 App、不动二进制」时把 +pN 加一。
         // abox 版本检查只比具体版本号；App 自更新时才比 +pN。
-        versionCode 357
-        versionName "0.3.5+p7"
+        versionCode 358
+        versionName "0.3.5+p8"
     }
 
     def keystoreFile = System.getenv("ANDROID_KEYSTORE_FILE")
@@ -51,8 +50,10 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = '17'
+    kotlin {
+        compilerOptions {
+            jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+        }
     }
 
     androidResources {
@@ -65,13 +66,18 @@ dependencies {
     // 内置终端：终端能力直接长在这个 APK 里（独立终端 App 已删除，不再双份维护）
     implementation project(':terminal')
 
-    implementation platform('androidx.compose:compose-bom:2024.12.01')
+    implementation platform('androidx.compose:compose-bom:2026.12.00')
     implementation 'androidx.compose.ui:ui'
     implementation 'androidx.compose.material3:material3'
+    implementation 'androidx.compose.material:material-icons-extended'
     implementation 'androidx.compose.ui:ui-tooling-preview'
-    implementation 'androidx.activity:activity-compose:1.9.3'
-    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.8.7'
-    implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7'
+    implementation 'androidx.activity:activity-compose:1.10.1'
+    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.9.0'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.9.0'
+
+    implementation 'io.github.feice11:mochi-compose:0.8.1'
+    implementation 'io.github.feice11:mochi-ios:0.8.1'
+    implementation 'io.github.feice11:mochi-icons:0.8.1'
 
     implementation 'androidx.core:core-ktx:1.15.0'
     implementation 'androidx.appcompat:appcompat:1.7.0'

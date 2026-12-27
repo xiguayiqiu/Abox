@@ -53,31 +53,36 @@ import androidx.compose.ui.window.DialogProperties
 fun dialogStayOpen(backHandledInside: Boolean = false): DialogProperties =
     DialogProperties(dismissOnClickOutside = false, dismissOnBackPress = !backHandledInside)
 
-/** 卡片：对应 Vue 版 .card，surfaceContainerLow + 12dp 圆角。 */
+/** 卡片：iOS 分组列表的圆角容器，G2 连续曲率 + 细分隔边。 */
 @Composable
 fun MCard(
     modifier: Modifier = Modifier,
     title: String? = null,
     actions: @Composable (() -> Unit)? = null,
+    titleBottomPadding: androidx.compose.ui.unit.Dp = 8.dp,
     content: @Composable () -> Unit,
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        // 页面背景与 surfaceContainerLow 只差一档，浅蓝底下去掉后卡片几乎看不出边界；
-        // 抬一级底色再描一条 outlineVariant，轮廓靠描边而不是靠阴影。
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = ui.feice.mochi.shape.MochiRoundedRectangle(16.dp),
+        colors = CardDefaults.cardColors(containerColor = ui.feice.mochi.theme.MochiDefaults.groupedContainer()),
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
-        Column(Modifier.padding(16.dp)) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             if (title != null || actions != null) {
                 Row(
-                    Modifier.fillMaxWidth(),
+                    Modifier.fillMaxWidth().padding(bottom = titleBottomPadding),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (title != null) Text(title, style = MaterialTheme.typography.titleMedium)
+                    if (title != null) {
+                        Text(
+                            title,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     if (actions != null) actions()
                 }
             }
@@ -168,8 +173,8 @@ fun StatusChip(text: String, tone: Tone, modifier: Modifier = Modifier) {
     // fg=文字色，dot=标记色，tint=胶囊底色（同一支色压透明度，深浅色都不用另配一套）
     val (fg, dot) = when (tone) {
         // 底色去掉后，文字自己就得把状态说出来，所以前景色直接用状态色而不是容器色上的深色
-        Tone.RUNNING -> Pair(Color(0xFF386A20), Color(0xFF386A20))
-        Tone.STALE -> Pair(Color(0xFF8A5D00), Color(0xFF8A5D00))
+        Tone.RUNNING -> Pair(Color(0xFF248A3D), Color(0xFF34C759))
+        Tone.STALE -> Pair(Color(0xFFB25000), Color(0xFFFF9500))
         // 失败用主题的错误色：深浅色两套都由 scheme 给，不用手调一支红
         Tone.FAIL -> Pair(scheme.error, scheme.error)
         Tone.STOPPED -> Pair(scheme.onSurfaceVariant, scheme.outline)
@@ -183,13 +188,13 @@ fun StatusChip(text: String, tone: Tone, modifier: Modifier = Modifier) {
             .border(1.dp, tint.copy(alpha = 0.34f), RoundedCornerShape(999.dp)),
     ) {
         Row(
-            Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             Box(
                 Modifier
-                    .size(7.dp)
+                    .size(6.dp)
                     .clip(CircleShape)
                     .background(dot)
             ) {}
@@ -202,7 +207,7 @@ fun StatusChip(text: String, tone: Tone, modifier: Modifier = Modifier) {
 @Composable
 fun KvRow(key: String, modifier: Modifier = Modifier, value: @Composable () -> Unit) {
     Row(
-        modifier.fillMaxWidth().padding(vertical = 6.dp),
+        modifier.fillMaxWidth().padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.Top,
     ) {
@@ -238,7 +243,7 @@ fun Mono(text: String, modifier: Modifier = Modifier) {
 @Composable
 fun ChipRow(label: String, modifier: Modifier = Modifier, chips: @Composable () -> Unit) {
     Row(
-        modifier.fillMaxWidth().padding(vertical = 6.dp),
+        modifier.fillMaxWidth().padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

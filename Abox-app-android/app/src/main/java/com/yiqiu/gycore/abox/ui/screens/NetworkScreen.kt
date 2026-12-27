@@ -18,9 +18,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import com.yiqiu.gycore.abox.ui.components.AnimatedIconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
+import com.yiqiu.gycore.abox.ui.components.AboxGlassScaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import com.yiqiu.gycore.abox.ui.components.AboxGlassTopBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -93,9 +93,9 @@ fun NetworkScreen(
         }
     }
 
-    Scaffold(
+    AboxGlassScaffold(
         topBar = {
-            TopAppBar(
+            AboxGlassTopBar(
                 title = { Text(stringResource(R.string.network_title) + " · " + alias) },
                 navigationIcon = {
                     AnimatedIconButton(onClick = onBack) {

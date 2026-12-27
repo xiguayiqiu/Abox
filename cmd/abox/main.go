@@ -6,6 +6,7 @@ package main
 
 import (
 	"os"
+	"time"
 
 	"abox/internal/cli"
 )
@@ -19,6 +20,14 @@ import (
 const VERSION = "0.3.22"
 
 func main() {
+	// 全量固定上海时区（东八区，1991 年后无夏令时，恒定 UTC+8），
+	// 不依赖设备系统时区；Android 上找不到 tzdata 时回退固定偏移。
+	loc, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		loc = time.FixedZone("CST", 8*60*60)
+	}
+	time.Local = loc
+
 	cli.Version = VERSION
 	os.Exit(cli.Run(os.Args[1:]))
 }

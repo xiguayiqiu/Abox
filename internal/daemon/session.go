@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"abox/internal/audio"
 	"abox/internal/environ"
 	"abox/internal/passwd"
 	"abox/internal/ptyx"
@@ -168,6 +169,11 @@ func (h *holder) baseEnv(spec sessionSpec) []string {
 	if spec.Tty {
 		env = overlayEnv(env, unbuf.PreloadEnvFor(env))
 	}
+	// 所有会话预加载 libasound.so.2 包装库（含实时节拍与 VLC root 放行），
+	// 并把它所在目录前置到 LD_LIBRARY_PATH；ffmpeg/mpv/vlc 等经 ALSA 播放时，
+	// 声音经 App 的 AudioTrack 从 Android 扬声器输出。
+	env = overlayEnv(env, audio.PreloadEnvFor(env))
+	env = overlayEnv(env, audio.WrapLibraryPathEnv(env))
 	// 会话显式给的变量最后盖：`abox exec -e FOO=bar` 就是最终值，LANG 也不例外
 	return overlayEnv(env, spec.Env)
 }
@@ -196,6 +202,8 @@ func (h *holder) seedEnv(spec sessionSpec) []string {
 		"USER=" + account,
 		"LOGNAME=" + account,
 		"SHELL=" + shell,
+		"ABOX_AUDIO_ADDR=" + audio.DefaultAddr,
+		"SDL_AUDIODRIVER=alsa",
 	}
 	if spec.Tty {
 		env = append(env, "TERM="+term)

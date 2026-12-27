@@ -124,6 +124,7 @@
     <string name="containers_delete_profile_full">彻底删除（连解包目录一起）</string>
     <string name="containers_delete_profile_only">仅删除方案</string>
     <string name="containers_create_container">新建容器</string>
+    <string name="containers_create_short">新建</string>
     <string name="containers_loading_detail">读取中…</string>
     <string name="containers_k_state">状态</string>
     <string name="containers_k_source">来源</string>
@@ -451,7 +452,7 @@
     <string name="welcome_title">欢迎使用 Abox</string>
     <string name="welcome_subtitle">在已 Root 的 Android 上运行标准 Linux 发行版</string>
     <!-- 关于页的一句定位；欢迎页仍用 welcome_subtitle，两处不共用一个键 -->
-    <string name="about_subtitle">在已 Root 的 Android 上运行标准 Linux 发行版（类 Chroot 方案）</string>
+    <string name="about_subtitle">在已 Root 的 Android 上运行标准 Linux 发行版</string>
     <string name="welcome_stepper_aria">欢迎步骤</string>
     <string name="welcome_prev">上一步</string>
     <string name="welcome_next">下一步</string>
@@ -564,4 +565,8 @@
     <string name="transfer_notif_import_done">导入完成：%1$s</string>
     <string name="transfer_notif_backup_failed">备份失败：%1$s</string>
     <string name="transfer_notif_import_failed">导入失败：%1$s</string>
+    <string name="audio_channel_name">容器音频输出</string>
+    <string name="audio_channel_desc">保持容器媒体声音正常输出的前台服务</string>
+    <string name="audio_notif_title">容器正在播放音频</string>
+    <string name="audio_notif_text">点按返回 Abox</string>
 </resources>

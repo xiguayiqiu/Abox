@@ -3,7 +3,9 @@ package com.yiqiu.gycore.abox.ui.screens
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,23 +13,25 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import com.yiqiu.gycore.abox.ui.AdaptiveScrollColumn
 import com.yiqiu.gycore.abox.ui.components.AnimatedIconButton
-import androidx.compose.material3.LinearProgressIndicator
+import com.yiqiu.gycore.abox.ui.components.AboxLinearProgress
 import androidx.compose.material3.MaterialTheme
 import com.yiqiu.gycore.abox.ui.components.AnimatedButton
 import com.yiqiu.gycore.abox.ui.components.AnimatedOutlinedButton
-import androidx.compose.material3.Scaffold
+import com.yiqiu.gycore.abox.ui.components.AboxGlassScaffold
 import androidx.compose.material3.Text
 import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
-import androidx.compose.material3.TopAppBar
+import com.yiqiu.gycore.abox.ui.components.AboxGlassTopBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +40,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -68,9 +73,9 @@ fun AboutScreen(
     onReopenWelcome: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Scaffold(
+    AboxGlassScaffold(
         topBar = {
-            TopAppBar(
+            AboxGlassTopBar(
                 title = { Text(stringResource(R.string.about_title)) },
                 navigationIcon = {
                     AnimatedIconButton(onClick = onBack) {
@@ -85,39 +90,46 @@ fun AboutScreen(
             modifier = Modifier.padding(insets),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // 身份区：图标、名称、一句话定位，署名并成一行小字，不再各占一整行
             Column(
-                Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                Modifier.fillMaxWidth().padding(vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Image(painterResource(R.drawable.abox_logo), null, Modifier.size(64.dp))
+                Image(painterResource(R.drawable.abox_logo), null, Modifier.size(56.dp))
                 Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge)
-                // 关于页自己的一句定位（about_subtitle）：欢迎页那句 welcome_subtitle 保持不动，
-                // 两处共用一个键迟早被对方的措辞绑架
                 Text(
                     stringResource(R.string.about_subtitle),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                // 署名跟着人走，不译：values/ 里标了 translatable="false"
                 Text(
                     stringResource(R.string.about_author_by, stringResource(R.string.about_author_value)),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
 
-            MCard(title = stringResource(R.string.about_version_title)) {
-                // 不用 KvRow：它把值放在 1.6 宽的右列里左对齐，「0.2.1」这种短值
-                // 和标签之间会空出一大截，看着像中间缺了东西。这里值贴右边缘对齐。
-                AboutRow(stringResource(R.string.about_version_name), versionName.ifEmpty { "—" })
-                AboutRow(stringResource(R.string.about_version_code), versionCode)
+            // 版本与检查更新合并成一张卡：右上角是操作，卡内是事实与结果
+            VersionUpdateCard(versionName, versionCode, updater)
+
+            MCard(title = stringResource(R.string.about_uml_title), actions = {
+                StatusChip(stringResource(R.string.about_uml_chip), Tone.RUNNING)
+            }) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        stringResource(R.string.about_uml_intro),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    AboutBullet(stringResource(R.string.about_uml_point_services))
+                    AboutBullet(stringResource(R.string.about_uml_point_caps))
+                    AboutBullet(stringResource(R.string.about_uml_point_limits))
+                }
             }
 
-            UpdateCard(updater)
-
             MCard(title = stringResource(R.string.about_license_title), actions = {
-                // 协议名是标识符，不译；和同意页那颗 chip 同一写法
                 StatusChip("GPL-3.0", Tone.RUNNING)
             }) {
                 Text(
@@ -125,16 +137,19 @@ fun AboutScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                // 整行都留给 URL：KvRow 那种「标签 1 : 值 1.6」会把
-                // github.com/xiguayiqiu/Abox 从中间折断、右边还空出一截，看着像排版坏了。
-                Text(
-                    stringResource(R.string.about_repo),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-                SelectionContainer {
-                    Mono(stringResource(R.string.about_repo_value), Modifier.padding(top = 2.dp))
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(R.string.about_repo),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    SelectionContainer {
+                        Mono(stringResource(R.string.about_repo_value))
+                    }
                 }
             }
 
@@ -145,8 +160,6 @@ fun AboutScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                // 欢迎流程里写了协议说明与网络行为，装完就没地方回看；这里把它重新打开。
-                // 只清 welcomeDone，不清 agreedAt——同意是同意过的事实，重看一遍不该抹掉记录。
                 AnimatedOutlinedButton(
                     onClick = onReopenWelcome,
                     modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
@@ -173,15 +186,38 @@ private fun AboutRow(label: String, value: String) {
     }
 }
 
+/** 要点行：小圆点 + 一句说明，把长段文字拆成可快速扫读的条目。 */
+@Composable
+private fun AboutBullet(text: String) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            Modifier.padding(top = 7.dp).size(5.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary),
+        )
+        Text(
+            text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
 /**
- * 检查更新：GitHub Releases 直连经常连得上但很慢，四个源共用 15 秒预算，
- * 超时就明确提示「超时请使用科学上网继续~」，不要让人对着转圈看到一分钟。
+ * 版本与检查更新：版本事实在左，检查动作在右上角；点开后当前/最新版本、
+ * 下载按钮与进度都落在同一张卡里，不额外占一整张卡。
  *
+ * GitHub Releases 直连经常连得上但很慢，四个源共用 15 秒预算，
+ * 超时就明确提示「超时请使用科学上网继续~」，不要让人对着转圈看到一分钟。
  * 失败提示落在卡片自己的 [notice] 里：关于页没有 ViewModel，为了一句话去挂 VM
  * 等于把 su 探测重新引进这页。
  */
 @Composable
-private fun UpdateCard(updater: AppUpdater) {
+private fun VersionUpdateCard(versionName: String, versionCode: String, updater: AppUpdater) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var info by remember { mutableStateOf<UpdateInfo?>(null) }
@@ -192,7 +228,7 @@ private fun UpdateCard(updater: AppUpdater) {
     var notice by remember { mutableStateOf("") }
     val mtIntent = remember(context) { mtManagerIntent(context) }
 
-    MCard(title = stringResource(R.string.update_check_title), actions = {
+    MCard(title = stringResource(R.string.about_version_title), actions = {
         AnimatedOutlinedButton(
             onClick = {
                 checking = true
@@ -205,7 +241,15 @@ private fun UpdateCard(updater: AppUpdater) {
             enabled = !checking && !downloading,
         ) { Text(if (checking) stringResource(R.string.update_entry_checking) else stringResource(R.string.update_check_btn)) }
     }) {
+        AboutRow(stringResource(R.string.about_version_name), versionName.ifEmpty { "—" })
+        AboutRow(stringResource(R.string.about_version_code), versionCode)
         val i = info
+        if (i != null || notice.isNotEmpty()) {
+            HorizontalDivider(
+                Modifier.padding(vertical = 8.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+            )
+        }
         if (i != null) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.update_current_version), style = MaterialTheme.typography.bodyMedium)
@@ -247,6 +291,7 @@ private fun UpdateCard(updater: AppUpdater) {
                             }
                         }
                     },
+                    modifier = Modifier.padding(top = 8.dp),
                 ) { Text(stringResource(R.string.update_download_btn)) }
                 if (downloading) {
                     Column(
@@ -255,9 +300,9 @@ private fun UpdateCard(updater: AppUpdater) {
                     ) {
                         val p = progress
                         if (p == null) {
-                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                            AboxLinearProgress(Modifier.fillMaxWidth())
                         } else {
-                            LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
+                            AboxLinearProgress(progress = { p }, modifier = Modifier.fillMaxWidth())
                         }
                         Text(
                             if (p == null) stringResource(R.string.update_phase_downloading)

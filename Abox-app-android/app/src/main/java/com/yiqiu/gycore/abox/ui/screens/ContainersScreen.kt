@@ -5,7 +5,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -13,23 +12,27 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
+import com.yiqiu.gycore.abox.ui.components.AboxLinearProgress
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -45,7 +48,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.yiqiu.gycore.abox.ContainerDetailActivity
@@ -63,7 +65,7 @@ import com.yiqiu.gycore.abox.core.Paths
 import com.yiqiu.gycore.abox.ui.AboxViewModel
 import com.yiqiu.gycore.abox.ui.AdaptivePage
 import com.yiqiu.gycore.abox.ui.components.AnimatedButton
-import com.yiqiu.gycore.abox.ui.components.AnimatedIconButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedOutlinedButton
 import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
 import com.yiqiu.gycore.abox.ui.components.CloudRepoDialog
 import com.yiqiu.gycore.abox.ui.components.DistroBadge
@@ -124,7 +126,11 @@ private data class ContainerCardEntry(
 /** 容器页：实例列表 + 启停 + 新建（目录模式，压缩包先解包），对应 Vue 版 ContainersView。 */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
+fun ContainersScreen(
+    vm: AboxViewModel,
+    modifier: Modifier = Modifier,
+    active: Boolean = true,
+) {
     val ctx = LocalContext.current
     var rows by remember { mutableStateOf<List<InstanceRow>>(emptyList()) }
     // 每次列表刷新时重新取一次：Wi-Fi 换了 IP，卡片上的地址也该跟着换
@@ -165,12 +171,29 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
         profiles = withContext(Dispatchers.IO) { c.profiles.list() }
     }
 
-    LaunchedEffect(Unit) { refresh() }
+    // 容器可能在终端或其它 App 里启停；回到前台或切回容器页都要重列一次，别拿旧列表。
+    var lastTrigger by remember { mutableStateOf(0L) }
+    fun triggerRefresh() {
+        val now = System.currentTimeMillis()
+        if (now - lastTrigger < 800L) return
+        lastTrigger = now
+        scope.launch { refresh() }
+    }
+    LaunchedEffect(active) { if (active) triggerRefresh() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (active) triggerRefresh() }
     // 进容器页探一次 root：无 root 设备上容器页要能提示 abox 不可用
     LaunchedEffect(Unit) { vm.refreshRoot() }
-    // 开机/关机日志每来一行就滚到底部，不用手动拖
+    // 开机/关机日志：进行中跟随最新行；结束后稍等最后几行到达，成功回到顶部
+    // 让用户直接看到「正在初始化 / 正在挂载」这类阶段步骤，失败停在底部便于看错误。
     LaunchedEffect(powerLines.size) {
-        powerLogScroll.scrollTo(powerLogScroll.maxValue)
+        if (powerOp?.running == true) powerLogScroll.scrollTo(powerLogScroll.maxValue)
+    }
+    LaunchedEffect(powerOp?.running) {
+        val op = powerOp ?: return@LaunchedEffect
+        if (op.running) return@LaunchedEffect
+        delay(150)
+        if (powerOp?.ok == true) powerLogScroll.scrollTo(0)
+        else powerLogScroll.scrollTo(powerLogScroll.maxValue)
     }
     // 备份/导入结束：刷新列表并提示结果（后台完成时回到页面也能看到）
     val finishedTransferId = remember { mutableStateOf<Long?>(null) }
@@ -253,27 +276,38 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
         out
     }
 
-    // 用 Box 而不是再套一层 Scaffold：Scaffold 默认会把系统栏 insets 再算一遍，
-    // 父层已经减掉状态栏与底部导航，这里就会凭空多出一大段空白。
-    // 必须用传进来的 modifier（带父层的 insets 内边距）：直接 fillMaxSize 会铺到导航栏底下，
-    // 右下角的 FAB 就被底部栏挡住，看起来像「按钮没了」。
+    // 不套 Scaffold：父层已经减掉状态栏与底部导航，再算一遍 insets 会凭空多出空白；
+    // 直接用传进来的 modifier（带父层 insets 内边距）。
     AdaptivePage(modifier, maxWidth = 1120.dp) {
-        Box(Modifier.fillMaxSize()) {
         Column(
             Modifier.fillMaxSize().padding(com.yiqiu.gycore.abox.ui.adaptivePagePadding()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Spacer(Modifier.weight(1f))
-                AnimatedTextButton(
+                // 新建容器是主操作：胶囊填充按钮与「导入」并排，替代原先右下角的圆形 FAB
+                AnimatedButton(
+                    onClick = { createLauncher.launch(CreateContainerActivity.intent(ctx)) },
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.containers_create_short))
+                }
+                AnimatedOutlinedButton(
                     onClick = { importBrowse = true },
                     enabled = transfer?.running != true,
-                ) { Text(stringResource(R.string.containers_import)) }
-                AnimatedIconButton(onClick = { cloudOpen = true }) {
-                    Icon(painterResource(R.drawable.ic_cloud), contentDescription = stringResource(R.string.containers_cloud_repo))
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                ) {
+                    Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.containers_import))
                 }
-                AnimatedIconButton(onClick = { scope.launch { refresh() } }) {
-                    Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.containers_refresh))
+                AnimatedOutlinedButton(
+                    onClick = { cloudOpen = true },
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                ) {
+                    Text(stringResource(R.string.containers_cloud_repo))
                 }
             }
 
@@ -292,7 +326,7 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             ) {
             if (cards.isEmpty()) {
-                // 只留标题与提示：新建的入口就是右下角那个 FAB，卡片里再放一个同义按钮是重复
+                // 只留标题与提示：新建入口在顶部操作行，卡片里再放一个同义按钮是重复
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                     MCard(title = stringResource(R.string.containers_empty_title)) {
                         Text(stringResource(R.string.containers_empty_hint), style = MaterialTheme.typography.bodyMedium)
@@ -303,7 +337,9 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 270.dp),
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 88.dp),
+                    contentPadding = PaddingValues(
+                        bottom = 16.dp + ui.feice.mochi.navigation.LocalMochiBottomBarInset.current,
+                    ),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -509,7 +545,7 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                                                 refresh()
                                                 // 成功停留片刻让关机日志看得清，失败则保留对话框供排查
                                                 if (r.ok) {
-                                                    delay(1500)
+                                                    delay(2400)
                                                     if (powerOp === done) powerOp = null
                                                 }
                                             }
@@ -588,7 +624,7 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                                                 refresh()
                                                 // 成功停留片刻让开机日志看得清，失败则保留对话框供排查
                                                 if (r.ok) {
-                                                    delay(1500)
+                                                    delay(2400)
                                                     if (powerOp === done) powerOp = null
                                                 }
                                             }
@@ -642,14 +678,6 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                 }
             }
             }
-        }
-
-        FloatingActionButton(
-            onClick = { createLauncher.launch(CreateContainerActivity.intent(ctx)) },
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-        ) {
-            Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.containers_create_container))
-        }
         }
     }
 
@@ -897,7 +925,7 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
-                    LinearProgressIndicator(
+                    AboxLinearProgress(
                         progress = { pct / 100f },
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -977,7 +1005,7 @@ fun ContainersScreen(vm: AboxViewModel, modifier: Modifier = Modifier) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     if (op.running) {
-                        LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+                        AboxLinearProgress(Modifier.fillMaxWidth().padding(top = 8.dp))
                     }
                     Column(
                         Modifier

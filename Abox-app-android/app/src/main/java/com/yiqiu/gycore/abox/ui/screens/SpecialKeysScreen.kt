@@ -29,10 +29,10 @@ import androidx.compose.material3.MaterialTheme
 import com.yiqiu.gycore.abox.ui.components.AnimatedOutlinedButton
 import com.yiqiu.gycore.abox.ui.components.fieldFeedback
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
+import com.yiqiu.gycore.abox.ui.components.AboxGlassScaffold
 import androidx.compose.material3.Text
 import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
-import androidx.compose.material3.TopAppBar
+import com.yiqiu.gycore.abox.ui.components.AboxGlassTopBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -84,9 +84,9 @@ fun SpecialKeysScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         keys = next
     }
 
-    Scaffold(
+    AboxGlassScaffold(
         topBar = {
-            TopAppBar(
+            AboxGlassTopBar(
                 title = { Text(stringResource(R.string.special_keys_title)) },
                 navigationIcon = {
                     AnimatedIconButton(onClick = onBack) {

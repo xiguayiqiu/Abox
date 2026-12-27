@@ -1,17 +1,24 @@
 package com.yiqiu.gycore.abox.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -31,15 +38,19 @@ import androidx.compose.ui.unit.sp
  * 不引第三方库（离线构建也能编），只覆盖帮助页用到的子集：
  * 标题（#）、加粗（**）、行内代码（`）、代码块（```）、无序/有序列表（- / 1.，支持两级缩进）、
  * 引用（>）与分隔线（---）。列表与代码块里的文字可以整段长按复制。
+ *
+ * [codeLabel] 非空时给代码块加一行小标题（如「命令」），让长解答里的命令块更容易定位。
  */
 @Composable
 fun Markdown(
     markdown: String,
     modifier: Modifier = Modifier,
     style: TextStyle = MaterialTheme.typography.bodyMedium,
+    codeLabel: String? = null,
 ) {
     val blocks = remember(markdown) { parseBlocks(markdown) }
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val body = remember(style) { style.copy(lineHeight = style.lineHeight * 1.35f) }
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         blocks.forEach { block ->
             when (block) {
                 is MdBlock.Heading -> Text(
@@ -49,17 +60,40 @@ fun Markdown(
                         2 -> MaterialTheme.typography.titleMedium
                         else -> MaterialTheme.typography.titleSmall
                     },
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(top = 4.dp),
                 )
-                is MdBlock.Para -> Text(renderInline(block.inline), style = style)
-                is MdBlock.Bullets -> block.items.forEach { ListItem(it, style) }
-                is MdBlock.Code -> CodeBlock(block.text)
-                is MdBlock.Quote -> Text(
-                    text = renderInline(block.inline),
-                    style = style,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 10.dp),
+                is MdBlock.Para -> Text(renderInline(block.inline), style = body)
+                is MdBlock.Bullets -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    block.items.forEach { ListItem(it, body) }
+                }
+                is MdBlock.Code -> CodeBlock(block.text, codeLabel)
+                is MdBlock.Quote -> Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                            RoundedCornerShape(8.dp),
+                        )
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .padding(top = 3.dp, end = 10.dp)
+                            .size(3.dp)
+                            .background(MaterialTheme.colorScheme.primary, CircleShape),
+                    )
+                    Text(
+                        text = renderInline(block.inline),
+                        style = body,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                MdBlock.Rule -> HorizontalDivider(
+                    Modifier.padding(vertical = 4.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                 )
-                MdBlock.Rule -> HorizontalDivider(Modifier.padding(vertical = 4.dp))
             }
         }
     }
@@ -287,26 +321,62 @@ private fun appendSpan(
 
 @Composable
 private fun ListItem(item: MdItem, style: TextStyle) {
-    Row(Modifier.padding(start = (item.level * 14).dp)) {
-        Text(
-            if (item.ordered) "${item.number}. " else "• ",
-            style = style,
-            modifier = Modifier.padding(end = 6.dp),
-        )
-        Text(renderInline(item.inline), style = style)
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier.padding(start = (item.level * 16).dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        if (item.ordered) {
+            Text(
+                "${item.number}.",
+                style = style,
+                color = scheme.primary,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(end = 8.dp),
+            )
+        } else {
+            Box(
+                Modifier
+                    .padding(top = 9.dp, end = 10.dp)
+                    .size(5.dp)
+                    .clip(CircleShape)
+                    .background(scheme.primary),
+            )
+        }
+        Text(renderInline(item.inline), style = style, modifier = Modifier.weight(1f))
     }
 }
 
 @Composable
-private fun CodeBlock(code: String) {
-    Text(
-        text = code,
-        fontFamily = FontFamily.Monospace,
-        fontSize = 12.sp,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier
+private fun CodeBlock(code: String, label: String?) {
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-    )
+            .clip(RoundedCornerShape(12.dp))
+            .background(scheme.surfaceVariant.copy(alpha = 0.45f))
+            .border(0.5.dp, scheme.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(12.dp)),
+    ) {
+        if (label != null) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelSmall,
+                color = scheme.primary,
+                modifier = Modifier.padding(start = 14.dp, top = 10.dp, end = 14.dp, bottom = 2.dp),
+            )
+        }
+        Text(
+            text = code,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 12.5.sp,
+            lineHeight = 19.sp,
+            color = scheme.onSurface,
+            modifier = Modifier.padding(
+                start = 14.dp,
+                top = if (label == null) 12.dp else 4.dp,
+                end = 14.dp,
+                bottom = 12.dp,
+            ),
+        )
+    }
 }

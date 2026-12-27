@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -18,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import ui.feice.mochi.navigation.LocalMochiBottomBarInset
 
 // 平板 / 折叠屏 / 高分屏适配：只依赖 Compose 自带的 LocalConfiguration，
 // 不引 material3-window-size-class / androidx.window（离线构建拿不到新依赖）。
@@ -93,13 +95,21 @@ fun AdaptiveScrollColumn(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val pad = adaptivePagePadding()
+    val bottomInset = LocalMochiBottomBarInset.current
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier
                 .widthIn(max = maxWidth)
                 .fillMaxSize()
                 .verticalScroll(state)
-                .padding(pad),
+                .padding(
+                    PaddingValues(
+                        start = pad,
+                        top = pad,
+                        end = pad,
+                        bottom = maxOf(pad, bottomInset + pad),
+                    ),
+                ),
             verticalArrangement = verticalArrangement,
             horizontalAlignment = horizontalAlignment,
             content = content,

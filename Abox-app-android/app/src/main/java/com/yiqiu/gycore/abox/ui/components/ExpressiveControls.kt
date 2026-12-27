@@ -35,6 +35,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -50,11 +52,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -64,21 +70,20 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.yiqiu.gycore.abox.ui.theme.LocalAboxDark
 import kotlin.math.roundToInt
 
-// Android 17（Material 3 Expressive）控件样式：
-// 开关轨道 52×32、滑块在 16/24/28dp 之间弹性形变、轨道用 ✓/✕ 图标表达状态；
-// 复选框/单选框 20dp、选中用 ✓ 取代实心圆点；滑块是 16dp 粗轨道 + 竖向胶囊把手；
-// 可选项芯片圆角 8→10dp 形变、选中带 ✓。全部用 M3 Expressive 空间弹簧（stiffness 380）驱动。
+// 控件样式：开关采用标准 iOS UISwitch（51×31 轨道 + 27dp 正圆滑块）；
+// 其余复选框/单选框/选项芯片/滑块沿用 Android 17（Material 3 Expressive）空间弹簧风格。
 
-private fun lerpDp(start: Dp, end: Dp, t: Float): Dp =
-    (start.value + (end.value - start.value) * t).dp
+private val IosSwitchTrackW = 51.dp
+private val IosSwitchTrackH = 31.dp
+private val IosSwitchThumb = 27.dp
 
 /**
- * Android 17 风格开关：52×32 的胶囊轨道，滑块按压时从 16/24dp 弹到 28dp，
- * 关闭态滑块内显示 ✕、开启态显示 ✓（随滑块变大淡入）。
+ * 标准 iOS UISwitch：51×31 胶囊轨道 + 27dp 正圆白色滑块（带柔和投影），
+ * 开启跟随主题主色（蓝色等），关闭为系统灰；位移用弹簧动画，按下时滑块轻微横向拉伸。
  */
 @Composable
 fun ExpressiveSwitch(
@@ -87,100 +92,75 @@ fun ExpressiveSwitch(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val interactive = enabled && onCheckedChange != null
+    val dark = LocalAboxDark.current
+    val tint = MaterialTheme.colorScheme.primary
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-
-    // 位置与尺寸各用一根弹簧：位置带回弹（0.55），尺寸收敛更快（0.7），与 M3 Expressive 开关一致
-    val pos by animateFloatAsState(
-        targetValue = if (checked) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.55f, stiffness = 380f),
-        label = "exp-switch-pos",
-    )
-    val thumbDp by animateFloatAsState(
-        targetValue = when {
-            pressed && interactive -> 28f
-            checked -> 24f
-            else -> 16f
-        },
-        animationSpec = spring(dampingRatio = 0.7f, stiffness = 380f),
-        label = "exp-switch-thumb",
-    )
-    val thumb = thumbDp.dp
     val trackColor by animateColorAsState(
-        targetValue = if (checked) scheme.primary else scheme.surfaceContainerHighest,
-        label = "exp-switch-track",
+        targetValue = when {
+            checked -> tint
+            dark -> Color(0xFF39393D)
+            else -> Color(0xFFE9E9EA)
+        },
+        label = "ios-switch-track",
     )
-    val borderColor by animateColorAsState(
-        targetValue = if (checked) scheme.primary else scheme.outline,
-        label = "exp-switch-border",
+    val progress by animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = 500f),
+        label = "ios-switch-progress",
     )
-    val thumbColor by animateColorAsState(
-        targetValue = if (checked) scheme.onPrimary else scheme.outline,
-        label = "exp-switch-thumb-color",
+    val thumbScale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 1.08f else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 700f),
+        label = "ios-switch-thumb",
     )
-    val iconT = ((thumbDp - 16f) / 8f).coerceIn(0f, 1f)
-    val borderShape = RoundedCornerShape(50)
-
+    val inset = 2.dp
+    val travel = IosSwitchTrackW - inset * 2 - IosSwitchThumb
     Box(
         modifier
-            .size(width = 52.dp, height = 32.dp)
-            .alpha(if (enabled) 1f else 0.38f)
+            .size(IosSwitchTrackW, IosSwitchTrackH)
+            .alpha(if (enabled) 1f else 0.4f)
+            .clip(CircleShape)
+            .background(trackColor)
             .toggleable(
                 value = checked,
-                enabled = interactive,
+                enabled = enabled && onCheckedChange != null,
                 role = Role.Switch,
                 interactionSource = interactionSource,
                 indication = null,
                 onValueChange = { onCheckedChange?.invoke(it) },
             ),
+        contentAlignment = Alignment.CenterStart,
     ) {
         Box(
             Modifier
-                .fillMaxSize()
-                .clip(borderShape)
-                .background(trackColor)
-                .border(2.dp, borderColor, borderShape),
+                .padding(start = inset)
+                .offset(x = travel * progress)
+                .size(IosSwitchThumb)
+                .graphicsLayer {
+                    scaleX = thumbScale
+                    scaleY = 2f - thumbScale
+                }
+                .shadow(
+                    elevation = 2.dp,
+                    shape = CircleShape,
+                    ambientColor = Color(0x22000000),
+                    spotColor = Color(0x33000000),
+                )
+                .background(Color.White, CircleShape),
         )
-        val left = lerpDp(4.dp, 52.dp - 4.dp - thumb, pos)
-        Box(
-            Modifier
-                // CenterStart 已经做了垂直居中，offset 只负责水平位置；
-                // 再叠一个 y 偏移会把圆点整体压到轨道下沿。
-                .align(Alignment.CenterStart)
-                .offset(x = left)
-                .size(thumb)
-                .clip(CircleShape)
-                .background(thumbColor),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = if (checked) Icons.Filled.Check else Icons.Filled.Close,
-                contentDescription = null,
-                tint = if (checked) scheme.primary else scheme.surface,
-                modifier = Modifier
-                    .size(16.dp)
-                    .graphicsLayer {
-                        alpha = iconT
-                        scaleX = 0.5f + 0.5f * iconT
-                        scaleY = 0.5f + 0.5f * iconT
-                    },
-            )
-        }
     }
 }
 
 /**
- * 选项之间的分隔线：Android 17 设置列表那种分组样式——同组选项紧挨着排，
- * 每行自带上下留白，行与行之间用一条细分隔线断开（而不是各自套一张带间距的卡片）。
+ * 选项之间的分隔线：iOS 分组列表的细分隔线。
  */
 @Composable
 fun ExpressiveDivider(modifier: Modifier = Modifier) {
     HorizontalDivider(
         modifier = modifier.fillMaxWidth(),
-        thickness = 1.dp,
-        color = MaterialTheme.colorScheme.outlineVariant,
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
     )
 }
 
@@ -569,4 +549,41 @@ fun ExpressiveSlider(
             cornerRadius = CornerRadius(hw / 2f, hw / 2f),
         )
     }
+}
+
+/** 不定进度：Material 3 Expressive 线性波浪进度指示。 */
+@Composable
+fun AboxLinearProgress(modifier: Modifier = Modifier) {
+    LinearWavyProgressIndicator(modifier = modifier)
+}
+
+/** 确定进度：Material 3 Expressive 线性波浪进度指示。 */
+@Composable
+fun AboxLinearProgress(
+    progress: () -> Float,
+    modifier: Modifier = Modifier,
+) {
+    LinearWavyProgressIndicator(progress = progress, modifier = modifier)
+}
+
+/**
+ * 按钮/状态行内的小尺寸圆形加载：M3 Expressive 的 CircularWavyProgressIndicator
+ * 有 40dp+ 的固有尺寸，塞进 14~20dp 行内会把按钮撑破；这里保留标准 2dp 圆头
+ * CircularProgressIndicator，由 MaterialExpressiveTheme 提供统一的前景主色。
+ */
+@Composable
+fun AboxCircularProgress(
+    modifier: Modifier = Modifier,
+    strokeWidth: Dp = 2.dp,
+) {
+    CircularProgressIndicator(modifier = modifier, strokeWidth = strokeWidth)
+}
+
+@Composable
+fun AboxCircularProgress(
+    progress: () -> Float,
+    modifier: Modifier = Modifier,
+    strokeWidth: Dp = 2.dp,
+) {
+    CircularProgressIndicator(progress = progress, modifier = modifier, strokeWidth = strokeWidth)
 }

@@ -1,6 +1,7 @@
 package com.yiqiu.gycore.abox.root
 
 import com.yiqiu.gycore.abox.R
+import com.yiqiu.gycore.abox.core.APP_TIME_ZONE_ID
 import com.yiqiu.gycore.abox.core.Paths
 import com.yiqiu.gycore.abox.core.Settings
 import com.yiqiu.gycore.abox.core.SettingsStore
@@ -111,9 +112,9 @@ class RootShell(val settings: SettingsStore, private val tr: Tr) {
         }
     }
 
-    private fun envFor(st: Settings): Map<String, String> = when {
-        st.aboxHome.isNotEmpty() -> mapOf("ABOX_HOME" to st.aboxHome)
-        else -> emptyMap()
+    private fun envFor(st: Settings): Map<String, String> = buildMap {
+        put("TZ", APP_TIME_ZONE_ID)
+        if (st.aboxHome.isNotEmpty()) put("ABOX_HOME", st.aboxHome)
     }
 
     /**

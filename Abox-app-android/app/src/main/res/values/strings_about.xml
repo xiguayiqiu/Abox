@@ -9,8 +9,18 @@
     <string name="about_version_name">App version</string>
     <string name="about_version_code">Version code</string>
 
+    <string name="about_uml_title">UML mode</string>
+    <string name="about_uml_intro">UML (User-Mode Linux) runs an independent ARM64 Linux kernel as an ordinary user-space process, giving full isolation without modifying the Android kernel.</string>
+    <string name="about_uml_features">Supports arun or the distribution\'s own service manager (systemd / OpenRC / runit / SysV init), SMP multi-core, shared Android swap and a custom kernel.</string>
+    <string name="about_uml_limits">Isolation comes with a performance cost and no hardware passthrough.</string>
+    <!-- About page only: concise bullet list; welcome page keeps the three paragraphs above -->
+    <string name="about_uml_chip">No kernel change</string>
+    <string name="about_uml_point_services">Services: arun or systemd / OpenRC / runit / SysV init</string>
+    <string name="about_uml_point_caps">Supports: SMP multi-core, shared swap, custom kernel</string>
+    <string name="about_uml_point_limits">Trade-off: performance overhead, no hardware passthrough</string>
+
     <string name="about_license_title">License and source</string>
-    <string name="about_license_body">This app is free software: you can redistribute it and/or modify it under GNU GPL v3. It is provided as is, without any warranty.</string>
+    <string name="about_license_body">Free software under GNU GPL v3, provided as is without any warranty.</string>
     <string name="about_repo">Source repository</string>
 
     <string name="about_consent_title">Agreement</string>

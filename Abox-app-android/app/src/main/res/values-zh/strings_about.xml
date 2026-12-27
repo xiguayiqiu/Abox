@@ -9,8 +9,18 @@
     <string name="about_version_name">应用版本</string>
     <string name="about_version_code">内部版本号</string>
 
+    <string name="about_uml_title">UML 模式</string>
+    <string name="about_uml_intro">UML（User-Mode Linux）把一份独立的 ARM64 Linux 内核当作普通用户态进程运行，无需修改 Android 内核即可实现完整隔离。</string>
+    <string name="about_uml_features">支持 arun 或发行版自带的服务管理器（systemd / OpenRC / runit / SysV init）、SMP 多核、共享 Android 交换空间与自定义内核。</string>
+    <string name="about_uml_limits">隔离带来性能损耗，且无法硬件直通。</string>
+    <!-- 关于页专用：要点化精简版，欢迎页仍用上面三段 -->
+    <string name="about_uml_chip">无需改内核</string>
+    <string name="about_uml_point_services">服务管理：arun 或 systemd / OpenRC / runit / SysV init</string>
+    <string name="about_uml_point_caps">支持：SMP 多核、共享交换空间、自定义内核</string>
+    <string name="about_uml_point_limits">局限：有性能损耗，无法硬件直通</string>
+
     <string name="about_license_title">许可与源码</string>
-    <string name="about_license_body">本应用是自由软件，你可以按 GNU GPL v3 再分发或修改它；程序按「现状」提供，不含任何担保。</string>
+    <string name="about_license_body">自由软件，可按 GNU GPL v3 再分发或修改；按「现状」提供，不含担保。</string>
     <string name="about_repo">源码仓库</string>
 
     <string name="about_consent_title">协议</string>

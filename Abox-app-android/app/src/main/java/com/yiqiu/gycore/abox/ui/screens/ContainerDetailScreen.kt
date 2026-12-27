@@ -24,11 +24,11 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
+import com.yiqiu.gycore.abox.ui.components.AboxLinearProgress
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
+import com.yiqiu.gycore.abox.ui.components.AboxGlassScaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import com.yiqiu.gycore.abox.ui.components.AboxGlassTopBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -103,9 +103,9 @@ fun ContainerDetailScreen(
         }
     }
 
-    Scaffold(
+    AboxGlassScaffold(
         topBar = {
-            TopAppBar(
+            AboxGlassTopBar(
                 title = { Text(stringResource(R.string.containers_detail_title, alias)) },
                 navigationIcon = {
                     AnimatedIconButton(onClick = onBack) {
@@ -129,7 +129,7 @@ fun ContainerDetailScreen(
         ) {
             if (busy && info == null) {
                 MCard {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    AboxLinearProgress(Modifier.fillMaxWidth())
                     Text(
                         stringResource(R.string.containers_detail_loading),
                         style = MaterialTheme.typography.bodySmall,
@@ -251,12 +251,9 @@ fun ContainerDetailScreen(
                         }
                         Spacer(Modifier.height(10.dp))
                         val ratio = if (memTotal > 0) (memUsed.toFloat() / memTotal).coerceIn(0f, 1f) else 0f
-                        LinearProgressIndicator(
+                        AboxLinearProgress(
                             progress = { ratio },
                             modifier = Modifier.fillMaxWidth().height(8.dp),
-                            strokeCap = androidx.compose.ui.graphics.StrokeCap.Round,
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = MaterialTheme.colorScheme.surfaceVariant,
                         )
                     }
                 }

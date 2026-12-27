@@ -28,14 +28,14 @@ import com.yiqiu.gycore.abox.ui.components.AnimatedIconButton
 import com.yiqiu.gycore.abox.ui.components.fieldFeedback
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.LinearProgressIndicator
+import com.yiqiu.gycore.abox.ui.components.AboxLinearProgress
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
+import com.yiqiu.gycore.abox.ui.components.AboxGlassScaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import com.yiqiu.gycore.abox.ui.components.AboxGlassTopBar
 import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
 import com.yiqiu.gycore.abox.ui.components.ExpressiveDivider
 import com.yiqiu.gycore.abox.ui.components.ExpressiveOptionChip
@@ -297,14 +297,14 @@ private fun UnpackProgress(
         val p = percent
         if (p == null) {
             // 目录复制没有总字节数，只能给不确定进度；归档解压会给百分比。
-            LinearProgressIndicator(Modifier.fillMaxWidth())
+            AboxLinearProgress(Modifier.fillMaxWidth())
             Text(
                 stringResource(R.string.containers_unpack_hint),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
-            LinearProgressIndicator(progress = { p / 100f }, modifier = Modifier.fillMaxWidth())
+            AboxLinearProgress(progress = { p / 100f }, modifier = Modifier.fillMaxWidth())
             Text(
                 stringResource(R.string.containers_unpack_percent, p),
                 style = MaterialTheme.typography.bodySmall,
@@ -580,11 +580,11 @@ private fun ProfileEditorPage(
         )
     }
 
-    Scaffold(
+    AboxGlassScaffold(
         modifier = modifier,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
+            AboxGlassTopBar(
                 title = { Text(defaults.title) },
                 navigationIcon = {
                     AnimatedIconButton(onClick = { if (!busy) onBack() }, enabled = !busy) {

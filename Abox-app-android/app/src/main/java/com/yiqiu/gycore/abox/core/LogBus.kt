@@ -21,6 +21,7 @@ data class LogLine(
  */
 class LogBus {
     private val fmt = SimpleDateFormat("HH:mm:ss", Locale.US)
+        .apply { timeZone = appTimeZone }
     private val _lines = MutableSharedFlow<LogLine>(
         replay = 0,
         extraBufferCapacity = 512,

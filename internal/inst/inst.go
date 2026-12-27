@@ -363,6 +363,10 @@ func DaemonLog(name string) string { return filepath.Join(Dir(name), "daemon.log
 // HolderLog 返回容器会话进程日志路径。
 func HolderLog(name string) string { return filepath.Join(Dir(name), "holder.log") }
 
+// ProgressLog 返回面向用户的启动/关闭阶段进度日志路径。
+// 与排查用的 daemon.log/holder.log 分开，避免把技术日志倒进进度弹窗。
+func ProgressLog(name string) string { return filepath.Join(Dir(name), "progress.log") }
+
 // ResolvConf 返回隔离网络模式下给容器用的 resolv.conf。
 func ResolvConf(name string) string { return filepath.Join(Dir(name), "resolv.conf") }
 

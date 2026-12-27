@@ -19,6 +19,7 @@ import (
 	"abox/internal/mnt"
 	"abox/internal/netcfg"
 	"abox/internal/passwd"
+	"abox/internal/audio"
 	"abox/internal/unbuf"
 	"abox/internal/wire"
 
@@ -178,17 +179,20 @@ func (h *holder) serve() error {
 		return i18n.Errorf("准备容器文件系统失败: %w", "Failed to prepare container filesystem: %w", err)
 	}
 	// 先限额/归组，再交给会话入口做 seccomp：后面的登录环境抓取与所有会话都继承这些约束。
+	progress(h.name, "正在配置 cgroup 与进程隔离", "Configuring cgroups and process guard")
 	h.setupCgroups()
 	h.hardenHolder()
 	// 用真实 user_notif 探针确认内核支持 CONTINUE；不通过就清掉 cgIdentity
 	h.prepareProcessGuard()
 	// 标准 Linux 的登录环境在 init/PAM 之后才成立；这里没有 init，就在容器就绪后
 	// 用登录 shell 抓一次，供 exec 与自启使用。抓不到只记日志，不影响启动。
+	progress(h.name, "正在加载登录环境", "Loading login environment")
 	h.loadBootEnv()
 	if err := os.Remove(h.sock); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return i18n.Errorf("清理旧会话 socket %s: %w", "Failed to clean old session socket %s: %w", h.sock, err)
 	}
 	i18n.Fprintf(os.Stderr, "abox holder(%s): 文件系统与网络就绪，开始监听\n", "abox holder(%s): filesystem and network ready, listening\n", h.name)
+	progress(h.name, "正在建立会话监听", "Starting session listener")
 	ln, err := net.Listen("unix", h.sock)
 	if err != nil {
 		return i18n.Errorf("监听 %s 失败: %w", "Failed to listen on %s: %w", h.sock, err)
@@ -199,6 +203,7 @@ func (h *holder) serve() error {
 	go h.reaper.run()
 	h.watchSignals()
 	h.notifyReady()
+	progress(h.name, "正在执行自启服务", "Running init scripts")
 	h.startInit()
 
 	for {
@@ -240,6 +245,7 @@ func readSpec(r io.Reader) (specMsg, error) {
 
 // prepareFS 在新的 mount namespace 里准备 chroot 所需的最小挂载集合。
 func (h *holder) prepareFS() error {
+	progress(h.name, "正在挂载容器文件系统", "Mounting container filesystem")
 	// 先切断传播，容器内的挂载不会漏回 Android 侧。
 	if err := mnt.MakePrivate("/"); err != nil {
 		return i18n.Errorf("隔离挂载传播: %w", "Isolate mount propagation: %w", err)
@@ -250,6 +256,7 @@ func (h *holder) prepareFS() error {
 		}
 	}
 	if h.openDev {
+		progress(h.name, "正在挂载 /dev（连接 Android 设备）", "Mounting /dev (Android devices)")
 		// --open-dev：硬件连接打开，把 Android 的 /dev 整棵借进容器。
 		// 发行版里没有 Android 的 loop/dm 设备，蓝牙/USB/Wi-Fi 也都在宿主 /dev 下。
 		if err := mnt.Bind("/dev", filepath.Join(h.rootfs, "dev"), true); err != nil {
@@ -262,6 +269,7 @@ func (h *holder) prepareFS() error {
 			return i18n.Errorf("创建容器目录 dev/shm: %w", "Failed to create container directory dev/shm: %w", err)
 		}
 	} else {
+		progress(h.name, "正在挂载 /dev（最小设备集）", "Mounting /dev (minimal device set)")
 		if err := h.mountMinimalDev(); err != nil {
 			return err
 		}
@@ -275,6 +283,7 @@ func (h *holder) prepareFS() error {
 		uintptr(unix.MS_NOSUID|unix.MS_NODEV), ""); err != nil {
 		return err
 	}
+	progress(h.name, "正在挂载 /proc、/sys", "Mounting /proc and /sys")
 	if err := mnt.Mount("proc", filepath.Join(h.rootfs, "proc"), "proc", 0, ""); err != nil {
 		return err
 	}
@@ -282,19 +291,41 @@ func (h *holder) prepareFS() error {
 		uintptr(unix.MS_NOSUID|unix.MS_NODEV|unix.MS_NOEXEC), ""); err != nil {
 		return err
 	}
+	progress(h.name, "正在挂载 /tmp、/run", "Mounting /tmp and /run")
 	for _, d := range []string{"tmp", "run"} {
 		if err := mnt.Mount("tmpfs", filepath.Join(h.rootfs, d), "tmpfs", 0, "mode=1777"); err != nil {
 			return err
 		}
 	}
 	for _, s := range h.shares {
+		progress(h.name, "正在挂载共享目录 %s", "Mounting shared directory %s", s.Host)
 		if err := h.bindShare(s); err != nil {
 			return err
 		}
 	}
+	if h.net == inst.NetShared {
+		progress(h.name, "正在配置 DNS", "Configuring DNS")
+	}
 	// 交互提示符无缓冲 shim 落到 /run（tmpfs），不污染 rootfs；见 internal/unbuf。
 	if _, err := unbuf.Install(filepath.Join(h.rootfs, "run")); err != nil {
 		i18n.Fprintf(os.Stderr, "abox holder(%s): 安装 stdout 无缓冲 shim 失败，交互提示可能延迟: %v\n", "abox holder(%s): failed to install stdout unbuffered shim: %v\n", h.name, err)
+	}
+	// ALSA 音频转发包装库同样落到 /run/asound（tmpfs），并 bind 到系统库目录，
+	// 让容器内 ffmpeg/mpv/vlc 等的声音经 App AudioTrack 输出。
+	wrap, wrapReal, sysLib, err := audio.InstallWrap(h.rootfs)
+	if err != nil {
+		i18n.Fprintf(os.Stderr, "abox holder(%s): 安装 libasound 包装库失败，VLC 可能无声: %v\n", "abox holder(%s): failed to install libasound wrapper: %v\n", h.name, err)
+	} else if wrap != "" {
+		// VLC 的 ALSA 模块按句柄 dlopen libasound.so.2，绕过 LD_PRELOAD 与
+		// LD_LIBRARY_PATH（进程中可能已加载系统库）。把包装库与真实库副本 bind
+		// 到系统库目录，保证任何打开方式都命中带实时节拍的包装库，且不动用户 rootfs。
+		dir := filepath.Dir(sysLib)
+		if err := mnt.BindFile(wrapReal, filepath.Join(dir, "libasound-r.so")); err != nil {
+			i18n.Fprintf(os.Stderr, "abox holder(%s): 绑定真实 libasound 失败: %v\n", "abox holder(%s): failed to bind real libasound: %v\n", h.name, err)
+		}
+		if err := mnt.BindFile(wrap, sysLib); err != nil {
+			i18n.Fprintf(os.Stderr, "abox holder(%s): 绑定 libasound 包装库失败: %v\n", "abox holder(%s): failed to bind libasound wrapper: %v\n", h.name, err)
+		}
 	}
 	// bash 的启动脚本放 /run（刚挂上的 tmpfs）：交互 bash 用它一次读全 profile 与 ~/.bashrc。
 	if err := writeBashStartup(filepath.Join(h.rootfs, "run")); err != nil {
@@ -654,6 +685,7 @@ func (h *holder) shutdown(reason string) {
 	h.mu.Unlock()
 
 	i18n.Fprintf(os.Stderr, "abox holder(%s) 退出：%s\n", "abox holder(%s) exited: %s\n", h.name, reason)
+	progress(h.name, "正在停止容器会话进程", "Stopping container session processes")
 	for _, s := range list {
 		s.kill(unix.SIGTERM)
 	}
@@ -663,7 +695,9 @@ func (h *holder) shutdown(reason string) {
 		s.kill(unix.SIGKILL)
 	}
 	sleepMs(100)
+	progress(h.name, "正在清理 cgroup", "Cleaning up cgroups")
 	h.cleanupCgroups()
+	progress(h.name, "正在卸载容器文件系统", "Unmounting container filesystem")
 	_ = mnt.UnmountTree(h.rootfs)
 	_ = os.Remove(h.sock)
 	unix.Exit(0)

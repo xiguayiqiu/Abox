@@ -50,23 +50,31 @@ func Spawn(m *inst.Meta) error {
 }
 
 // StartAndWait 启动实例并等到就绪，失败时把日志尾巴带回来便于排错。
+// 等待期间把 daemon/holder 写入的阶段进度实时打印到 stdout，供终端与 App 弹窗显示。
 func StartAndWait(m *inst.Meta, timeout time.Duration) error {
+	resetProgress(m.Name)
+	pr := &progressReader{name: m.Name}
+	emit := func(line string) { fmt.Println(line) }
 	if err := Spawn(m); err != nil {
 		return err
 	}
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
+		pr.drain(emit)
 		cur, err := inst.Load(m.Name)
 		if err == nil {
 			switch cur.State {
 			case inst.StateRunning:
+				pr.drain(emit)
 				return nil
 			case inst.StateStopped:
+				pr.drain(emit)
 				return i18n.Errorf("实例启动失败：%s", "instance failed to start: %s", startFailure(m, cur))
 			}
 		}
-		time.Sleep(150 * time.Millisecond)
+		time.Sleep(120 * time.Millisecond)
 	}
+	pr.drain(emit)
 	return i18n.Errorf("等待实例就绪超时（%s）：%s", "timed out waiting for instance to become ready (%s): %s", timeout, tail(inst.DaemonLog(m.Name), 1200))
 }
 
@@ -122,6 +130,7 @@ func (d *supervisor) run() error {
 // setup 准备好 chroot 根（rootfs 目录）、拉起 holder、编排网络。
 func (d *supervisor) setup() error {
 	m := d.m
+	progress(m.Name, "正在初始化容器 %s", "Initializing container %s", m.Name)
 	if err := d.checkRootfs(); err != nil {
 		return err
 	}
@@ -149,6 +158,7 @@ func (d *supervisor) checkRootfs() error {
 	}
 	// chroot 根就是目录本身，不新建挂载点。
 	m.Mount = m.Image
+	progress(m.Name, "正在检查 rootfs 目录", "Checking rootfs directory")
 	return nil
 }
 
@@ -174,6 +184,7 @@ func initSpecFor(m *inst.Meta) initSpec {
 // startHolder 用 unshare 直接创建容器命名空间，并等它报告就绪。
 func (d *supervisor) startHolder() error {
 	m := d.m
+	progress(m.Name, "正在创建隔离命名空间", "Creating isolated namespaces")
 	sock, err := inst.SessionSocket(m.Name)
 	if err != nil {
 		return err
@@ -257,6 +268,7 @@ func (d *supervisor) startHolder() error {
 	m.HolderPid = cmd.Process.Pid
 
 	// 上游只解析一次：容器 resolv.conf 用的就是这一份列表。
+	progress(m.Name, "正在编排网络与 DNS", "Configuring network and DNS")
 	d.upstreams = netcfg.Upstreams(m.DNS)
 	spec := specMsg{Resolv: d.resolvFor(m.Net)}
 	if m.Net == inst.NetShared && spec.Resolv != "" {
@@ -444,6 +456,7 @@ func (d *supervisor) wait() error {
 // cleanup 释放挂载与网络设备。
 func (d *supervisor) cleanup() {
 	m := d.m
+	progress(m.Name, "正在回收守护进程资源", "Reclaiming supervisor resources")
 	i18n.Fprintf(os.Stderr, "abox daemon(%s) 回收资源\n", "abox daemon(%s) reclaiming resources\n", m.Name)
 	if d.holderCmd != nil && d.holderCmd.Process != nil {
 		pid := d.holderCmd.Process.Pid
@@ -470,8 +483,10 @@ func (d *supervisor) cleanup() {
 	if n := killMountUsers(m.Mount); n > 0 {
 		i18n.Fprintf(os.Stderr, "abox daemon: 回收了 %d 个仍在使用 %s 的进程\n", "abox daemon: reclaimed %d processes still using %s\n", n, m.Mount)
 	}
+	progress(m.Name, "正在卸载容器子挂载", "Unmounting container submounts")
 	unmountAndWait(m.Mount)
 	// 容器进程都清完后再删限额组；holder 自己收尾没删掉的空组在这里兜底
+	progress(m.Name, "正在清理限额组与登记", "Cleaning up cgroups and registration")
 	cleanupInstanceCgroups(m.Name)
 	for _, f := range []string{"ctl.sock", "session.sock", "resolv.conf"} {
 		_ = os.Remove(filepath.Join(inst.Dir(m.Name), f))
@@ -496,35 +511,52 @@ func (d *supervisor) markStopped(fail error) {
 }
 
 // Stop 停止实例：优先让守护进程自己收尾，进程没了就做手工清理。
+// 等待期间把 daemon/holder 写入的阶段进度实时打印到 stdout，供终端与 App 弹窗显示。
 func Stop(name string, wait time.Duration) error {
 	m, err := inst.Load(name)
 	if err != nil {
 		return err
 	}
+	resetProgress(name)
+	pr := &progressReader{name: name}
+	emit := func(line string) { fmt.Println(line) }
 	sock, err := inst.CtlSocket(name)
 	if err != nil {
 		return err
 	}
+	stopped := false
 	if c, derr := net.DialTimeout("unix", sock, time.Second); derr == nil {
+		progress(name, "正在通知容器优雅停止", "Requesting graceful container stop")
+		pr.drain(emit)
 		w := wire.NewConn(c)
 		_ = w.WriteJSON(wire.FrameReq, wire.Request{Op: wire.OpStop})
 		_, _ = w.ReadEvent()
 		w.Close()
 		deadline := time.Now().Add(wait)
 		for time.Now().Before(deadline) {
+			pr.drain(emit)
 			cur, lerr := inst.Load(name)
 			if lerr == nil && cur.State == inst.StateStopped {
-				return nil
+				pr.drain(emit)
+				stopped = true
+				break
 			}
-			time.Sleep(150 * time.Millisecond)
+			time.Sleep(120 * time.Millisecond)
 		}
+	}
+	if stopped {
+		return nil
 	}
 	if !inst.Alive(m.HolderPid) && !inst.Alive(m.DaemonPid) && !hasLeftoverMounts(m) {
 		cleanupInstanceCgroups(m.Name)
 		m.State = inst.StateStopped
+		pr.drain(emit)
 		return m.Save()
 	}
-	return Cleanup(m)
+	progress(name, "正在强制回收容器进程与挂载", "Force reclaiming container processes and mounts")
+	r := Cleanup(m)
+	pr.drain(emit)
+	return r
 }
 
 // Residue 判断一个已停止的实例是否还留着实际资源（挂载、实例锁）。
@@ -559,6 +591,7 @@ func hasLeftoverMounts(m *inst.Meta) bool {
 // Cleanup 手工回收一个失去守护进程的实例。
 func Cleanup(m *inst.Meta) error {
 	var errs []string
+	progress(m.Name, "正在回收容器进程与挂载", "Reclaiming container processes and mounts")
 	// 只杀“确认属于本别名”的角色进程：裸 pid 可能已经被别的进程复用。
 	if inst.CmdlineMatches(m.HolderPid, "__holder", m.Name) {
 		_ = unix.Kill(m.HolderPid, unix.SIGTERM)

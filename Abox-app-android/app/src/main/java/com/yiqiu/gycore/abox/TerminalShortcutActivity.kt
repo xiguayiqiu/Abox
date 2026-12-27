@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,6 +21,7 @@ import com.yiqiu.gycore.abox.abox.InstanceRow
 import com.yiqiu.gycore.abox.terminal.AboxEnv
 import com.yiqiu.gycore.abox.terminal.TerminalActivity
 import com.yiqiu.gycore.abox.ui.components.dialogStayOpen
+import com.yiqiu.gycore.abox.ui.theme.AboxTheme
 
 /**
  * 内置终端的统一入口：桌面快捷方式、深链 `abox://terminal?name=&session=`、
@@ -59,6 +60,7 @@ class TerminalShortcutActivity : BaseActivity() {
         }
 
         setContent {
+            AboxTheme(themeMode = st.theme, themeColor = st.themeColor) {
             val context = LocalContext.current
             var rows by remember { mutableStateOf<List<InstanceRow>?>(null) }
 
@@ -81,12 +83,12 @@ class TerminalShortcutActivity : BaseActivity() {
                     text = {
                         Column {
                             list.forEach { row ->
-                                TextButton(
+                                AnimatedTextButton(
                                     onClick = { open(row.name, 0) },
                                     modifier = Modifier.fillMaxWidth(),
                                 ) { Text(row.name) }
                             }
-                            TextButton(
+                            AnimatedTextButton(
                                 onClick = { openLocal() },
                                 modifier = Modifier.fillMaxWidth(),
                             ) { Text(stringResource(R.string.terminal_entry_android_shell)) }
@@ -94,9 +96,10 @@ class TerminalShortcutActivity : BaseActivity() {
                     },
                     confirmButton = {},
                     dismissButton = {
-                        TextButton(onClick = { finish() }) { Text(stringResource(R.string.common_close)) }
+                        AnimatedTextButton(onClick = { finish() }) { Text(stringResource(R.string.common_close)) }
                     },
                 )
+            }
             }
         }
     }

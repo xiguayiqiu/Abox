@@ -10,6 +10,9 @@
     <!-- 容器备份/导入的前台服务：任务跑在后台时通知栏持续显示进度 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- 容器音频输出前台服务：Android 17 后台音频强化要求媒体播放必须有
+         mediaPlayback 类型的 WIU 前台服务，否则 AudioTrack 会被系统静音（无声且不报错） -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- 用户字体在 /storage/emulated/0/Abox/Fonts/：Android 11+ 的分区存储让媒体权限
          看不到自建目录（列出来是空，不是报错），只有「所有文件访问」能扫到 ttf -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
@@ -229,6 +232,11 @@
             android:name=".transfer.TransferService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <service
+            android:name=".audio.AudioPlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
         <!-- 语言选择交给 AppCompat 自己存（per-app locales），系统重启后仍生效。 -->
         <service

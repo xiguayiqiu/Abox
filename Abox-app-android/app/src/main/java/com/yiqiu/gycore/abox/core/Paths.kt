@@ -129,5 +129,5 @@ object Paths {
 
     /** 前置 abox 的 PATH，让 root shell / 终端里直接敲 `abox` 就能用。 */
     fun withAboxPath(script: String): String =
-        "export PATH=$BIN_DIR:${PATH_LINK_DIRS.joinToString(":")}:$HOME/bin:$LEGACY_TMP_BIN/bin:\$PATH; $script"
+        "export TZ=$APP_TIME_ZONE_ID; export PATH=$BIN_DIR:${PATH_LINK_DIRS.joinToString(":")}:$HOME/bin:$LEGACY_TMP_BIN/bin:\$PATH; $script"
 }

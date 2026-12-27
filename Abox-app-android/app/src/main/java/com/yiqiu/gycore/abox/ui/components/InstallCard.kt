@@ -12,7 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import com.yiqiu.gycore.abox.ui.components.AnimatedButton
-import androidx.compose.material3.CircularProgressIndicator
+import com.yiqiu.gycore.abox.ui.components.AboxCircularProgress
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import com.yiqiu.gycore.abox.ui.components.AnimatedOutlinedButton
@@ -95,7 +95,7 @@ fun InstallCard(vm: AboxViewModel, modifier: Modifier = Modifier) {
 
     MCard(modifier, title = stringResource(R.string.install_title), actions = {
         AnimatedTextButton(onClick = { scope.launch { refresh() } }, enabled = !loading) {
-            if (loading) CircularProgressIndicator(Modifier.heightIn(14.dp), strokeWidth = 2.dp)
+            if (loading) AboxCircularProgress(Modifier.heightIn(14.dp))
             else Text(stringResource(R.string.install_recheck))
         }
     }) {
@@ -117,9 +117,8 @@ fun InstallCard(vm: AboxViewModel, modifier: Modifier = Modifier) {
             AnimatedTextButton(onClick = { showProbe = !showProbe }) {
                 Text(stringResource(if (showProbe) R.string.install_diagnostics_hide else R.string.install_diagnostics_show))
             }
-        } else {
-            ChipRow("Root") { StatusChip(stringResource(R.string.install_root_granted), Tone.RUNNING) }
         }
+
         if (showProbe) {
             Mono(
                 s.suProbeLog.ifEmpty { lastError.ifEmpty { stringResource(R.string.install_probe_empty) } },
@@ -127,30 +126,24 @@ fun InstallCard(vm: AboxViewModel, modifier: Modifier = Modifier) {
             )
         }
 
-        ChipRow(stringResource(R.string.install_binary)) {
+        // 状态横排成胶囊流：五个事实收进一到两行，首屏一眼看全，不再各占一行。
+        FlowRow(
+            Modifier.fillMaxWidth().padding(top = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (s.suOk) {
+                StatusChip(stringResource(R.string.install_root_granted), Tone.RUNNING)
+            }
             StatusChip(
                 stringResource(if (installed) R.string.install_state_installed else R.string.install_not_installed),
                 if (installed) Tone.RUNNING else Tone.STOPPED,
             )
-            // 落点路径不再单独显示：它是固定的那一条，卡片标题已经说明「装在哪」，
-            // 气泡里换成两行的路径只是噪音（要核对真实路径看环境卡片或安装日志）
-        }
-        if (s.aboxVersion.isNotEmpty()) {
-            ChipRow(stringResource(R.string.install_installed_version)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    StatusChip(s.aboxVersion, Tone.NEUTRAL)
-                    if (versionMismatch) {
-                        StatusChip(s.embeddedVersion, Tone.STALE)
-                    }
-                }
+            if (s.aboxVersion.isNotEmpty()) {
+                StatusChip(s.aboxVersion, Tone.NEUTRAL)
+                if (versionMismatch) StatusChip(s.embeddedVersion, Tone.STALE)
             }
-        }
-        ChipRow(stringResource(R.string.install_path_link)) {
-            // 只显示状态：链接建在哪个目录已经在安装日志里（install_linked_to_path），
-            // 气泡里塞两个路径必然折行，读起来像渲染坏了
             StatusChip(
                 stringResource(
                     if (s.linkPaths.isNotEmpty()) R.string.install_path_linked
@@ -158,15 +151,7 @@ fun InstallCard(vm: AboxViewModel, modifier: Modifier = Modifier) {
                 ),
                 if (s.linkPaths.isNotEmpty()) Tone.RUNNING else Tone.STALE,
             )
-        }
-        if (s.managers.isNotEmpty()) {
-            ChipRow(stringResource(R.string.install_root_managers)) {
-                // 一个管理器一个气泡，多个并排；合成一串逗号文本会看不出装了几个
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) { s.managers.forEach { StatusChip(it, Tone.NEUTRAL) } }
-            }
+            s.managers.forEach { StatusChip(it, Tone.NEUTRAL) }
         }
         // 旧模块只读探测：它在，命令就可能命中旧版，给一行说明 + 一个清理动作。
         if (s.legacyModulePresent) {
@@ -181,7 +166,7 @@ fun InstallCard(vm: AboxViewModel, modifier: Modifier = Modifier) {
         // 英文下「Reinstall abox binary (root)」+「Remove binary」已经放不进行宽，
         // Row 会把两个都压到最小宽度、文字竖着排；换行而不是挤压
         FlowRow(
-            Modifier.fillMaxWidth().padding(top = 12.dp),
+            Modifier.fillMaxWidth().padding(top = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -201,7 +186,7 @@ fun InstallCard(vm: AboxViewModel, modifier: Modifier = Modifier) {
                 // 无 root 装不了 abox：install() 内部会直接报失败
                 enabled = busy.isEmpty() && s.hasEmbedded,
             ) {
-                if (busy == "install") CircularProgressIndicator(Modifier.heightIn(16.dp), strokeWidth = 2.dp)
+                if (busy == "install") AboxCircularProgress(Modifier.heightIn(16.dp))
                 Text(
                     stringResource(
                         when {

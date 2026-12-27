@@ -6,13 +6,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -20,16 +15,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.dp
+import com.yiqiu.gycore.abox.ui.theme.LocalAboxDark
 import com.yiqiu.gycore.abox.ui.theme.Motion
+import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiButtonColors
+import ui.feice.mochi.basic.MochiButtonDefaults
+import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.MochiIconButton
+import androidx.compose.material3.LocalContentColor as M3LocalContentColor
+import ui.feice.mochi.theme.LocalContentColor as MochiLocalContentColor
 
-/**
- * 自带按压反馈的可点击 modifier：点击（保留 ripple）+ 按下缩放/压暗，统一动效参数。
- *
- * 替代裸 `.clickable`：裸 clickable 只有 ripple，按下没有尺寸/透明度变化，
- * 在列表行这类大目标上显得「僵硬」。动效参数统一走 [Motion]。
- */
 @Composable
 fun Modifier.tapClick(
     enabled: Boolean = true,
@@ -64,11 +63,33 @@ fun Modifier.tapClick(
 }
 
 /**
- * 带按压缩放动画的图标按钮。
- *
- * 在 Material3 的 IconButton 之上叠加统一按压反馈（缩放+压暗），
- * ripple 由组件内部的 interactionSource 继续提供。
+ * Mochi 按钮只把前景色写进自己的 LocalContentColor，而页面里的 Text/Icon 用的仍是
+ * Material 3 的 LocalContentColor；两者不互通，填充按钮上的文字就会和底色同色而看不见。
+ * 这里按按钮样式把前景色同时提供给两套 CompositionLocal，并让 ButtonCore 直接用同一份颜色。
  */
+@Composable
+private fun buttonColorsFor(style: MochiButtonStyle, enabled: Boolean): MochiButtonColors {
+    val colors = MochiButtonDefaults.colors(style)
+    // Text 样式默认拿 primary（暗色下是蓝色 tint），在深色背景上对比不足；
+    // 仅暗色模式把文本按钮改成背景前景色（白色），浅色模式保留原本的蓝色。
+    val adjusted = if (style == MochiButtonStyle.Text && LocalAboxDark.current) {
+        colors.copy(content = androidx.compose.material3.MaterialTheme.colorScheme.onBackground)
+    } else colors
+    return if (enabled) adjusted else adjusted.copy(content = adjusted.disabledContent)
+}
+
+@Composable
+private fun ButtonContentColorProvider(
+    contentColor: Color,
+    content: @Composable () -> Unit,
+) {
+    CompositionLocalProvider(
+        M3LocalContentColor provides contentColor,
+        MochiLocalContentColor provides contentColor,
+        content = content,
+    )
+}
+
 @Composable
 fun AnimatedIconButton(
     onClick: () -> Unit,
@@ -76,140 +97,87 @@ fun AnimatedIconButton(
     enabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) Motion.PressScale else 1f,
-        animationSpec = if (pressed) Motion.pressIn() else Motion.pressOut(),
-        label = "icon-scale",
-    )
-    val alpha by animateFloatAsState(
-        targetValue = if (pressed) Motion.PressAlpha else 1f,
-        animationSpec = if (pressed) Motion.pressIn() else Motion.pressOut(),
-        label = "icon-alpha",
-    )
-    IconButton(
+    val colors = buttonColorsFor(MochiButtonStyle.Glass, enabled)
+    MochiIconButton(
         onClick = onClick,
-        modifier = modifier.graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-            this.alpha = alpha
-        },
+        modifier = modifier,
         enabled = enabled,
-        interactionSource = interactionSource,
-    ) { content() }
+        style = MochiButtonStyle.Glass,
+        colors = colors,
+        size = 40.dp,
+    ) {
+        ButtonContentColorProvider(colors.content, content)
+    }
 }
 
-/** 带按压缩放动画的填充按钮。 */
 @Composable
 fun AnimatedButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
-    shape: Shape = ButtonDefaults.shape,
+    contentPadding: PaddingValues = MochiButtonDefaults.ContentPadding,
+    shape: Shape = androidx.compose.foundation.shape.RoundedCornerShape(999.dp),
     content: @Composable RowScope.() -> Unit,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) Motion.PressScale else 1f,
-        animationSpec = if (pressed) Motion.pressIn() else Motion.pressOut(),
-        label = "button-scale",
-    )
-    val alpha by animateFloatAsState(
-        targetValue = if (pressed) Motion.PressAlpha else 1f,
-        animationSpec = if (pressed) Motion.pressIn() else Motion.pressOut(),
-        label = "button-alpha",
-    )
-    Button(
+    val colors = buttonColorsFor(MochiButtonStyle.Filled, enabled)
+    MochiButton(
         onClick = onClick,
-        modifier = modifier.graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-            this.alpha = alpha
-        },
+        modifier = modifier,
         enabled = enabled,
+        style = MochiButtonStyle.Filled,
+        colors = colors,
         contentPadding = contentPadding,
-        shape = shape,
-        interactionSource = interactionSource,
-        content = content,
-    )
+        minHeight = 44.dp,
+    ) {
+        ButtonContentColorProvider(colors.content) { content() }
+    }
 }
 
-/** 带按压缩放动画的描边按钮。 */
 @Composable
 fun AnimatedOutlinedButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
-    shape: Shape = ButtonDefaults.shape,
+    contentPadding: PaddingValues = MochiButtonDefaults.ContentPadding,
+    shape: Shape = androidx.compose.foundation.shape.RoundedCornerShape(999.dp),
     content: @Composable RowScope.() -> Unit,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) Motion.PressScale else 1f,
-        animationSpec = if (pressed) Motion.pressIn() else Motion.pressOut(),
-        label = "outlined-scale",
-    )
-    val alpha by animateFloatAsState(
-        targetValue = if (pressed) Motion.PressAlpha else 1f,
-        animationSpec = if (pressed) Motion.pressIn() else Motion.pressOut(),
-        label = "outlined-alpha",
-    )
-    OutlinedButton(
+    val colors = buttonColorsFor(MochiButtonStyle.Outlined, enabled)
+    MochiButton(
         onClick = onClick,
-        modifier = modifier.graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-            this.alpha = alpha
-        },
+        modifier = modifier,
         enabled = enabled,
+        style = MochiButtonStyle.Outlined,
+        colors = colors,
         contentPadding = contentPadding,
-        shape = shape,
-        interactionSource = interactionSource,
-        content = content,
-    )
+        minHeight = 44.dp,
+    ) {
+        ButtonContentColorProvider(colors.content) { content() }
+    }
 }
 
-/** 带按压缩放动画的文本按钮。 */
 @Composable
 fun AnimatedTextButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
+    contentPadding: PaddingValues = MochiButtonDefaults.ContentPadding,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) Motion.PressScale else 1f,
-        animationSpec = if (pressed) Motion.pressIn() else Motion.pressOut(),
-        label = "text-button-scale",
-    )
-    val alpha by animateFloatAsState(
-        targetValue = if (pressed) Motion.PressAlpha else 1f,
-        animationSpec = if (pressed) Motion.pressIn() else Motion.pressOut(),
-        label = "text-button-alpha",
-    )
-    TextButton(
+    val colors = buttonColorsFor(MochiButtonStyle.Text, enabled)
+    MochiButton(
         onClick = onClick,
-        modifier = modifier.graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-            this.alpha = alpha
-        },
+        modifier = modifier,
         enabled = enabled,
+        style = MochiButtonStyle.Text,
+        colors = colors,
         contentPadding = contentPadding,
-        interactionSource = interactionSource,
-        content = content,
-    )
+        minHeight = 0.dp,
+    ) {
+        ButtonContentColorProvider(colors.content) { content() }
+    }
 }
 
-/** 开关：统一走 Android 17（M3 Expressive）的 [ExpressiveSwitch] 样式。 */
 @Composable
 fun AnimatedSwitch(
     checked: Boolean,
@@ -225,13 +193,6 @@ fun AnimatedSwitch(
     )
 }
 
-/**
- * 输入框的聚焦反馈：未聚焦时略微透明，聚焦后轻微放大并回到全不透明。
- *
- * Material3 自带边框变色、标签浮起这些过渡，这里再叠一层整体动效，
- * 让输入框的焦点切换和全应用的按钮语言保持一致。用法：
- * `OutlinedTextField(modifier = Modifier.fillMaxWidth().fieldFeedback(), ...)`
- */
 @Composable
 fun Modifier.fieldFeedback(): Modifier = composed {
     var focused by remember { mutableStateOf(false) }

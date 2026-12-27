@@ -23,12 +23,12 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import com.yiqiu.gycore.abox.ui.components.AnimatedButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedOutlinedButton
+import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
+import com.yiqiu.gycore.abox.ui.components.AboxCircularProgress
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -180,18 +180,18 @@ private fun WelcomeFlow(vm: AboxViewModel) {
 
         if (step != Step.CONSENT) {
             Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(
+                AnimatedTextButton(
                     // 环境这一步之后没有可退的站内页面（协议是另一个 Activity），和旧版一样禁退。
                     enabled = step != Step.ENV,
                     onClick = { step = if (step == Step.STEPS) Step.INSTALL else Step.ENV },
                 ) { Text(stringResource(R.string.welcome_prev)) }
                 Box(Modifier.weight(1f))
                 if (step != Step.STEPS) {
-                    Button(onClick = { step = if (step == Step.ENV) Step.INSTALL else Step.STEPS }) {
+                    AnimatedButton(onClick = { step = if (step == Step.ENV) Step.INSTALL else Step.STEPS }) {
                         Text(stringResource(R.string.welcome_next))
                     }
                 } else {
-                    Button(onClick = { enter() }) { Text(stringResource(R.string.welcome_start)) }
+                    AnimatedButton(onClick = { enter() }) { Text(stringResource(R.string.welcome_start)) }
                 }
             }
         }
@@ -276,8 +276,8 @@ private fun EnvStep(vm: AboxViewModel, onError: (String?) -> Unit) {
     MCard(
         title = stringResource(R.string.welcome_env_title),
         actions = {
-            TextButton(onClick = { loadInfo() }, enabled = !busy) {
-                if (busy) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+            AnimatedTextButton(onClick = { loadInfo() }, enabled = !busy) {
+                if (busy) AboxCircularProgress(Modifier.size(14.dp))
                 else Text(stringResource(R.string.install_recheck))
             }
         },
@@ -319,7 +319,7 @@ private fun EnvStep(vm: AboxViewModel, onError: (String?) -> Unit) {
                 // 「未找到」却要按下一步走到安装页，等于让人先确认一遍已经看到的问题。
                 // 这里就地装：动作与安装页那张卡片同一条（installer.install），装完重探本步。
                 if (!s.found) {
-                    Button(
+                    AnimatedButton(
                         onClick = {
                             installing = true
                             scope.launch {
@@ -332,7 +332,7 @@ private fun EnvStep(vm: AboxViewModel, onError: (String?) -> Unit) {
                         enabled = !installing && !busy,
                         modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
                     ) {
-                        if (installing) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        if (installing) AboxCircularProgress(Modifier.size(16.dp))
                         else Text(stringResource(R.string.install_binary_install))
                     }
                 }
@@ -351,7 +351,7 @@ private fun EnvStep(vm: AboxViewModel, onError: (String?) -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            OutlinedButton(onClick = {
+            AnimatedOutlinedButton(onClick = {
                 scope.launch {
                     busy = true
                     val res = vm.container.cli.check()
@@ -391,7 +391,7 @@ private fun EnvStep(vm: AboxViewModel, onError: (String?) -> Unit) {
 private fun InstallStep(vm: AboxViewModel, onContinue: () -> Unit) {
     // 卡片自己会查 root / 落点状态并就地报错，这里只把「继续」这一步接上导航。
     InstallCard(vm)
-    OutlinedButton(onClick = onContinue, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+    AnimatedOutlinedButton(onClick = onContinue, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
         Text(stringResource(R.string.welcome_install_continue))
     }
 }
@@ -430,6 +430,26 @@ private fun StepsStep() {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        }
+    }
+    // UML 模式说明与关于页共用 about_uml_* 文案：同一份客观技术说明，两处不必各维护一份措辞。
+    MCard(title = stringResource(R.string.about_uml_title)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                stringResource(R.string.about_uml_intro),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                stringResource(R.string.about_uml_features),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                stringResource(R.string.about_uml_limits),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
     Text(

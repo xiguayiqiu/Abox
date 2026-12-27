@@ -15,9 +15,9 @@ import androidx.compose.material3.Icon
 import com.yiqiu.gycore.abox.ui.AdaptiveScrollColumn
 import com.yiqiu.gycore.abox.ui.components.AnimatedIconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
+import com.yiqiu.gycore.abox.ui.components.AboxGlassScaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import com.yiqiu.gycore.abox.ui.components.AboxGlassTopBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,9 +39,9 @@ import com.yiqiu.gycore.abox.ui.components.Mono
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SpecialKeysHelpScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
-    Scaffold(
+    AboxGlassScaffold(
         topBar = {
-            TopAppBar(
+            AboxGlassTopBar(
                 title = { Text(stringResource(R.string.keymap_title)) },
                 navigationIcon = {
                     AnimatedIconButton(onClick = onBack) {

@@ -123,6 +123,7 @@
     <string name="containers_delete_profile_full">Delete everything (including the unpacked directory)</string>
     <string name="containers_delete_profile_only">Delete the profile only</string>
     <string name="containers_create_container">New container</string>
+    <string name="containers_create_short">New</string>
     <string name="containers_loading_detail">Loading…</string>
     <string name="containers_k_state">State</string>
     <string name="containers_k_source">Source</string>
@@ -450,7 +451,7 @@
     <string name="welcome_title">Welcome to Abox</string>
     <string name="welcome_subtitle">Run standard Linux distributions on a rooted Android device</string>
     <!-- Tagline for the About page; the welcome flow keeps its own welcome_subtitle -->
-    <string name="about_subtitle">Standard Linux distributions on rooted Android, chroot-style</string>
+    <string name="about_subtitle">Standard Linux distributions on rooted Android</string>
     <string name="welcome_stepper_aria">Welcome steps</string>
     <string name="welcome_prev">Back</string>
     <string name="welcome_next">Next</string>
@@ -563,4 +564,8 @@
     <string name="transfer_notif_import_done">Import complete: %1$s</string>
     <string name="transfer_notif_backup_failed">Backup failed: %1$s</string>
     <string name="transfer_notif_import_failed">Import failed: %1$s</string>
+    <string name="audio_channel_name">Container audio output</string>
+    <string name="audio_channel_desc">Foreground service keeping container media audible</string>
+    <string name="audio_notif_title">Container audio playing</string>
+    <string name="audio_notif_text">Tap to return to Abox</string>
 </resources>

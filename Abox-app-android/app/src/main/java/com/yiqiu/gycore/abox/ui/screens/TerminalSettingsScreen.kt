@@ -36,10 +36,10 @@ import com.yiqiu.gycore.abox.ui.components.ExpressiveSlider
 import com.yiqiu.gycore.abox.ui.components.ExpressiveSwitchRow
 import com.yiqiu.gycore.abox.ui.components.fieldFeedback
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
+import com.yiqiu.gycore.abox.ui.components.AboxGlassScaffold
 import androidx.compose.material3.Text
 import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
-import androidx.compose.material3.TopAppBar
+import com.yiqiu.gycore.abox.ui.components.AboxGlassTopBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -244,9 +244,9 @@ fun TerminalSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         )
     }
 
-    Scaffold(
+    AboxGlassScaffold(
         topBar = {
-            TopAppBar(
+            AboxGlassTopBar(
                 title = { Text(stringResource(R.string.terminal_settings_title)) },
                 navigationIcon = {
                     AnimatedIconButton(onClick = onBack) {

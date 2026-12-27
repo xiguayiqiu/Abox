@@ -21,18 +21,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import com.yiqiu.gycore.abox.ui.components.AnimatedButton
-import androidx.compose.material3.CircularProgressIndicator
+import com.yiqiu.gycore.abox.ui.components.AboxCircularProgress
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import com.yiqiu.gycore.abox.ui.components.AnimatedIconButton
-import androidx.compose.material3.LinearProgressIndicator
+import com.yiqiu.gycore.abox.ui.components.AboxLinearProgress
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.Scaffold
+import com.yiqiu.gycore.abox.ui.components.AboxGlassScaffold
 import androidx.compose.material3.Text
 import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
 import com.yiqiu.gycore.abox.ui.AdaptivePage
-import androidx.compose.material3.TopAppBar
+import com.yiqiu.gycore.abox.ui.components.AboxGlassTopBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -154,9 +154,9 @@ fun FontStoreScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
 
     var preview by remember { mutableStateOf<StoreRow?>(null) }
 
-    Scaffold(
+    AboxGlassScaffold(
         topBar = {
-            TopAppBar(
+            AboxGlassTopBar(
                 title = { Text(stringResource(R.string.font_store_title)) },
                 navigationIcon = {
                     AnimatedIconButton(onClick = onBack) {
@@ -244,7 +244,7 @@ fun FontStoreScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                         if (row.downloading) {
                             val done = row.done
                             val total = row.total
-                            LinearProgressIndicator(
+                            AboxLinearProgress(
                                 progress = {
                                     if (total > 0) (done.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
                                 },
@@ -355,7 +355,7 @@ private fun FontPreviewDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    AboxCircularProgress(Modifier.size(20.dp))
                     Text(
                         stringResource(R.string.font_preview_fetching),
                         style = MaterialTheme.typography.bodyMedium,

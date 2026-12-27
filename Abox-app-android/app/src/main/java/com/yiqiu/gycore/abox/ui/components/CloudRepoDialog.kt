@@ -20,7 +20,7 @@ import androidx.compose.material3.AlertDialog
 import com.yiqiu.gycore.abox.ui.components.AnimatedButton
 import androidx.compose.material3.Icon
 import com.yiqiu.gycore.abox.ui.components.AnimatedIconButton
-import androidx.compose.material3.LinearProgressIndicator
+import com.yiqiu.gycore.abox.ui.components.AboxLinearProgress
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import com.yiqiu.gycore.abox.ui.components.AnimatedTextButton
@@ -166,7 +166,7 @@ fun CloudRepoDialog(vm: AboxViewModel, onDismiss: () -> Unit, onDownloaded: (Str
                 }
                 // 拉云端列表没有总长度可算，用不确定进度条；没有它时点下去像没反应
                 if (loading) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth().padding(bottom = 6.dp))
+                    AboxLinearProgress(Modifier.fillMaxWidth().padding(bottom = 6.dp))
                 }
 
                 when (step) {
@@ -183,7 +183,7 @@ fun CloudRepoDialog(vm: AboxViewModel, onDismiss: () -> Unit, onDownloaded: (Str
                         InfoRow(stringResource(R.string.cloud_k_size), humanSize(img.size))
                         val p = progress
                         if (downloading || p != null) {
-                            LinearProgressIndicator(
+                            AboxLinearProgress(
                                 progress = {
                                     if (p != null && p.total > 0) {
                                         (p.done.toFloat() / p.total.toFloat()).coerceIn(0f, 1f)

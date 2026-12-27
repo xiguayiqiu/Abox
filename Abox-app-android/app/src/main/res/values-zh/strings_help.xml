@@ -6,6 +6,19 @@
     <string name="help_title">遇到问题？</string>
     <string name="help_detail_title">详解</string>
     <string name="help_intro">下面列这台设备上真遇到过的问题与已接受下来的限制。点一条看原因与怎么办；不确定设备状态时先跑一次体检。</string>
+    <string name="help_search_hint">搜索问题或关键词</string>
+    <string name="help_search_clear">清空搜索</string>
+    <string name="help_empty">没有匹配的问题</string>
+    <string name="help_count">共 %1$d 条</string>
+    <string name="help_cmd_label">命令</string>
+    <string name="help_more_label">延伸阅读</string>
+
+    <string name="help_group_install">安装与命令</string>
+    <string name="help_group_runtime">容器运行</string>
+    <string name="help_group_network">网络与端口</string>
+    <string name="help_group_isolation">隔离与安全</string>
+    <string name="help_group_hardware">硬件与外设</string>
+    <string name="help_group_settings">设置与终端</string>
 
     <string name="help_item1_q">为什么在其它终端 App 里没有 abox 命令？</string>
     <string name="help_item1_a">abox 不是一个能安装的包，它就是一个静态二进制：唯一落点 /data/local/abox/bin/abox。PATH 里有没有它取决于 root 管理器——APatch 挂 /data/adb/ap/bin，KernelSU 挂 /data/adb/ksu/bin，Magisk-only 的设备这两个都不存在（本项目不再提供模块）。更关键的是非 root 的终端进程连执行它都不行：Enforcing 下 shell 与 untrusted_app 域写全路径也报 can\'t execute: Permission denied（真机 adb shell 实测）。按这三步走：① 在管理器里给那个终端 App 单独放行 root——授权是按包记的，Abox 有授权不等于 Termux 有，MT 管理器与 MT 终端还是两个独立包；② 进去用 su，别用会重设 PATH 的包装（Termux 的 tsu 就属于这类）；③ 还敲不到就把那个 bin 目录补进 PATH，或直接写全路径。最省事的是「设置 → 内置终端 → 打开终端」，它自己拼 PATH 而且每条命令都经 su。命令找到了但 abox ps 说没有实例，是状态目录随 uid 变：/data/adb 是 0700 root，得 su -c \'abox ps\'。状态页的「其它终端里用 abox」会把这台机器真正解析到的路径和各终端的放行结果列出来。</string>

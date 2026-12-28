@@ -40,12 +40,13 @@ func probeUML(rootfs string) UMLStatus {
 	if err != nil {
 		st := UMLStatus{
 			Reason: err.Error(),
-			Fix: i18n.T("安装带内置 UML 内核的 Abox（启动 UML 时也会自动把内核装进容器 /boot）；", "Install Abox with the built-in UML kernel (starting UML also installs the kernel into the container /boot); ") +
+			Fix: i18n.T("从云仓库下载 UML 内核到 ", "Download the UML kernel from the cloud repository into ") + uml.KernelAndroid +
+				i18n.T("（App 的 UML 开关会引导下载，或手动放一份 linux.uml 进去）；", " (the App's UML switch guides the download, or drop a linux.uml in manually); ") +
 				i18n.T("或设置 ", "or set ") + uml.KernelEnv + i18n.T(" 指向 linux.uml", " to point to linux.uml"),
 		}
 		if strings.Contains(err.Error(), i18n.T("架构", "architecture")) || strings.Contains(err.Error(), i18n.T("不是 ELF", "not an ELF file")) {
 			st.Broken = true
-			st.Fix = i18n.T("这份 linux.uml 文件不可用：重装带内置 UML 内核的 Abox，", "This linux.uml file is unusable: reinstall Abox with the built-in UML kernel, or set ") +
+			st.Fix = i18n.T("这份 linux.uml 文件不可用：重新下载一份与当前设备架构匹配的内核，", "This linux.uml file is unusable: download a fresh kernel matching the current device architecture, ") +
 				i18n.T("或设置 ", "or set ") + uml.KernelEnv + i18n.T(" 指向与当前设备架构匹配的内核", " to a kernel matching the current device architecture")
 		}
 		return st

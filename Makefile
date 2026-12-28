@@ -42,7 +42,9 @@ ARUNDOK_ZH  := $(OUT)/arun.zh.txt
 ARUN_PAYLOAD := p11
 ARUNVERSION := $(shell sed -n 's/^const VERSION = "\(.*\)"/\1/p' $(ARUNDIR)/main.go)
 
-# UML（User-Mode Linux）：ARM64 bionic 静态内核，随 APK 装到 /data/local/abox/uml/linux.uml
+# UML（User-Mode Linux）：ARM64 bionic 静态内核，产物 dist/linux.uml。
+# 内核不再随 APK 内置：App 从云仓库（GitHub Releases）下载到
+# /sdcard/Abox/uml-kernel/linux.uml；make uml 的产物由维护者随 release 上传。
 UML_DIR    := uml-src
 UML_KERNEL := $(OUT)/linux.uml
 
@@ -213,7 +215,7 @@ uml-clean: ## 清 UML 编译产物，保留 _dl/_src 以便离线重编
 	@echo "已清理 UML 内核编译产物；保留 $(UML_DIR)/_dl 与 _src → 仍可离线重编"
 
 
-app: android-arm64 arun-arm64 arun-man $(UML_KERNEL) ## 构建 Abox 主程序（Kotlin 原生）release APK，内置 abox / arun / UML 内核，产物 dist/Aboxapp-<App 版本>.apk
+app: android-arm64 arun-arm64 arun-man ## 构建 Abox 主程序（Kotlin 原生）release APK，内置 abox / arun（UML 内核不内置，由 App 从云仓库下载），产物 dist/Aboxapp-<App 版本>.apk
 	@command -v java >/dev/null || [ -n "$(JAVA_HOME)" ] || { echo "缺少 JDK（Gradle 需要 17/21）"; exit 1; }
 	@echo "嵌入 abox $(VERSION)、arun $(ARUNVERSION) 到 $(APPNATIVE)/app/src/main/assets..."
 	@mkdir -p $(APPNATIVE)/app/src/main/assets
@@ -223,11 +225,6 @@ app: android-arm64 arun-arm64 arun-man $(UML_KERNEL) ## 构建 Abox 主程序（
 	@cp $(ARUNMAN_EN) $(APPNATIVE)/app/src/main/assets/arun.8.gz
 	@cp $(ARUNDOK_ZH) $(APPNATIVE)/app/src/main/assets/arun.zh.txt
 	@echo $(ARUNVERSION)+$(ARUN_PAYLOAD) > $(APPNATIVE)/app/src/main/assets/arun.version
-	@# 欢迎页「查看完整条款」读的是这份随 APK 打包的副本，跟着仓库 LICENSE 走
-	@# UML 内核是前置目标 $(UML_KERNEL)：dist 里没有就先离线交叉编译（源码常驻 $(UML_DIR)/_dl），
-	@# 所以 make app 出来的一定是完整 APK（abox + arun + UML 内核），不会漏嵌
-	@cp $(UML_KERNEL) $(APPNATIVE)/app/src/main/assets/uml-kernel.bin
-	@echo "嵌入 UML 内核 $(UML_KERNEL)（$$(du -h $(UML_KERNEL) | cut -f1)）"
 	@cp LICENSE $(APPNATIVE)/app/src/main/assets/LICENSE.txt
 	@# 发行版 logo 的真相在 $(APPNATIVE)/scripts/distroLogos.ts 与 distroBrand.ts 两张表里；
 	@# 每次构建重新生成，避免「表里有、 drawable 没有」
@@ -248,8 +245,9 @@ app-install: app ## adb install 把 Abox 主程序（原生）装到已连接设
 	@echo "已停止旧实例；重新打开 App 即是最新 UI（adb install -r 不会自动重启运行中的 App）"
 
 # make app 会拷进 assets 的构建产物；clean 时一并删掉（LICENSE.txt 是仓库 LICENSE 的副本，留着）
+# UML 内核不内置：App 从云仓库下载到 /sdcard/Abox/uml-kernel/，见 internal/uml/uml.go 的 KernelAndroid。
 APP_ASSETS := $(addprefix $(APPNATIVE)/app/src/main/assets/,\
-	abox abox.version arun arun.8.gz arun.zh.txt arun.version uml-kernel.bin)
+	abox abox.version arun arun.8.gz arun.zh.txt arun.version)
 
 app-clean: ## 清理 Abox 主程序（原生）构建中间产物与嵌入的 assets 二进制（不动 dist 里的 APK）
 	@rm -rf $(APPNATIVE)/app/build $(APPNATIVE)/build

@@ -19,12 +19,15 @@ object Paths {
     const val IMAGES_ROOT = "/data/local/Abox/Images"
 
     /**
-     * UML 内核的**唯一落点**：`/data/local/abox/uml/linux.uml`，由 App 从 APK 内置资产
-     * （`assets/uml-kernel.bin`）安装；与 Go 侧 `uml.KernelPath()` 的固定落点一致。
+     * UML 内核的**默认落点**：`/sdcard/Abox/uml-kernel/linux.uml`。
+     * 内核不再随 APK 内置：App 从云仓库（GitHub Releases，经国内镜像）下载到这里，
+     * 或由用户手动把下载好的 linux.uml 放进这个目录；与 Go 侧 `uml.KernelAndroid` 一致。
+     * 旧版 App 装的内核在 `/data/local/abox/uml/linux.uml`，Go 侧仍认它作兼容候选。
      */
-    const val UML_ROOT = "/data/local/abox/uml"
+    const val UML_ROOT = "/sdcard/Abox/uml-kernel"
     const val UML_KERNEL = "$UML_ROOT/linux.uml"
-    const val UML_ASSET = "uml-kernel.bin"
+    /** 旧版 App（内置内核时代）的落点，Go 侧仍认作兼容候选；App 复制内核时兜底读它。 */
+    const val UML_KERNEL_LEGACY = "/data/local/abox/uml/linux.uml"
 
     /**
      * 开机补 PATH 链接的脚本位置。`/data/adb/service.d` 里的脚本由 Magisk / APatch / KernelSU

@@ -33,7 +33,7 @@ metamodule 拦住（模块 `module.prop` 里有 `metamodule=1` 且它处于停�
 
 工具链：Gradle 9.2.1（wrapper，本机已缓存）、AGP 8.7.3、Kotlin 2.0.21、JDK 21
 （`gradle.properties` 里写死 `org.gradle.java.home=/usr/lib/jvm/java-21-openjdk`；
-本机默认 JDK 27，AGP 8.7 跑不起来）。`compileSdk/targetSdk=35`、`minSdk=24`。
+本机默认 JDK 27，AGP 8.7 跑不起来）。`compileSdk/targetSdk=37`、`minSdk=31`（Android 12 及以上）。
 
 ## abox 二进制的落点
 

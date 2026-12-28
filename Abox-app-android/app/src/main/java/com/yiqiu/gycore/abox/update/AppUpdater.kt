@@ -8,9 +8,12 @@ import com.yiqiu.gycore.abox.core.SettingsStore
 import com.yiqiu.gycore.abox.core.Tr
 import com.yiqiu.gycore.abox.core.Versions
 import com.yiqiu.gycore.abox.root.RootShell
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -170,6 +173,95 @@ class AppUpdater(
                 DownloadedFile(dest, done, asset.name, asset.name.lowercase().endsWith(".apk")),
                 tr[R.string.update_downloaded_to, dest],
             )
+        }
+
+    /** 最新带 UML 内核资产（linux.uml）的 release tag；没有这样的 release 就失败。 */
+    suspend fun latestKernelTag(): Outcome<String> = withContext(Dispatchers.IO) {
+        val (releases, _, err) = releasesCached()
+        if (err != null) return@withContext Outcome.fail(err)
+        val rel = releases.firstOrNull { hasUmlKernel(it) }
+            ?: return@withContext Outcome.fail(tr[R.string.uml_kernel_no_release])
+        Outcome.ok(rel.tag)
+    }
+
+    /**
+     * UML 内核资产名。带这个资产的 release 才能给 UML 模式供内核；
+     * 「最新」取第一条带它的 release（历史 release 里 APK 资产更早出现，偶尔有
+     * 只发内核的 release，排在前的没内核就不能当候选）。
+     */
+    fun hasUmlKernel(rel: Release): Boolean = rel.assets.any { it.name == UML_KERNEL_ASSET_NAME }
+
+    /**
+     * 下载 UML 内核到 [Paths.UML_KERNEL]（/sdcard/Abox/uml-kernel/linux.uml）。
+     *
+     * 与 APK 下载同一套逐源回退；/sdcard 经 su 写入，规避 scoped storage 对
+     * 应用进程写共享目录的限制。进度按 300ms 节流发到 LogBus 的 update session，
+     * 并回调给界面画进度条。落点就是 Go 侧 KernelPath 的默认候选，无需再「安装」一步。
+     */
+    suspend fun downloadKernel(tag: String, onProgress: ((written: Long, total: Long) -> Unit)? = null): Outcome<File> =
+        withContext(Dispatchers.IO) {
+            val (releases, _, err) = releasesCached()
+            if (err != null) return@withContext Outcome.fail(tr[R.string.update_release_fetch_failed, err])
+            val rel = releases.firstOrNull { it.tag == tag }
+                ?: return@withContext Outcome.fail(tr[R.string.update_tag_not_found, tag])
+            val asset = pickAsset(rel, UML_KERNEL_ASSET_NAME)
+                ?: return@withContext Outcome.fail(tr[R.string.uml_kernel_no_asset_online])
+            val dest = Paths.UML_KERNEL
+            logs.emit("update", "info", tr[R.string.uml_kernel_download_start, tag, asset.name, asset.size])
+            val mk = shell.run("mkdir -p " + Paths.quote(Paths.UML_ROOT), 15)
+            if (!mk.ok) {
+                logs.emit("update", "fail", tr[R.string.update_mkdir_dl_failed])
+                return@withContext Outcome.fail(tr[R.string.common_mkdir_failed, Paths.UML_ROOT, shell.suHint(settings.load())])
+            }
+            val conn = openAsset(asset)
+            if (conn == null) {
+                logs.emit("update", "fail", tr[R.string.update_all_sources_dl_failed, lastError])
+                return@withContext Outcome.fail(tr[R.string.common_download_failed, lastError])
+            }
+            val total = conn.contentLengthLong.takeIf { it > 0 } ?: asset.size
+            var done = 0L
+            var lastEmit = 0L
+            // 落地时顺手写来源版本标记（linux.uml.release），卡片据此显示「内核版本 vX」，
+            // 让用户知道这份内核是哪次 release 下的；标记写失败不影响内核本身
+            val marker = Paths.quote("${Paths.UML_KERNEL}.release")
+            val tmp = Paths.quote("$dest.new")
+            val r = shell.runStreaming(
+                // 写临时文件，下完再 mv：取消/中断时落点不会留下半截的 linux.uml
+                "cat > $tmp && chmod 755 $tmp && mv -f $tmp " + Paths.quote(dest) +
+                    " && printf '%s\\n' " + Paths.quote(tag) + " > " + marker,
+                conn.inputStream, 15 * 60,
+                // 协程被取消（用户点「取消下载」）时停循环并杀掉 cat
+                isCancelled = { !isActive },
+            ) { written ->
+                done = written
+                val now = System.currentTimeMillis()
+                if (now - lastEmit > 300) {
+                    lastEmit = now
+                    logs.emit("update", "progress", "$written/$total")
+                    onProgress?.invoke(written, total)
+                }
+            }
+            conn.disconnect()
+            if (r.failure != null) {
+                val cancelled = r.failure is java.util.concurrent.CancellationException
+                // 取消也要能清理：协程已取消，只有 NonCancellable 里的 su 调用还能跑
+                withContext(NonCancellable) {
+                    shell.run("rm -f " + Paths.quote("$dest.new"), 15)
+                }
+                if (cancelled) {
+                    logs.emit("update", "info", tr[R.string.uml_kernel_download_cancelled])
+                    return@withContext Outcome.fail(tr[R.string.uml_kernel_download_cancelled])
+                }
+                logs.emit("update", "fail", tr[R.string.update_read_failed, r.failure.message ?: ""])
+                return@withContext Outcome.fail(tr[R.string.uml_kernel_download_interrupted, r.failure.message ?: ""])
+            }
+            if (r.exitCode != 0) {
+                logs.emit("update", "fail", tr[R.string.update_write_proc_abnormal, r.stderr.trim()])
+                return@withContext Outcome.fail(tr[R.string.common_write_failed, r.stderr.trim()], r.exitCode)
+            }
+            logs.emit("update", "ok", tr[R.string.common_downloaded, dest])
+            onProgress?.invoke(done, total)
+            Outcome.ok(File(dest), tr[R.string.uml_kernel_downloaded_to, dest])
         }
 
     private var lastError = ""
@@ -368,6 +460,9 @@ class AppUpdater(
     companion object {
         private const val REPO = "xiguayiqiu/Abox"
         private const val API = "https://api.github.com/repos/$REPO/releases?per_page=10"
+
+        /** UML 内核在 release 里的资产名（与 Makefile 的构建产物名一致）。 */
+        const val UML_KERNEL_ASSET_NAME = "linux.uml"
 
         /**
          * 代理前缀，按 2026-12-09 真机（LineageOS 24，adb shell 里跑系统 curl）实测排序：

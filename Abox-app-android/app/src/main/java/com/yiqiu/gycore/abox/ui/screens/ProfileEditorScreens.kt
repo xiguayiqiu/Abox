@@ -66,6 +66,7 @@ import com.yiqiu.gycore.abox.fonts.StoragePerm
 import com.yiqiu.gycore.abox.ui.components.Chip
 import com.yiqiu.gycore.abox.ui.theme.Motion
 import com.yiqiu.gycore.abox.R
+import com.yiqiu.gycore.abox.AboxApplication
 import com.yiqiu.gycore.abox.core.Paths
 import com.yiqiu.gycore.abox.core.SharePath
 import com.yiqiu.gycore.abox.abox.StartRequest
@@ -77,6 +78,7 @@ import com.yiqiu.gycore.abox.ui.components.PathPickerDialog
 import com.yiqiu.gycore.abox.ui.components.PortChip
 import com.yiqiu.gycore.abox.ui.components.HardwareDevSwitch
 import com.yiqiu.gycore.abox.ui.components.UmlSwitch
+import com.yiqiu.gycore.abox.ui.components.UmlKernelCard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
@@ -148,9 +150,15 @@ private suspend fun saveProfile(
         val withArun = c.installer.installArun(rootfs, session = "install")
         if (!withArun.ok) onLine("arun: " + (withArun.error ?: ""))
     }
-    // UML 内核装进容器自己的 /boot/linux.uml；失败不拦创建，启动时会再兜底补一次
+    // UML 内核装进容器自己的 /boot/linux.uml；装完只认容器内的结果：容器里没有内核就不能落盘
     val withKernel = c.installer.installUmlKernelToRootfs(rootfs, session = "install")
     if (!withKernel.ok) onLine("uml kernel: " + (withKernel.error ?: ""))
+    if (uml) {
+        val inContainer = c.installer.umlKernelState(rootfs)
+        if (inContainer != "container") {
+            return Outcome.fail(c.tr[R.string.uml_kernel_required_to_create])
+        }
+    }
     val req = StartRequest(
         name = name,
         source = unpacked.data ?: source,
@@ -727,6 +735,10 @@ private fun ProfileEditorPage(
             ExpressiveDivider()
             UmlSwitch(
                 checked = uml,
+                installer = vm.container.installer,
+                updater = vm.container.updater,
+                rootfs = source,
+                vm = vm,
                 onCheckedChange = { want ->
                     uml = want
                     if (want) {
@@ -743,7 +755,21 @@ private fun ProfileEditorPage(
                 },
                 enabled = !busy,
             )
-            ExpressiveDivider()
+            // UML 关闭时保留分隔线；开启时内核区块与内存/CPU 区块同款裸区块，不套卡片
+            if (!uml) {
+                ExpressiveDivider()
+            }
+            // UML 开启时显示内核区块：左标签+右状态，下面是说明与操作按钮（走表单原生样式）
+            AnimatedVisibility(visible = uml) {
+                UmlKernelCard(
+                    installer = vm.container.installer,
+                    updater = vm.container.updater,
+                    framed = false,
+                    rootfs = source,
+                    vm = vm,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
             ExpressiveSwitchRow(
                 title = stringResource(R.string.containers_f_native_init_title),
                 checked = nativeInit,

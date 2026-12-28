@@ -160,6 +160,15 @@ fun CloudRepoDialog(vm: AboxViewModel, onDismiss: () -> Unit, onDownloaded: (Str
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(bottom = 6.dp),
                     )
+                    // UML 内核也走云仓库：发行版 rootfs 从 images.linuxcontainers.org，
+                    // UML 内核从 GitHub Releases（国内镜像），同一入口一起下。
+                    // 云仓库只管下载：不显示说明文字与「填写内核路径」（那是创建/编辑表单的事）
+                    UmlKernelCard(
+                        installer = vm.container.installer,
+                        updater = vm.container.updater,
+                        modifier = Modifier.padding(bottom = 6.dp),
+                        downloadOnly = true,
+                    )
                 }
                 if (error.isNotEmpty()) {
                     Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)

@@ -148,11 +148,15 @@ class RootShell(val settings: SettingsStore, private val tr: Tr) {
     /**
      * 流式写入：把 HTTP 响应体直接管道给 `su -c 'cat > 目标'`，边下边写并报进度。
      * APK 有几十兆，不能先整包读进内存。
+     *
+     * [isCancelled] 每轮读之前问一次：取消（协程被 cancel）时停循环、destroy 子进程，
+     * 返回 failure = CancellationException；调用方据此清掉写了一半的临时文件。
      */
     suspend fun runStreaming(
         script: String,
         source: java.io.InputStream,
         timeoutSec: Int,
+        isCancelled: () -> Boolean = { false },
         onProgress: (Long) -> Unit,
     ): Exec = withContext(Dispatchers.IO) {
         val st = settings.load()
@@ -172,29 +176,43 @@ class RootShell(val settings: SettingsStore, private val tr: Tr) {
 
         var written = 0L
         var streamError: Throwable? = null
+        var cancelled = false
         try {
             proc.outputStream.use { out ->
                 val buf = ByteArray(64 * 1024)
                 while (true) {
+                    if (isCancelled()) {
+                        cancelled = true
+                        break
+                    }
                     val n = source.read(buf)
                     if (n < 0) break
                     out.write(buf, 0, n)
                     written += n
                     onProgress(written)
                 }
-                out.flush()
+                if (!cancelled) out.flush()
             }
         } catch (t: Throwable) {
             streamError = t
             proc.destroy()
+        }
+        if (cancelled) {
+            runCatching { proc.destroy() }
         }
 
         val finished = proc.waitFor(timeoutSec.toLong(), TimeUnit.SECONDS)
         if (!finished) proc.destroyForcibly()
         outReader.join(2000)
         errReader.join(2000)
-        val failure = streamError ?: if (!finished) java.util.concurrent.TimeoutException("超时 ${timeoutSec}s") else null
-        Exec(String(stdout), String(stderr), if (finished && streamError == null) proc.exitValue() else -1, failure)
+        val failure = streamError
+            ?: if (cancelled) java.util.concurrent.CancellationException("cancelled")
+            else if (!finished) java.util.concurrent.TimeoutException("超时 ${timeoutSec}s") else null
+        Exec(
+            String(stdout), String(stderr),
+            if (finished && streamError == null && !cancelled) proc.exitValue() else -1,
+            failure,
+        )
     }
 
     /**

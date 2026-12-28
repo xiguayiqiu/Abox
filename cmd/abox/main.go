@@ -17,7 +17,7 @@ import (
 // main 在启动时把它注入 cli.Version，Makefile 与 App 构建也都从这里取版本。
 // App 的版本号另有来源（Abox-app-android/app/build.gradle 的 versionName，带 +pN 后缀）；
 // 两边数字部分相同，+ 后缀不参与比较。改版本只改这一行，LOG.md 同步记一条。
-const VERSION = "0.3.23"
+const VERSION = "0.3.24"
 
 func main() {
 	// 全量固定上海时区（东八区，1991 年后无夏令时，恒定 UTC+8），

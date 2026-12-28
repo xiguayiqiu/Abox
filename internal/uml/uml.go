@@ -39,8 +39,13 @@ import (
 const (
 	// KernelEnv 允许外部覆盖 UML 内核路径（调试或自定义构建）。
 	KernelEnv = "ABOX_UML_KERNEL"
-	// KernelAndroid 是 App 安装 UML 内核的固定落点（也是给容器 /boot 分发的源）。
-	KernelAndroid = "/data/local/abox/uml/linux.uml"
+	// KernelAndroid 是 UML 内核的默认落点：`/sdcard/Abox/uml-kernel/linux.uml`。
+	// 内核不再随 APK 内置：App 从云仓库（GitHub Releases，经国内镜像）下载到
+	// 这个目录，或由用户手动把下载好的 linux.uml 放进来。
+	KernelAndroid = "/sdcard/Abox/uml-kernel/linux.uml"
+	// KernelLegacyAndroid 是旧版 App（内置内核时代）的落点，仅作兼容候选：
+	// 升级前装过的设备仍能找到那份内核，不必重新下载。
+	KernelLegacyAndroid = "/data/local/abox/uml/linux.uml"
 	// KernelName 是构建产物名。
 	KernelName = "linux.uml"
 	// KernelGuestPath 是 UML 内核在容器 rootfs 内的落点：容器的 /boot/linux.uml。
@@ -72,7 +77,7 @@ func KernelPath() (string, error) {
 }
 
 // KernelPathForRootfs 优先使用指定容器 rootfs 的 /boot/linux.uml，
-// 找不到时再退回全局安装的内核与环境变量覆盖（兼容旧容器与命令行调试）。
+// 找不到时再退回默认落点与环境变量覆盖（兼容旧容器与命令行调试）。
 func KernelPathForRootfs(rootfs string) (string, error) {
 	var candidates []string
 	if p := os.Getenv(KernelEnv); p != "" {
@@ -82,6 +87,7 @@ func KernelPathForRootfs(rootfs string) (string, error) {
 		candidates = append(candidates, filepath.Join(rootfs, strings.TrimPrefix(KernelGuestPath, "/")))
 	}
 	candidates = append(candidates, KernelAndroid)
+	candidates = append(candidates, KernelLegacyAndroid)
 	candidates = append(candidates, filepath.Join(inst.Home(), "uml", KernelName))
 	if self, err := os.Executable(); err == nil {
 		candidates = append(candidates, filepath.Join(filepath.Dir(self), KernelName))
@@ -96,8 +102,8 @@ func KernelPathForRootfs(rootfs string) (string, error) {
 		}
 		return p, nil
 	}
-	return "", i18n.Errorf("找不到 UML 内核 %s：请先安装带 UML 内核的 Abox，或设置 %s 指向 linux.uml", "UML kernel %s not found: install Abox with the built-in UML kernel, or set %s to point to linux.uml",
-		KernelGuestPath, KernelEnv)
+	return "", i18n.Errorf("找不到 UML 内核 %s：请从云仓库下载 UML 内核到 %s，或设置 %s 指向 linux.uml", "UML kernel %s not found: download the UML kernel from the cloud repository into %s, or set %s to point to linux.uml",
+		KernelGuestPath, KernelAndroid, KernelEnv)
 }
 
 // ValidateKernel 校验用户通过 --uml-kernel 指定的内核文件：必须是存在的可执行文件，
@@ -144,8 +150,8 @@ func KernelPathForMeta(m *inst.Meta) (string, error) {
 }
 
 // EnsureKernelInRootfs 保证容器 rootfs 的 /boot/linux.uml 与当前全局内核一致且可执行，
-// 返回这份容器内核的路径。UML 启动直接执行容器 /boot 里的这份内核，所以升级了内置内核之后，
-// 老容器也必须同步过来，否则会一直用旧的单核内核（即使 App 已装了 SMP 内核）。
+// 返回这份容器内核的路径。UML 启动直接执行容器 /boot 里的这份内核，所以换了全局内核之后，
+// 老容器也必须同步过来。
 // 内核按「临时文件 + rename」复制，不原地覆盖正在被其他 UML 实例使用的文件。
 func EnsureKernelInRootfs(rootfs string) (string, error) {
 	if rootfs == "" {
@@ -186,7 +192,7 @@ func EnsureKernelInRootfs(rootfs string) (string, error) {
 		return "", err
 	}
 	// 版本标记与 App 的 installUmlKernelToRootfs 共用 target+".version"，
-	// 下次启动用它避开重复拷贝 90MB。
+	// 下次启动用它避开重复拷贝 90MB。内核没打版本标记时按文件大小兜底。
 	_ = os.WriteFile(target+".version", []byte(kernelVersionOf(src)), 0o644)
 	if err := checkKernelELF(target); err != nil {
 		return "", err

@@ -1,7 +1,6 @@
 package com.yiqiu.gycore.abox.install
 
 import android.content.Context
-import com.yiqiu.gycore.abox.core.Paths
 import java.io.ByteArrayOutputStream
 import java.io.File
 
@@ -96,12 +95,6 @@ class EmbeddedAssets(private val context: Context) {
 
     /** 资产有没有真的打进包里。 */
     fun hasAsset(asset: String): Boolean = runCatching { context.assets.open(asset).close() }.isSuccess
-
-    /** 内置的 ARM64 UML 内核在不在包里。 */
-    fun hasUml(): Boolean = hasAsset(Paths.UML_ASSET)
-
-    /** 内置的 ARM64 UML 内核流，供 stdin 流式落地用。 */
-    fun openUml(): java.io.InputStream? = openAsset(Paths.UML_ASSET)
 
     /**
      * 把内置资产直接写到 App 私有目录里的目标文件并加执行位。

@@ -10,6 +10,9 @@ import com.yiqiu.gycore.abox.core.Versions
 import com.yiqiu.gycore.abox.root.AboxBin
 import com.yiqiu.gycore.abox.root.RootShell
 import com.yiqiu.gycore.abox.root.describe
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * 把 APK 内置的 abox 二进制装到设备落点 `/data/local/abox/bin/abox`，再链进 root shell 的 PATH。
@@ -300,68 +303,130 @@ exit 0
         val legacy = cleanupLegacyModule(session)
         if (!legacy.ok) log(session, "info", legacy.error ?: "")
         installBootScript(session)
-        // 内置 UML 内核随 abox 一起落地；缺资产或落地失败不影响 abox 本体安装。
-        val uml = installUmlKernel(session)
-        if (!uml.ok) log(session, "info", uml.error ?: "")
+        // UML 内核不再随 APK 内置：它由 UML 开关引导从云仓库下载（或用户手动填写路径），
+        // 落点 /sdcard/Abox/uml-kernel/linux.uml；这里不再有内置资产可装。
         log(session, "ok", msg)
         return Outcome.ok(dst, msg)
     }
 
     /**
-     * 把 APK 内置的 ARM64 UML 内核装到 [Paths.UML_KERNEL]。
+     * 检测 UML 内核的就绪状态。
      *
-     * 用 stdin 流式写同目录临时文件再 `mv -f`：不依赖 root 读取应用私有目录，
-     * 也不原地覆盖正在被 UML 实例使用的内核文件。
+     * - 传了 [rootfs]（新建/编辑容器场景）：只看**容器内** `/boot/linux.uml` 是否已装，
+     *   返回 `container` 或 `none`——sdcard/旧落点那是下载端的事，不算容器装好；
+     * - 不传（云仓库等无容器场景）：`sdcard` = 已下载到默认落点，`legacy` = 旧版 App 装过，
+     *   `none` = 都没有。
      */
-    suspend fun installUmlKernel(session: String = "install"): Outcome<String> {
-        if (!assets.hasUml()) return Outcome.fail("uml kernel asset missing")
-        val stream = assets.openUml() ?: return Outcome.fail("uml kernel asset unreadable")
+    suspend fun umlKernelState(rootfs: String? = null): String {
+        if (!rootfs.isNullOrBlank()) {
+            return if (umlKernelInContainer(rootfs)) "container" else "none"
+        }
+        if (File(Paths.UML_KERNEL).isFile) return "sdcard"
+        val probed = shell.run(
+            "[ -x " + Paths.quote(Paths.UML_KERNEL_LEGACY) + " ] && echo YES || echo NO", 10,
+        )
+        return if (probed.ok && probed.stdout.trim() == "YES") "legacy" else "none"
+    }
+
+    /** 容器内 `/boot/linux.uml` 是否已装（只查容器自身，不看 sdcard / 旧落点）。 */
+    suspend fun umlKernelInContainer(rootfs: String): Boolean {
+        if (rootfs.isBlank()) return false
+        val r = shell.run(
+            "[ -x " + Paths.quote("$rootfs/boot/linux.uml") + " ] && echo YES || echo NO", 10,
+        )
+        return r.ok && r.stdout.trim() == "YES"
+    }
+
+    /**
+     * 把用户填写的 UML 内核路径安装到默认落点 [Paths.UML_KERNEL]。
+     *
+     * 应用进程先验证这份文件存在（/sdcard 应用可读；root 域路径读不到时让 root 侧判），
+     * 再经 su 复制过去：用户手动下载的内核往往没有执行位，落地时一并补上。
+     * 「临时文件 + rename」复制，不原地覆盖正在被 UML 实例使用的内核文件。
+     */
+    suspend fun installUmlKernelFrom(path: String, session: String = "install"): Outcome<String> {
+        val src = path.trim()
+        if (src.isEmpty()) return Outcome.fail(tr[R.string.uml_kernel_path_empty])
+        File(src).let { f ->
+            if (!f.isFile) return Outcome.fail(tr[R.string.uml_kernel_path_missing, src])
+            if (f.length() < 1_000_000) {
+                // linux.uml 是 90MB 量级的 ELF；小于 1MB 的多半是下载中断的残片，别装进落点
+                return Outcome.fail(tr[R.string.uml_kernel_path_too_small, src])
+            }
+        }
         val dir = Paths.quote(Paths.UML_ROOT)
         val dst = Paths.quote(Paths.UML_KERNEL)
         val tmp = Paths.quote("${Paths.UML_KERNEL}.new")
-        val version = assets.version().ifEmpty { "unknown" }
-        val script = "mkdir -p $dir && cat > $tmp && chmod 755 $tmp && mv -f $tmp $dst && " +
-            "printf '%s\\n' ${Paths.quote(version)} > ${Paths.quote("${Paths.UML_KERNEL}.version")}"
-        val r = stream.use { shell.runStreaming(script, it, 600) { } }
+        val script = "mkdir -p $dir && cat > $tmp && chmod 755 $tmp && mv -f $tmp $dst"
+        // 读 90MB 内核别占主线程：调用方的 scope 默认跑在 Main 上
+        val bytes = withContext(Dispatchers.IO) { File(src).readBytes() }
+        val r = shell.runWithInput(script, bytes, 600)
         if (r.failure != null || r.exitCode != 0) {
             val why = r.failure?.let { describe(it) } ?: r.firstErrLine()
-            log(session, "fail", "uml kernel: $why")
-            return Outcome.fail("uml kernel: $why")
+            log(session, "fail", "uml kernel install: $why")
+            return Outcome.fail(tr[R.string.uml_kernel_install_failed, why])
         }
         log(session, "ok", "uml kernel: ${Paths.UML_KERNEL}")
         return Outcome.ok(Paths.UML_KERNEL)
     }
 
     /**
-     * 把 APK 内置的 ARM64 UML 内核装进容器 rootfs 的 `/boot/linux.uml`。
+     * 把默认落点（/sdcard/Abox/uml-kernel/linux.uml）的 ARM64 UML 内核装进容器 rootfs 的
+     * `/boot/linux.uml`；旧落点（旧版 App 装过）作兜底。
      *
      * UML 模式启动时宿主直接执行容器里的这份内核（见 Go 侧
      * `uml.EnsureKernelInRootfs`），容器里也能看到自己的 `/boot/linux.uml`。
      * 版本标记与内核同目录：版本没变就跳过，避免每次建/改方案都重写 90MB。
-     * 缺资产或落地失败只记日志，不拦容器创建；启动时 Go 侧还会兜底补一次。
+     * 缺内核或落地失败只记日志，不拦容器创建；启动时 Go 侧还会兜底补一次。
      */
     suspend fun installUmlKernelToRootfs(rootfs: String, session: String = "install"): Outcome<String> {
         if (rootfs.isEmpty()) return Outcome.fail(tr[R.string.abox_rootfs_missing])
-        if (!assets.hasUml()) return Outcome.fail("uml kernel asset missing")
+        // 只往已存在的 rootfs 目录里装：source 可能还是压缩包路径（新建时尚未解包），
+        // 不能在那上面 mkdir 出一个 tar/boot 目录来
+        val isDir = shell.run(
+            "[ -d " + Paths.quote(rootfs) + " ] && echo YES || echo NO", 10,
+        )
+        if (!isDir.ok || isDir.stdout.trim() != "YES") {
+            return Outcome.fail(tr[R.string.abox_rootfs_missing])
+        }
         val dst = "$rootfs/boot/linux.uml"
-        val version = assets.version().ifEmpty { "unknown" }
         val check = shell.run(
-            "B=${Paths.quote(dst)}; VF=${Paths.quote("$dst.version")}; WANT=${Paths.quote(version)}; " +
-                "[ -x \"${'$'}B\" ] && [ -f \"${'$'}VF\" ] && [ \"${'$'}(cat \"${'$'}VF\")\" = \"${'$'}WANT\" ] && echo SKIP",
+            "B=${Paths.quote(dst)}; VF=${Paths.quote("$dst.version")}; " +
+                "S1=${Paths.quote(Paths.UML_KERNEL)}; S2=${Paths.quote(Paths.UML_KERNEL_LEGACY)}; " +
+                "SRC=\"\"; [ -f \"${'$'}S1\" ] && SRC=\"${'$'}S1\"; " +
+                "[ -z \"${'$'}SRC\" ] && [ -f \"${'$'}S2\" ] && SRC=\"${'$'}S2\"; " +
+                "[ -n \"${'$'}SRC\" ] && [ -x \"${'$'}B\" ] && [ -f \"${'$'}VF\" ] && " +
+                "[ \"${'$'}(readlink -f \"${'$'}SRC\")\" = \"${'$'}(readlink -f \"${'$'}B\")\" ] && echo SKIP",
             20,
         )
         if (check.stdout.contains("SKIP")) return Outcome.ok(dst)
-        val stream = assets.openUml() ?: return Outcome.fail("uml kernel asset unreadable")
+        val src = Paths.UML_KERNEL
+        if (!File(src).isFile) {
+            // 默认落点没有再看旧落点（root 域）
+            val legacy = shell.run(
+                "[ -f " + Paths.quote(Paths.UML_KERNEL_LEGACY) + " ] && echo YES || echo NO", 10,
+            )
+            if (!legacy.ok || legacy.stdout.trim() != "YES") {
+                log(session, "info", tr[R.string.uml_kernel_not_downloaded_hint])
+                return Outcome.ok(dst) // 缺内核不拦创建：启动时 Go 侧会按同一顺序兜底
+            }
+        }
+        val actualSrc = if (File(src).isFile) src else Paths.UML_KERNEL_LEGACY
+        val bytes = withContext(Dispatchers.IO) { File(actualSrc).readBytes() }
+        if (bytes.size < 1_000_000) {
+            log(session, "fail", "uml kernel ($actualSrc): too small")
+            return Outcome.fail(tr[R.string.uml_kernel_source_too_small, actualSrc])
+        }
         val dir = Paths.quote("$rootfs/boot")
         val target = Paths.quote(dst)
         val tmp = Paths.quote("$dst.new")
         val script = "mkdir -p $dir && cat > $tmp && chmod 755 $tmp && mv -f $tmp $target && " +
-            "printf '%s\\n' ${Paths.quote(version)} > ${Paths.quote("$dst.version")}"
-        val r = stream.use { shell.runStreaming(script, it, 600) { } }
+            "printf '%s\\n' ${Paths.quote("${actualSrc}.version")} > ${Paths.quote("$dst.version")}"
+        val r = shell.runWithInput(script, bytes, 600)
         if (r.failure != null || r.exitCode != 0) {
             val why = r.failure?.let { describe(it) } ?: r.firstErrLine()
             log(session, "fail", "uml kernel ($dst): $why")
-            return Outcome.fail("uml kernel ($dst): $why")
+            return Outcome.fail(tr[R.string.uml_kernel_install_failed, why])
         }
         log(session, "ok", "uml kernel: $dst")
         return Outcome.ok(dst)

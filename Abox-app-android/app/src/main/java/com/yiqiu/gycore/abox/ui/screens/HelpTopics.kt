@@ -64,6 +64,7 @@ val HELP_TOPICS = listOf(
     HelpTopic(R.string.help_item24_q, R.string.help_item24_a, group = HelpGroup.ISOLATION),
     HelpTopic(R.string.help_item25_q, R.string.help_item25_a, R.string.help_item25_cmd, group = HelpGroup.RUNTIME),
     HelpTopic(R.string.help_item26_q, R.string.help_item26_a, R.string.help_item26_cmd, group = HelpGroup.RUNTIME),
+    HelpTopic(R.string.help_item27_q, R.string.help_item27_a, R.string.help_item27_cmd, group = HelpGroup.HARDWARE),
 )
 
 /** 按问题资源 id 找回条目；详情页的 Intent 带的就是它。 */

@@ -133,6 +133,10 @@ type holder struct {
 	bootEnv  []string
 	pamEnv   []string
 	envShell string
+	// audioWrapReady 表示 /run/asound/libasound.so.2 包装库已成功安装到本实例。
+	// 只有为 true 时才给会话注入 LD_PRELOAD/LD_LIBRARY_PATH，避免未装 alsa-lib 的
+	// rootfs 每条命令都报 "cannot be preloaded (cannot open shared object file)"。
+	audioWrapReady bool
 	// 资源限额与进程归组的落点（cgroup v2 memory / v1 cpuctl / cpuset），shutdown 时清理
 	cgMemoryDir string
 	cgCPUDir    string
@@ -316,6 +320,8 @@ func (h *holder) prepareFS() error {
 	if err != nil {
 		i18n.Fprintf(os.Stderr, "abox holder(%s): 安装 libasound 包装库失败，VLC 可能无声: %v\n", "abox holder(%s): failed to install libasound wrapper: %v\n", h.name, err)
 	} else if wrap != "" {
+		// 包装库确实落到 /run/asound，才允许会话预加载它（见 baseEnv）。
+		h.audioWrapReady = true
 		// VLC 的 ALSA 模块按句柄 dlopen libasound.so.2，绕过 LD_PRELOAD 与
 		// LD_LIBRARY_PATH（进程中可能已加载系统库）。把包装库与真实库副本 bind
 		// 到系统库目录，保证任何打开方式都命中带实时节拍的包装库，且不动用户 rootfs。

@@ -18,6 +18,7 @@
 - 欢迎页、协议页、终端快捷入口的按钮统一为全 App 一致的动效样式
 
 ## 修复
+- 修复未安装 alsa-lib 的容器（如 rocky）每次执行命令都刷 `ERROR: ld.so: object '/run/asound/libasound.so.2' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.` 的问题：音频包装库只在容器 rootfs 中找到真实 libasound 时才安装，现在把「是否安装成功」记录下来，仅对成功安装的实例注入 LD_PRELOAD / LD_LIBRARY_PATH，无 alsa-lib 的容器不再注入也不报错
 - 修复 Android 17 上容器媒体播放「有进度但完全没有声音」的问题：系统「后台音频强化」会把缺少 `mediaPlayback` 前台服务的 `USAGE_MEDIA` 音轨静默调成 -inf dB（不报错），现在容器有音频连接时自动拉起带 WIU 能力的前台服务并申请音频焦点、显式设 0 dB，播完自动收掉；同时区分投屏场景——用 scrcpy 等投屏时 Android 会把音频改道到 REMOTE_SUBMIX，需在电脑端开音频或断开投屏用手机外放
 - 修复容器媒体播放「进度条定格、起停延迟、声音滞后」的问题：此前 alsa-lib 的 null 插件写入瞬间返回，播放器会在不到 1 秒内把整首歌的 PCM 灌满 TCP，随后 App 才慢慢播几十秒。现在按协商采样率用单调时钟对写入做实时节拍，进度与声音同步、停止即时、不再积压缓冲
 - 修复容器内 `vlc` 以 root 启动报「VLC is not supposed to be run as root」且无法出声的问题：改用 `libasound.so.2` 包装库（LD_PRELOAD 预加载 + bind 到系统库目录 + 真实库 soname 隔离），既在 VLC 的 root 检查前放行，也让其按句柄解析的 ALSA 符号命中同一套转发实现；VLC 现在与 mpv / ffmpeg / aplay 一样可正常出声

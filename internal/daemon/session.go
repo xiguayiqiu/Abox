@@ -169,11 +169,13 @@ func (h *holder) baseEnv(spec sessionSpec) []string {
 	if spec.Tty {
 		env = overlayEnv(env, unbuf.PreloadEnvFor(env))
 	}
-	// 所有会话预加载 libasound.so.2 包装库（含实时节拍与 VLC root 放行），
-	// 并把它所在目录前置到 LD_LIBRARY_PATH；ffmpeg/mpv/vlc 等经 ALSA 播放时，
-	// 声音经 App 的 AudioTrack 从 Android 扬声器输出。
-	env = overlayEnv(env, audio.PreloadEnvFor(env))
-	env = overlayEnv(env, audio.WrapLibraryPathEnv(env))
+	// 仅当本实例确实装好了 libasound.so.2 包装库时，才预加载并前置其目录；
+	// 未装 alsa-lib 的 rootfs（如 rocky）若仍注入 LD_PRELOAD，每条命令都会被
+	// ld.so 报 "cannot be preloaded (cannot open shared object file)"。
+	if h.audioWrapReady {
+		env = overlayEnv(env, audio.PreloadEnvFor(env))
+		env = overlayEnv(env, audio.WrapLibraryPathEnv(env))
+	}
 	// 会话显式给的变量最后盖：`abox exec -e FOO=bar` 就是最终值，LANG 也不例外
 	return overlayEnv(env, spec.Env)
 }

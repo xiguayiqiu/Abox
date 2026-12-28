@@ -86,6 +86,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 
 /** UML 客户机 eth0 地址，与 internal/uml/nat.go 的 GuestIPStr 保持一致。 */
 private const val UML_GUEST_IP = "10.0.2.15"
@@ -122,6 +125,25 @@ private data class ContainerCardEntry(
     val profile: StartRequest?,
     val row: InstanceRow?,
 )
+
+/**
+ * 把实例的 created_at（每次 abox start 重置为启动时刻）解析成毫秒用于排序。
+ * 兼容 `Z` 与 `+08:00` 偏移、可带小数秒；解析不了排到最后，不影响其它卡片。
+ */
+private fun startMillis(iso: String?): Long {
+    if (iso == null || iso.length < 19) return Long.MAX_VALUE
+    return runCatching {
+        val wall = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
+            .apply { timeZone = TimeZone.getTimeZone("UTC") }
+            .parse(iso.take(19))!!.time
+        val offset = Regex("([+-]\\d{2}):(\\d{2})$").find(iso)
+        val offsetMs = if (offset != null) {
+            val sign = if (offset.groupValues[1].startsWith("-")) -1 else 1
+            sign * (offset.groupValues[1].drop(1).toLong() * 3600 + offset.groupValues[2].toLong() * 60) * 1000
+        } else 0L
+        wall - offsetMs
+    }.getOrDefault(Long.MAX_VALUE)
+}
 
 /** 容器页：实例列表 + 启停 + 新建（目录模式，压缩包先解包），对应 Vue 版 ContainersView。 */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
@@ -273,7 +295,18 @@ fun ContainersScreen(
             out.add(ContainerCardEntry(pr.name, pr, r))
         }
         rows.forEach { r -> if (r.name !in used) out.add(ContainerCardEntry(r.name, null, r)) }
-        out
+        // 运行中的容器置顶，并按启动时间先后（早启动的在前）；未启动的按名称 A-Z。
+        // 这样刚启动的容器一定在最前，不会埋在一堆已停止的卡片中间。
+        out.map { entry ->
+            val running = entry.row?.state == "running"
+            Triple(entry, running, if (running) startMillis(entry.row?.createdAt) else 0L)
+        }.sortedWith(
+            compareBy(
+                { !it.second },
+                { it.third },
+                { it.first.name.lowercase(Locale.ROOT) },
+            ),
+        ).map { it.first }
     }
 
     // 不套 Scaffold：父层已经减掉状态栏与底部导航，再算一遍 insets 会凭空多出空白；
